@@ -1,0 +1,13 @@
+# J.A.R.V.I.S. Desktop Assistant - Dependencies
+openai>=1.0.0
+SpeechRecognition>=3.10.0
+pyttsx3>=2.90
+PyAudio>=0.2.13
+psutil>=5.9.0
+pyperclip>=1.8.0
+Pillow>=10.0.0
+imageio-ffmpeg>=0.6.0
+customtkinter>=5.2.0
+sounddevice>=0.4.6
+numpy>=1.24.0
+pywin32>=306
