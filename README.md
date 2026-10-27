@@ -1,64 +1,59 @@
 # J.A.R.V.I.S.
 
-Just A Rather Very Intelligent System: a voice-activated personal AI assistant for Windows. Jarvis opens and closes applications, searches the web, manages files, controls system volume, sets reminders, takes screenshots, runs PowerShell commands, and answers questions, all through spoken commands or the desktop interface.
+Just A Rather Very Intelligent System: a voice-activated personal AI assistant for Windows. Jarvis opens and closes applications, scans and indexes every app you have installed, manages files, controls system volume, sets reminders, takes screenshots, runs PowerShell commands, and answers questions, through spoken commands or the desktop interface.
 
 | | |
 |---|---|
-| Platform | Windows 10 / 11 only (Win32 API, SAPI COM, Windows Registry) |
-| Language | Python 3.14+ |
-| LLM | OpenAI-compatible API (function calling) |
-| Status | Personal project, not licensed for distribution |
+| Platform | Windows 10 / 11 (Win32 API, SAPI COM, Windows Registry, PowerShell) |
+| Runtime | Bundled Python 3.14 (PyInstaller) — no Python install needed |
+| LLM | Any OpenAI-compatible endpoint (function calling) |
+| Credentials | Never shipped; you enter your own in the Settings dialog |
 
-## Features
+## Install
 
-| Category | Capabilities |
-|---|---|
-| Voice control | Continuous background listening, wake word detection ("Jarvis", plus phonetic variants like "service", "travis", "charles"), push-to-talk |
-| Bilingual input | Indonesian speech is translated to English before reaching the model; replies spoken in English |
-| App management | Launch any app via a 6-tier resolver, close apps by name, bring windows to the foreground |
-| Web operations | Google search, open URLs, YouTube search and play, WhatsApp contacts, Discord channels |
-| File operations | Read, write, edit, and append files anywhere on disk; scan directories by keyword or extension |
-| System control | CPU/RAM/disk/battery monitoring, process management, volume control, shutdown/restart/sleep/lock |
-| Reminders | Timed voice and visual alerts |
-| Screenshots | Capture the desktop |
-| Clipboard | Read and write system clipboard contents |
-| Persistent memory | SQLite-backed notes and conversation history that survive reboots |
-| VTuber character | Animated portrait that loops idle and speaking videos; optional floating window |
+Run `Setup_Jarvis_<version>.exe` (built by `build_release.ps1`, see [Releasing](#releasing)). Everything installs per-user into `%LOCALAPPDATA%\Programs\Jarvis`: no admin rights, desktop and Start-menu shortcuts, and a real uninstaller. Upgrades keep your settings — the app's `data\` folder survives both upgrades and uninstall.
 
-## Quick start
+### First run
 
-### Using the compiled app
+The settings dialog opens automatically. Fill in:
 
-The repository includes a compiled standalone build in `dist/Jarvis/Jarvis.exe`. Because Windows marks downloaded executables with a security attribute that can block DLLs (`0xc0000142`) or mute audio, run the included setup script once from the project folder:
+1. **Endpoint** — any OpenAI-compatible URL, e.g. `https://api.openai.com/v1` or a local server like `http://127.0.0.1:1234/v1`
+2. **API key** — yours; stored only in `data\config.json` next to the exe
+3. **Model** — e.g. `openai/gpt-4o-mini` (model names depend on your provider)
+
+Press **Test connection** to verify, then **Save & Start**. Until this is done Jarvis stays in a friendly "not connected" state instead of erroring. When you save for the first time it will also offer to index your installed apps — press **Scan my apps** so `open <name>` can reach everything on your machine.
+
+## The data folder
+
+All mutable state lives in one place next to the executable — copy the app folder anywhere and nothing else on the system stores anything:
+
+```
+<app dir>/data/
+├── config.json          Settings (API key/endpoint, model, wake words, mic, voice)
+├── jarvis_memory.db     SQLite conversation history and notes
+├── logs/jarvis.log      Rotating error log (the triage file to attach to bug reports)
+├── app_catalog.json     Built by "Scan my apps"; name → exe/.lnk path, hand-editable
+├── full_disk_apps.json  Deep disk index (optional deep scan)
+├── system_apps.json     Editable override of built-in Windows apps
+└── README-CONFIG.txt    Explanation of the above, written on first run
+```
+
+Keep `data\` private — your API key is stored in plain text inside `config.json`.
+
+## Running from source
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File create_shortcuts.ps1
+python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python main.py
 ```
-
-This script unblocks all `.exe` and `.dll` files, copies the app to `%LOCALAPPDATA%\JarvisApp\Jarvis.exe`, and creates a desktop shortcut.
-
-Alternatively, unblock the folder manually:
-
-```powershell
-Get-ChildItem -Path .\dist\Jarvis -Recurse | Unblock-File
-```
-
-### Running from source
-
-```bash
-pip install -r requirements.txt
-python main.py
-```
-
-Modes:
 
 | Command | Behavior |
 |---|---|
-| `python main.py` | Full desktop GUI (default) |
-| `python main.py --cli` | Terminal-only interactive console |
-| `python main.py --no-voice` | GUI without the microphone loop |
+| `main.py` | Full desktop GUI (default) |
+| `main.py --cli` | Terminal-only interactive console |
+| `main.py --no-voice` | GUI without the microphone loop |
 
-GUI mode also terminates any running `Jarvis.exe` instance on startup so two voice daemons never overlap.
+Dependencies are pinned exactly (see `requirements.txt`); PyAudio was removed from the stack (it was never imported and has no Python 3.14 wheel). GUI mode still terminates any running `Jarvis.exe` first (`_ensure_single_instance`) so two voice daemons never overlap.
 
 ## How it works
 
@@ -66,53 +61,54 @@ GUI mode also terminates any running `Jarvis.exe` instance on startup so two voi
 Voice input / typed command
         │
         ▼
-┌──────────────────────────────┐
-│ jarvis_ui.py  (CustomTkinter)│  Chat viewport, audio meter, PTT, quick actions
+┌──────────────────────────────┐  Chat viewport, audio meter, PTT, quick
+│ jarvis_ui.py  (CustomTkinter)│  actions, settings + app-scan dialogs
 └──────────┬───────────────────┘
            ▼
 ┌──────────────────────────────┐      ┌──────────────────────────────┐
 │ agent.py  (JarvisAgent)      │◄─────┤ voice.py                     │
-│ System prompt, LLM loop,     │      │ Mic capture, wake word,      │
-│ tool chaining, safety nets   │      │ Google STT, SAPI5 TTS        │
+│ LLM loop, tool chaining,     │      │ Mic capture, wake words from │
+│ honest safety nets           │      │ config, Google STT, SAPI TTS │
 └──────────┬───────────────────┘      └──────────────────────────────┘
            ▼
-┌──────────────────────────────┐
-│ tools.py  (23 tools)         │  App launcher, file I/O, PowerShell,
-└──────────┬───────────────────┘  volume, reminders, screenshots...
-           ▼
-┌──────────────────┐   ┌───────────────────┐   ┌────────────────────┐
-│ memory.py        │   │ config.py         │   │ translation.py     │
-│ SQLite history   │   │ ~/.yae/config.json│   │ ID ↔ EN bridge     │
-│ and notes        │   └───────────────────┘   └────────────────────┘
-└──────────────────┘
+┌──────────────────────────────┐   ┌───────────────────┐   ┌────────────────────┐
+│ tools.py  (24 tools)         │   │ memory.py         │   │ translation.py     │
+│ launcher, app_index, files,  │◄──┤ data/jarvis_      │   │ ID ↔ EN bridge     │
+│ PowerShell, volume, ...      │   │ memory.db         │   └────────────────────┘
+└──────────────────────────────┘   └───────────────────┘
 ```
 
-The agent sends the user's request and conversation history to an OpenAI-compatible chat completion endpoint with function definitions. When the model returns tool calls, they run and their results feed back for a final reply. If the model fails to call a tool for an unambiguous command (for example "open steam" or "volume down 3"), pattern-matched safety nets in `JarvisAgent.process()` invoke the tool directly.
+The agent sends the request plus history to your OpenAI-compatible endpoint with 24 function definitions. Tool-call results feed back into the loop for a final reply. When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly — and speak the tool's **real** result, never a fabricated success.
 
-Speech transcription goes through the Google Web Speech API, trying Indonesian and English and keeping the higher-confidence result. Every response is spoken through Windows SAPI5 (`SAPI.SpVoice`), with pyttsx3 as fallback. The microphone pauses while Jarvis speaks so the assistant never hears and re-executes its own voice.
+Speech runs through the Google Web Speech endpoint with configurable language preference (`stt_languages`, Indonesian first by default, best confidence wins). Replies speak through Windows SAPI5 with pyttsx3 fallback. The mic pauses while Jarvis talks so she never hears herself.
+
+STT, translation, and connection failures degrade gracefully: the voice loop tells you aloud (max once per 60 s) when the speech service is unreachable, and typed commands keep working.
 
 ## Application launching (6-tier resolver)
 
-Saying "open steam" resolves through six tiers; the first match wins:
+"open steam" resolves through six tiers; the first match wins:
 
 | Tier | Source | Method |
 |---|---|---|
-| 1 | `c:\app_catalog.json` | Exact then substring match against curated name-to-exe mappings |
-| 2 | `c:\full_disk_apps.json` | Match against a disk-wide executable index |
-| 3 | Start Menu | Walks Program Data and AppData Start Menu folders for `.lnk` shortcuts |
-| 4 | Registry | Queries `HKCU` / `HKLM` `App Paths` keys |
-| 5 | System map | Hardcoded system executables and URI protocols (`ms-settings:`, `ms-windows-store:`) |
-| 6 | Shell | `os.startfile()` as a last resort |
+| 1 | `data/app_catalog.json` | Exact then substring match; built by **Scan my apps** and by auto-learning |
+| 2 | `data/full_disk_apps.json` | Disk-wide executable index (deep scan) |
+| 3 | Start Menu | Walks Program Data and AppData program folders for `.lnk` |
+| 4 | Registry | `HKCU`/`HKLM` `App Paths` |
+| 5 | `data/system_apps.json` | Built-ins and protocols (`ms-settings:`, `steam:`, ...), editable |
+| 6 | Shell | `os.startfile()` last resort — and if a matching window really comes to the front, its exe path is **auto-learned** into Tier 1 |
 
-Before the tiers run, the input is cleaned ("the ", " app"), misheard names are corrected through a sound-alike map ("brick browser" becomes brave), and a foreground check returns an already-running window instead of launching a duplicate. If an app does launch, a background thread brings its window to front one second later.
+Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corrected ("brick browser" → brave), and a foreground check returns an already-open window instead of launching a duplicate. After any tier succeeds a background thread brings the window forward one second later, because `os.startfile` alone leaves apps in the tray.
+
+**Scanning:** *Scan my apps* (Settings, or the `update_app_catalog` tool) is fast by default — Start Menu shortcuts plus the registry plus common install roots, a few seconds. The optional *deep* pass walks Program Files recursively with a hard 90-second/25k-exe budget and can be cancelled. Scans never write outside `data\`, never uninstall anything, and re-runs merge idempotently.
 
 ## Tool catalog
 
 | Tool | Description |
 |---|---|
-| `run_command` | Execute a PowerShell command (45-second timeout) |
+| `run_command` | Execute a PowerShell command (45 s timeout, no cmd.exe double-shell) |
 | `open_application` | Launch any Windows app via the 6-tier resolver |
 | `close_application` | Terminate processes by name with psutil |
+| `update_app_catalog` | Scan installed apps into the launch catalog (fast, optional deep) |
 | `open_whatsapp_contact` | Open a configured contact's chat via `wa.me` |
 | `open_discord_channel` | Open a configured Discord channel or invite URL |
 | `open_url` | Navigate to a URL in the default browser |
@@ -121,7 +117,7 @@ Before the tiers run, the input is cleaned ("the ", " app"), misheard names are 
 | `write_file` | Create or overwrite a file, creating parent directories |
 | `edit_file` | Find and replace text in an existing file |
 | `append_file` | Append text to a file, creating it if missing |
-| `scan_files` | Search by keyword or extension with directory aliases (`downloads`, `desktop`, etc.) |
+| `scan_files` | Search by keyword or extension with portable directory aliases (`downloads`, `desktop`, ...) |
 | `list_directory` | List files and subdirectories with sizes |
 | `system_info` | CPU, RAM, disk, battery, OS, and processor details |
 | `manage_process` | List top-CPU processes or find and kill by name or PID |
@@ -135,18 +131,19 @@ Before the tiers run, the input is cleaned ("the ", " app"), misheard names are 
 
 ## Configuration
 
-Settings live in `~/.yae/config.json` and merge over these defaults:
+First run writes `data/config.json` with empty credentials; the Settings UI or any text editor fills it in. Defaults (merged over whatever you keep in the file):
 
 ```json
 {
   "api_key": "",
-  "base_url": "http://127.0.0.1:20128/v1",
+  "base_url": "",
   "model": "openrouter/openai/gpt-4o-mini",
-  "fallback_model": "openrouter/meta-llama/llama-3.1-8b-instruct",
-  "agent_name": "JARVIS",
+  "wake_words": ["jarvis", "hey jarvis", "hi jarvis"],
   "voice_rate": -2,
   "voice_volume": 100,
-  "mic_device_index": 2,
+  "mic_muted": false,
+  "mic_device_index": null,
+  "stt_languages": ["id-ID", "en-US"],
   "max_history": 50,
   "whatsapp_contacts": {},
   "discord_channels": {}
@@ -155,82 +152,84 @@ Settings live in `~/.yae/config.json` and merge over these defaults:
 
 | Key | Purpose |
 |---|---|
-| `api_key` | OpenAI-compatible API key |
-| `base_url` | LLM endpoint (any OpenAI-compatible server works) |
-| `model` / `fallback_model` | Model identifiers passed to the endpoint |
-| `voice_rate`, `voice_volume` | SAPI speech rate and volume |
-| `mic_device_index` | sounddevice input device index |
-| `max_history` | Conversation messages retained in the SQLite history |
-| `whatsapp_contacts` | Map of contact names to numbers for `open_whatsapp_contact` |
-| `discord_channels` | Map of channel names to URLs for `open_discord_channel` |
+| `api_key` / `base_url` | Your endpoint credentials (also editable via the Settings dialog) |
+| `model` | Model identifier passed to the endpoint |
+| `wake_words` | Wake words the voice daemon listens for |
+| `voice_rate`, `voice_volume` | SAPI rate (-10..10) and volume (0-100), clamped at use |
+| `mic_device_index` | `null` = auto-detect the system default input; set an index only if needed |
+| `stt_languages` | Recognition languages in preference order; trim for lower latency |
+| `max_history` | Conversation messages retained in memory/history |
+| `whatsapp_contacts` / `discord_channels` | Name → number / channel-URL maps for the voice shortcuts |
 
-The app enforces two runtime behaviors: `localhost` in `base_url` is rewritten to `127.0.0.1` to avoid DNS stalls, and the agent falls back through hard-coded backup API keys if the primary fails.
+Two runtime conveniences: `localhost` in `base_url` is rewritten to `127.0.0.1` to avoid DNS stalls, and config writes land via a temp file + `os.replace` so a crash never truncates `config.json`.
 
-## External data files
+## Releasing
 
-The app launcher consults two JSON files that live on disk rather than in the repository:
+One command builds the full release:
 
-- `c:\app_catalog.json`: a curated dictionary mapping around 98 application names to exact executable paths on this machine.
-- `c:\full_disk_apps.json`: an array of several thousand entries covering executables found across all drives.
-
-If the `c:\` copies are missing, the app falls back to a copy placed next to the source files. Without them, launch resolution still works through Start Menu shortcuts, the registry, and the system map, just with fewer direct matches. You can build your own `app_catalog.json` with entries like:
-
-```json
-{
-  "steam": "C:\\Program Files (x86)\\Steam\\steam.exe",
-  "firefox": "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
-}
+```powershell
+powershell -ExecutionPolicy Bypass -File build_release.ps1
 ```
 
-## Building from source
+1. PyInstaller rebuilds `dist/Jarvis` from `Jarvis.spec` (exe version metadata comes from `version.py`, UPX deliberately off to dodge antivirus false positives)
+2. `build_stage\` receives the deployable copy, stripped of any `data\`, logs, and caches
+3. Inno Setup 6 compiles `installer.iss` → `release/Setup_Jarvis_<version>.exe` (per-user, `%LOCALAPPDATA%\Programs\Jarvis`, data survives uninstall)
+4. `release/SHA256SUMS.txt` and `release/README-FIRST.txt` are written
 
-```bash
+If Inno Setup 6 is not installed the script stops after step 2 (exit code 2) and tells you to install it from <https://jrsoftware.org/isdl.php> and rerun with `-SkipBuild`. Every release artifact is scanned for credential or identity leaks (`scan_artifacts.py` gate: `sk-`-shaped strings, `.yae`, `C:\Cyber`, creator traces).
+
+`version.py` is the single version source: it feeds the exe's Properties metadata, the installer's `AppVersion`, and the startup log line. convention for this branch: one patch bump per phase commit.
+
+## Building the exe only
+
+```powershell
 python -m PyInstaller --noconfirm Jarvis.spec
 ```
 
-Output lands in `dist/Jarvis/Jarvis.exe` (a one-folder bundle, not a single binary). The spec file collects hidden imports for pywin32, pyttsx3 drivers, customtkinter, and imageio-ffmpeg, and strips Pocketsphinx models and non-Windows FLAC binaries to reduce bundle size. If you add a module that imports native libraries, extend `hiddenimports` in `Jarvis.spec` accordingly.
-
-The build fixes a known crash: `speech_recognition`'s FLAC encoder uses anonymous pipes that fail inside PyInstaller executables (`[WinError 50]`). `voice.py` monkey-patches `AudioData.get_flac_data` to convert through temporary files instead. This patch is required; do not remove it.
+Output: `dist/Jarvis/Jarvis.exe` (one-folder bundle). Spec highlights: hidden imports for pywin32/pyttsx3 drivers, `collect_all` for customtkinter and imageio-ffmpeg, Pocketsphinx models and non-Windows FLAC binaries stripped. The FLAC `get_flac_data` monkey-patch in `voice.py` is required for packaged builds (`[WinError 50]`) — do not remove it. Add `app_index.py` (and any new native-importing module) to both the `datas` list and `hiddenimports` when extending.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Error `0xc0000142` on launch | Unblock the files (`Get-ChildItem -Recurse \| Unblock-File`) or use the setup script, then run from `%LOCALAPPDATA%\JarvisApp\Jarvis.exe` |
+| "not connected" replies | Open Settings (gear button) and enter endpoint + key; check the connection with the Test button |
 | No sound | Check the Windows Volume Mixer (`Win + Ctrl + V`); Windows remembers per-executable mute state |
-| No sound on a specific device | Use the speaker selector in the header bar; the choice is saved to config; the `Test voice` button refreshes the device list and speaks a greeting |
-| Flat or male voice | Install a Windows English SAPI5 voice (Microsoft Zira, Aria, or Jenny); the app picks an installed female voice and falls back to the Windows default |
-| Jarvis hears herself | This is handled automatically: mic capture pauses while speech is playing, and identical transcripts within 12 seconds are ignored |
-| App "opened" but nothing appeared | The window may have started in the tray; `open_application` brings windows forward automatically, both before a launch (existing window check) and one second after |
+| Flat or male voice | Install a Windows English SAPI5 voice (Microsoft Zira, Aria, or Jenny) |
+| Jarvis hears herself | Handled automatically: mic capture pauses during speech, and identical transcripts within 12 s are ignored |
+| App "opened" but nothing appeared | The launcher brings windows forward before and after launching; some tray-starting apps may still need one click |
+| "open my app" fails for a niche app | Run a deep scan from Settings; or hand-add it to `data/app_catalog.json` |
+| Voice dead, no errors | Check `data/logs/jarvis.log`; the app also says aloud when the speech service is unreachable |
 
 ## Project structure
 
 ```
 jarvis-ai-assistant/
-├── main.py            Entry point (GUI / --cli / --no-voice)
-├── agent.py           LLM orchestration, system prompt, safety nets
-├── tools.py           23 tool implementations and TOOLS schema
-├── voice.py           Mic capture, STT, TTS, voice daemon
-├── jarvis_ui.py       CustomTkinter desktop interface
-├── memory.py          SQLite conversation and note storage
-├── config.py          Config loader/writer (~/.yae/config.json)
-├── translation.py     Indonesian/English translation bridge
-├── Jarvis.spec        PyInstaller build specification
-├── create_shortcuts.ps1  Unblocks and deploys the compiled app
-├── vtuber-assets/     Idle and speaking character video loops
-└── dist/Jarvis/       Compiled standalone build
+├── main.py              Entry point (GUI / --cli / --no-voice), logging bootstrap
+├── agent.py             LLM orchestration, reconfigure/test_connection, safety nets
+├── tools.py             24 tool implementations + TOOLS schema (import-time drift assert)
+├── app_index.py         App catalog scanner (fast/deep, auto-learn, system map)
+├── voice.py             Mic capture, STT, SAPI TTS, voice daemon
+├── jarvis_ui.py         CustomTkinter deck incl. settings + app-scan dialogs
+├── memory.py            SQLite conversation and note storage
+├── config.py            Config loader/writer for <app>/data/config.json
+├── translation.py       Indonesian/English translation bridge
+├── version.py           Single version source (exe + installer + logs)
+├── Jarvis.spec          PyInstaller build specification
+├── installer.iss        Inno Setup 6 installer script
+├── build_release.ps1    Full release pipeline (exe + stage + installer + checksums)
+├── requirements.txt     Exact runtime pins
+├── requirements-build.txt  Build tooling (PyInstaller) — not needed to run
+└── vtuber-assets/       Idle and speaking character video loops
 ```
-
-Runtime artifacts, all outside the repository: `~/.yae/config.json` (settings), `~/.yae/yae_memory.db` (SQLite history and notes), and the two launcher catalogs described above.
 
 ## Notes and limitations
 
-- Windows only. The codebase imports `winreg`, `win32gui`, SAPI COM, and WinMM directly; there is no macOS or Linux path.
-- The `--headless` mode mentioned in the `main.py` docstring is not implemented; only `--cli`, `--no-voice`, and the default GUI are parsed.
-- The project has no test suite, linter configuration, or CI. Verify changes by running the app.
-- STT and translation call Google services over HTTP; without internet, voice transcription and Indonesian translation degrade but installed tools still run.
+- Windows only: `winreg`, `win32gui`, SAPI COM, WinMM are called directly.
+- STT and translation call Google services over HTTP; offline, voice transcription and Indonesian translation degrade while non-network tools still run.
+- The STT endpoint uses SpeechRecognition's shared demo key (rate-limited at busy times; a personal Google Cloud Speech key is the formal fix).
 - Startup task registration is intentionally left disabled.
+- No formal test framework: verification is `py_compile` per module, `smoke_ui.py` (headless UI construction), CLI smoke, and the release-artifact scans described above.
 
 ## License
 
-Personal project. Not currently licensed for distribution.
+Personal project, provided as-is with no warranty. No formal license yet.

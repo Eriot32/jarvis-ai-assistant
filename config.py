@@ -26,7 +26,6 @@ DEFAULT_CONFIG = {
     'api_key': '',
     'base_url': '',
     'model': 'openrouter/openai/gpt-4o-mini',
-    'fallback_model': 'openrouter/meta-llama/llama-3.1-8b-instruct',
     'wake_words': ['jarvis', 'hey jarvis', 'hi jarvis'],
     'agent_name': 'JARVIS',
     'voice_rate': -2,
