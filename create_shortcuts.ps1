@@ -16,6 +16,11 @@ if (Test-Path $distDir) {
     Get-ChildItem -Path $appDir -Recurse -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
 }
 
+# Ensure Jarvis is NOT in Windows Startup
+Get-ChildItem -Path $startup -Filter "*Jarvis*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+Get-ChildItem -Path $startup -Filter "*J.A.R.V.I.S*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+Get-ChildItem -Path $startup -Filter "*ya-e*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+
 $wsh = New-Object -ComObject WScript.Shell
 
 $scDesk = $wsh.CreateShortcut("$desktop\J.A.R.V.I.S..lnk")
@@ -30,10 +35,4 @@ $scDesk2.WorkingDirectory = $appDir
 $scDesk2.Description = "J.A.R.V.I.S. Autonomous Desktop Assistant"
 $scDesk2.Save()
 
-$scStart = $wsh.CreateShortcut("$startup\J.A.R.V.I.S..lnk")
-$scStart.TargetPath = $target
-$scStart.WorkingDirectory = $appDir
-$scStart.Description = "J.A.R.V.I.S. Autonomous Desktop Assistant"
-$scStart.Save()
-
-Write-Host "Deployed JarvisApp to $appDir, unblocked all binaries, and updated Desktop/Startup shortcuts."
+Write-Host "Deployed JarvisApp to $appDir, removed Startup entries, and updated Desktop shortcuts."
