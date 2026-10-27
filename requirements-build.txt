@@ -1,0 +1,5 @@
+# Build tooling only - NOT needed to run the app.
+# requirements.txt covers the runtime; this file exists so the release build
+# (build_release.ps1) reproduces on a fresh machine:
+#   python -m venv .venv && uv pip install --python .venv\Scripts\python.exe -r requirements.txt -r requirements-build.txt
+pyinstaller==6.22.3

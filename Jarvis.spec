@@ -1,5 +1,49 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+import re
 from PyInstaller.utils.hooks import collect_all
+
+# Single source of truth: version.py. The generated VSVersionInfo script
+# gives Jarvis.exe real Properties -> Details metadata, matching both
+# installer.iss (fed via build_release.ps1 /DAppVersion) and main.py logs.
+_match = re.search(r"__version__\s*=\s*'([^']+)'", open(os.path.join(SPECPATH, 'version.py'), encoding='utf-8').read())
+APP_VERSION = _match.group(1) if _match else '0.0.0'
+_vt = tuple(int(p) for p in APP_VERSION.split('.'))
+while len(_vt) < 4:
+    _vt += (0,)
+_ver_tuple = _vt[:4]
+VERSION_FILE = os.path.join(SPECPATH, 'build_app_version.txt')
+with open(VERSION_FILE, 'w', encoding='utf-8') as _vf:
+    _vf.write(
+        "# UTF-8\n"
+        "VSVersionInfo(\n"
+        "  ffi=FixedFileInfo(\n"
+        f"    filevers=({_ver_tuple[0]}, {_ver_tuple[1]}, {_ver_tuple[2]}, {_ver_tuple[3]}),\n"
+        f"    prodvers=({_ver_tuple[0]}, {_ver_tuple[1]}, {_ver_tuple[2]}, {_ver_tuple[3]}),\n"
+        "    mask=0x3f,\n"
+        "    flags=0x0,\n"
+        "    OS=0x40004,\n"
+        "    fileType=0x1,\n"
+        "    subtype=0x0,\n"
+        "    date=(0, 0)\n"
+        "  ),\n"
+        "  kids=[\n"
+        "      StringFileInfo([\n"
+        "        StringTable('040904B0', [\n"
+        "          StringStruct('CompanyName', 'Jarvis Project'),\n"
+        "          StringStruct('FileDescription', 'J.A.R.V.I.S. AI Desktop Assistant'),\n"
+        f"          StringStruct('FileVersion', '{APP_VERSION}'),\n"
+        "          StringStruct('InternalName', 'Jarvis'),\n"
+        "          StringStruct('LegalCopyright', ''),\n"
+        "          StringStruct('OriginalFilename', 'Jarvis.exe'),\n"
+        "          StringStruct('ProductName', 'J.A.R.V.I.S.'),\n"
+        f"          StringStruct('ProductVersion', '{APP_VERSION}'),\n"
+        "        ])\n"
+        "      ]),\n"
+        "      VarFileInfo([VarStruct('Translation', [1033, 1200])])\n"
+        "    ]\n"
+        ")\n"
+    )
 
 datas = [
     ('config.py', '.'),
@@ -54,8 +98,11 @@ exe = EXE(
     name='Jarvis',
     debug=False,
     bootloader_ignore_signals=False,
+    # UPX disabled: antivirus products flag UPX-compressed PyInstaller exes at
+    # an elevated rate, which is fatal for a distribute-and-run experience.
     strip=False,
-    upx=True,
+    upx=False,
+    version=VERSION_FILE,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -68,7 +115,7 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name='Jarvis',
 )

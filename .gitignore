@@ -9,3 +9,6 @@ data/
 *.tmp
 *.log
 dist/
+build_stage/
+release/
+build_app_version.txt
