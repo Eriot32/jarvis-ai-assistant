@@ -81,6 +81,37 @@ class JarvisAgent:
                 max_retries=1,
             )
 
+    def test_connection(self, api_key=None, base_url=None, model=None):
+        """One-token handshake against an OpenAI-compatible endpoint.
+
+        Used by the settings modal before saving credentials. Returns
+        (ok, short_message) without touching the agent's own client.
+        """
+        api_key = (api_key if api_key is not None else self.api_key) or ''
+        base_url = (base_url if base_url is not None else self.base_url) or ''
+        model = model or self.model
+        if not api_key.strip() or not base_url.strip():
+            return False, 'Both an endpoint URL and an API key are required.'
+        try:
+            client = OpenAI(
+                api_key=api_key.strip(),
+                base_url=base_url.strip(),
+                timeout=12.0,
+                max_retries=0,
+            )
+            client.chat.completions.create(
+                model=model,
+                messages=[{'role': 'user', 'content': 'ping'}],
+                max_tokens=1,
+                temperature=0,
+            )
+            return True, f'Connection OK ({model}).'
+        except Exception as exc:
+            text = str(exc) or exc.__class__.__name__
+            if len(text) > 180:
+                text = text[:180] + '...'
+            return False, f'Connection failed: {text}'
+
     def _create_chat_completion(self, messages):
         """Call the LLM, retrying once with trimmed history if the request fails."""
         try:

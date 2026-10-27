@@ -31,7 +31,7 @@ logging.getLogger("imageio_ffmpeg").addFilter(_ExpectedVideoScaleNotice())
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PROJECT_DIR)
 
-from config import load_config, save_config
+from config import load_config, save_config, DATA_DIR
 from agent import JarvisAgent
 from voice import ButlerSpeaker, MicrophoneManager, JarvisVoiceDaemon
 
@@ -83,7 +83,7 @@ class JarvisExecutiveDeck(ctk.CTk):
             output_device_name=self.config.get('speaker_device_name'),
         )
         self.mic_manager = MicrophoneManager(
-            device_index=self.config.get('mic_device_index', 2)
+            device_index=self.config.get('mic_device_index')
         )
         self.voice_daemon = JarvisVoiceDaemon(
             mic_manager=self.mic_manager,
@@ -128,8 +128,16 @@ class JarvisExecutiveDeck(ctk.CTk):
         self._start_avatar_animation()
         self.voice_daemon.start()
 
+        # First run without AI credentials: walk the user through setup
+        # immediately instead of starting a service that cannot think.
+        if not self.agent.configured:
+            self.after(400, lambda: self._open_settings_modal(initial=True))
+
         # Introductory Voice Chime
-        self.speaker.speak_async("Everything is ready, Master. I’m here for you.")
+        if self.agent.configured:
+            self.speaker.speak_async("Everything is ready, Master. I’m here for you.")
+        else:
+            self.speaker.speak_async("Welcome, Master. One moment: I need your AI service details to wake up fully.")
 
     def _force_reveal(self):
         """Guarantees the window is deiconified, elevated to the foreground, and focused."""
@@ -190,6 +198,21 @@ class JarvisExecutiveDeck(ctk.CTk):
             command=self._open_mic_diagnostic_modal
         )
         self.btn_mic_diagnostic.pack(side="left", padx=(0, 8))
+
+        self.btn_settings = ctk.CTkButton(
+            ctrl_box,
+            text="⚙ Settings",
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            fg_color="#292E38",
+            hover_color="#343B48",
+            text_color=COLOR_TEXT_SECONDARY,
+            border_width=0,
+            width=120,
+            height=34,
+            corner_radius=12,
+            command=lambda: self._open_settings_modal(initial=False)
+        )
+        self.btn_settings.pack(side="left")
 
         self.avatar_placement_menu = ctk.CTkOptionMenu(
             ctrl_box,
@@ -296,6 +319,190 @@ class JarvisExecutiveDeck(ctk.CTk):
             hover_color="#514040" if muted else "#347783",
             text_color="#FFD39A" if muted else "#E6FBFF",
         )
+
+    # ============================================================
+    # SETTINGS / AI CREDENTIALS MODAL
+    # ============================================================
+
+    def _open_settings_modal(self, initial=False):
+        """Endpoint + key + model setup. Used on first run and via the gear button.
+
+        Credentials live only in data/config.json inside the app folder; the
+        agent activates only after a successful connection test.
+        """
+        modal = ctk.CTkToplevel(self)
+        modal.title("J.A.R.V.I.S. — AI Service Settings")
+        modal.geometry("560x520")
+        modal.configure(fg_color=COLOR_CANVAS)
+        modal.grab_set()
+        modal.focus_set()
+
+        header = ctk.CTkLabel(
+            modal,
+            text="⚙ Boot configuration" if initial else "⚙ AI Service Settings",
+            font=ctk.CTkFont(family="Segoe UI", size=18, weight="bold"),
+            text_color=COLOR_CYAN,
+        )
+        header.pack(pady=(18, 2))
+
+        sub = ctk.CTkLabel(
+            modal,
+            text=(
+                "Point Jarvis at any OpenAI-compatible service.\n"
+                "Example endpoint: https://api.openai.com/v1 (or your local server, e.g. http://127.0.0.1:1234/v1)"
+            ),
+            font=ctk.CTkFont(family="Segoe UI", size=11),
+            text_color=COLOR_TEXT_SECONDARY,
+            justify="center",
+        )
+        sub.pack(padx=30, pady=(0, 12))
+
+        def _field(label_text, initial_text, placeholder, show=None):
+            box = ctk.CTkFrame(modal, fg_color="transparent")
+            box.pack(fill="x", padx=34, pady=4)
+            lbl = ctk.CTkLabel(
+                box, text=label_text, width=110, anchor="w",
+                font=ctk.CTkFont(family="Segoe UI", size=12),
+                text_color=COLOR_TEXT_PRIMARY,
+            )
+            lbl.pack(side="left")
+            entry = ctk.CTkEntry(
+                box,
+                width=310,
+                placeholder_text=placeholder,
+                show="•" if show else "",
+                font=ctk.CTkFont(family="Segoe UI", size=12),
+                fg_color="#292E38",
+                border_color="#343B48",
+                text_color=COLOR_TEXT_PRIMARY,
+            )
+            if initial_text:
+                entry.insert(0, initial_text)
+            entry.pack(side="left", padx=6)
+            return entry
+
+        entry_url = _field(
+            "Endpoint", self.config.get('base_url', ''), 'https://api.openai.com/v1'
+        )
+        entry_key = _field(
+            "API key", self.config.get('api_key', ''),
+            self.config.get('api_key', '') or 'sk-...', show=True
+        )
+        entry_model = _field(
+            "Model", self.config.get('model', ''), 'model-name'
+        )
+
+        lbl_status = ctk.CTkLabel(
+            modal,
+            text="",
+            font=ctk.CTkFont(family="Segoe UI", size=11),
+            text_color=COLOR_TEXT_SECONDARY,
+            wraplength=480,
+            justify="center",
+        )
+        lbl_status.pack(pady=(6, 2))
+
+        lbl_path = ctk.CTkLabel(
+            modal,
+            text=f"All data stays inside: {DATA_DIR}",
+            font=ctk.CTkFont(family="Segoe UI", size=10),
+            text_color=COLOR_TEXT_SECONDARY,
+        )
+        lbl_path.pack(side="bottom", pady=(0, 12))
+        lbl_path.configure(wraplength=520)
+
+        def _collect():
+            return {
+                'base_url': entry_url.get().strip(),
+                'api_key': entry_key.get().strip(),
+                'model': entry_model.get().strip() or self.config.get('model', ''),
+            }
+
+        test_state = {'busy': False}
+
+        def _run_test():
+            values = _collect()
+            entry_key.configure(state="disabled")
+            btn_test.configure(state="disabled", text="⏳ Testing…")
+            modal.after(0, lambda: lbl_status.configure(text="Contacting the AI service…", text_color=COLOR_TEXT_SECONDARY))
+            ok, message = self.agent.test_connection(
+                api_key=values['api_key'],
+                base_url=values['base_url'],
+                model=values['model'],
+            )
+            color = COLOR_EMERALD if ok else COLOR_CRIMSON
+            modal.after(0, lambda: lbl_status.configure(text=message, text_color=color))
+            entry_key.configure(state="normal")
+            btn_test.configure(state="normal", text="⑂ Test connection")
+            test_state['busy'] = False
+
+        def _on_test():
+            values = _collect()
+            if not values['base_url'] or not values['api_key']:
+                lbl_status.configure(
+                    text="An endpoint URL and API key are both required before testing.",
+                    text_color=COLOR_CRIMSON,
+                )
+                return
+            if test_state['busy']:
+                return
+            test_state['busy'] = True
+            threading.Thread(target=_run_test, daemon=True).start()
+
+        def _on_save():
+            values = _collect()
+            if not values['base_url'] or not values['api_key']:
+                lbl_status.configure(
+                    text="Endpoint URL and API key are required to save.",
+                    text_color=COLOR_CRIMSON,
+                )
+                return
+            self.config['base_url'] = values['base_url']
+            self.config['api_key'] = values['api_key']
+            self.config['model'] = values['model']
+            save_config(self.config)
+            self.agent.reconfigure(
+                values['api_key'], values['base_url'], values['model']
+            )
+            modal.after(80, modal.destroy)
+            if initial:
+                self.speaker.speak_async("Connection saved, Master. All systems online. Time to wake up.")
+            else:
+                self.speaker.speak_async("Settings saved, Master.")
+
+        btn_row = ctk.CTkFrame(modal, fg_color="transparent")
+        btn_row.pack(pady=(8, 4))
+
+        btn_save = ctk.CTkButton(
+            btn_row,
+            text="✔ Save & Start" if initial else "✔ Save",
+            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
+            fg_color="#0066FF",
+            hover_color="#0052CC",
+            text_color=COLOR_TEXT_PRIMARY,
+            height=36,
+            width=170,
+            corner_radius=8,
+            command=_on_save,
+        )
+        btn_save.pack(side="left", padx=(0, 10))
+
+        btn_test = ctk.CTkButton(
+            btn_row,
+            text="⑂ Test connection",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            fg_color="#103652",
+            hover_color="#174E76",
+            text_color=COLOR_CYAN,
+            height=36,
+            width=180,
+            corner_radius=8,
+            command=_on_test,
+        )
+        btn_test.pack(side="left")
+
+        modal.protocol("WM_DELETE_WINDOW", lambda: modal.destroy())
+
 
     def _create_dialogue_archive(self):
         self.chat_viewport = ctk.CTkScrollableFrame(
