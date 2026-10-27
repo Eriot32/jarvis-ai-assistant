@@ -7,6 +7,7 @@ and synchronized, unruffled speech synthesis.
 
 import io
 import wave
+import logging
 import winsound
 import os
 import re
@@ -58,7 +59,7 @@ def _robust_get_flac_data(self, convert_rate=None, convert_width=None):
                 flac_bytes = f_out.read()
             return flac_bytes
     except Exception as e:
-        print(f"[Jarvis Audio Patch] Notice: {e}")
+        logging.getLogger('jarvis.voice').warning(f'Audio patch notice: {e}')
     finally:
         for p in (f_in_path, f_out_path):
             if 'p' in locals() and os.path.exists(p):
@@ -134,10 +135,11 @@ class ButlerSpeaker:
     AUTO_ALL_LABEL = "Auto (Speakers + Headphones)"
 
     def __init__(self, rate=1, volume=100, on_speech_state=None, output_device_index=None, output_device_name=None):
-        if rate > 10:
-            rate = -1
-        if volume <= 1.0:
-            volume = 100
+        # SAPI runs 0..100; clamp rather than paper over bad values. (A previous
+        # version silently reset volume values <= 1 to 100, which overrode a
+        # deliberate low volume; config now ships the correct 0-100 default.)
+        rate = -10 if rate > 10 else max(-10, min(10, int(rate)))
+        volume = max(0, min(100, int(volume)))
         self._rate = rate
         self._volume = volume
         self._on_speech_state = on_speech_state
@@ -185,7 +187,7 @@ class ButlerSpeaker:
                         'short_name': short_name,
                     })
         except Exception as e:
-            print(f"[ButlerSpeaker] WinMM device enumeration error: {e}")
+            logging.getLogger('jarvis.voice').warning(f'WinMM device enumeration error: {e}')
         return devices
 
     def set_output_device(self, device_name=None):
@@ -346,7 +348,7 @@ class ButlerSpeaker:
             if candidates:
                 speaker.Voice = sorted(candidates, key=lambda item: item[0])[0][1]
         except Exception as e:
-            print(f"[Jarvis Speaker] SAPI initialization note: {e}")
+            logging.getLogger('jarvis.voice').info(f'Speaker SAPI initialization note: {e}')
 
         while True:
             item = self._queue.get()
@@ -372,7 +374,7 @@ class ButlerSpeaker:
                             if raw_pcm:
                                 spoken = self._play_pcm_buffer(raw_pcm, sample_rate=44100, channels=1, bits=16)
                         except Exception as mem_err:
-                            print(f"[Jarvis Speaker] SAPI MemoryStream note: {mem_err}")
+                            logging.getLogger('jarvis.voice').info(f'Speaker SAPI MemoryStream note: {mem_err}')
                             try:
                                 speaker.AudioOutputStream = None
                             except Exception:
@@ -414,7 +416,7 @@ class ButlerSpeaker:
                                     pcm_data = wf.readframes(wf.getnframes())
                                 spoken = self._play_pcm_buffer(pcm_data, sample_rate=sr, channels=ch, bits=sw)
                         except Exception as ps_err:
-                            print(f"[Jarvis Speaker] .NET fallback note: {ps_err}")
+                            logging.getLogger('jarvis.voice').info(f'Speaker .NET fallback note: {ps_err}')
                 finally:
                     time.sleep(0.10)
                     self.is_speaking = False
@@ -439,7 +441,7 @@ class ButlerSpeaker:
             try:
                 self._on_speech_state(is_speaking)
             except Exception as exc:
-                print(f"[Jarvis Speaker] Speech-state callback note: {exc}")
+                logging.getLogger('jarvis.voice').info(f'Speech-state callback note: {exc}')
 
     def _clean_text(self, text):
         if not text:
@@ -486,8 +488,14 @@ class MicrophoneManager:
     """
     SAMPLE_RATE = 44100  # Standard native rate across Windows MME/WASAPI
 
-    def __init__(self, device_index=None):
+    def __init__(self, device_index=None, stt_languages=None):
         self.device_index = device_index
+        # Ordered language preference for Google Web Speech recognition.
+        # Default tries Indonesian first, then English, and keeps the
+        # higher-confidence result. Power users can trim or reorder this in
+        # data/config.json ("stt_languages") to cut per-utterance latency.
+        self.stt_languages = list(stt_languages) if stt_languages else ['id-ID', 'en-US']
+        self.last_error = ''
         self.recognizer = sr.Recognizer()
         self.recognizer.dynamic_energy_threshold = False
         self.recognizer.energy_threshold = 200
@@ -513,7 +521,7 @@ class MicrophoneManager:
                         'channels': dev['max_input_channels']
                     })
         except Exception as e:
-            print(f"[MicManager] Device listing failed: {e}")
+            logging.getLogger('jarvis.voice').warning(f'Mic device listing failed: {e}')
         return devices
 
     def ensure_valid_device(self):
@@ -557,7 +565,7 @@ class MicrophoneManager:
             peak = int(np.max(np.abs(rec_flat)))
             return rms, peak, 32767
         except Exception as e:
-            print(f"[MicManager] Test error on dev #{self.device_index}: {e}")
+            logging.getLogger('jarvis.voice').warning(f'Mic test error on dev #{self.device_index}: {e}')
             return 0.0, 0, 32767
 
     def capture_utterance(self, max_seconds=7.0, silence_timeout=1.2, meter_callback=None):
@@ -602,7 +610,7 @@ class MicrophoneManager:
                         if silence_chunks >= max_silence_chunks:
                             break
         except Exception as e:
-            print(f"[MicManager] Stream error on dev #{self.device_index}: {e}")
+            logging.getLogger('jarvis.voice').warning(f'Mic stream error on dev #{self.device_index}: {e}')
             return None
 
         if not chunks or not speech_detected:
@@ -615,7 +623,10 @@ class MicrophoneManager:
         """
         Transcribes audio data using direct in-memory Google Web Speech API.
         Pure Python via HTTP request — avoids flac-win32.exe and [WinError 50].
+        Sets self.last_error on network trouble so the voice loop can warn
+        the user aloud instead of failing silently.
         """
+        self.last_error = ''
         if audio_data is None:
             return None
         try:
@@ -624,11 +635,9 @@ class MicrophoneManager:
 
             # Convert to 16kHz 16-bit PCM in memory
             raw_pcm = audio_data.get_raw_data(convert_rate=16000, convert_width=2)
-            # Indonesian is tried first so Indonesian speech is transcribed as
-            # Indonesian rather than as English phonetics. English remains a
-            # fallback for English commands.
             candidates = []
-            for language in ('id-ID', 'en-US'):
+            last_http_error = ''
+            for language in self.stt_languages:
                 url = (
                     "https://www.google.com/speech-api/v2/recognize"
                     f"?client=chromium&lang={language}&key=AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw"
@@ -648,15 +657,23 @@ class MicrophoneManager:
                                 best = alternatives[0]
                                 candidates.append((best.get('confidence', 0.0), language, best['transcript'].strip()))
                                 break
-                except Exception:
+                except Exception as http_exc:
+                    last_http_error = str(http_exc)
                     continue
             if candidates:
-                # Prefer Indonesian only on a confidence tie.
-                candidates.sort(key=lambda item: (item[0], item[1] == 'id-ID'), reverse=True)
+                # Prefer the first configured language only on a confidence tie.
+                first_lang = self.stt_languages[0] if self.stt_languages else 'en-US'
+                candidates.sort(key=lambda item: (item[0], item[1] == first_lang), reverse=True)
                 return candidates[0][2]
+            if last_http_error:
+                self.last_error = f'Speech service unreachable: {last_http_error}'
+                logging.getLogger('jarvis.voice').warning(self.last_error)
             return None
         except Exception as e:
-            # Silently catch timeouts or empty parses
+            # Timeouts, DNS failures, or blocked endpoints surface a spoken
+            # notice through the voice loop; the mic itself stays alive.
+            self.last_error = f'Speech service unreachable: {e}'
+            logging.getLogger('jarvis.voice').warning(self.last_error)
             return None
 
 
@@ -677,19 +694,23 @@ class JarvisVoiceDaemon:
     ]
 
     def __init__(self, mic_manager, speaker=None, on_wake=None, on_command=None, on_status=None, on_meter=None,
-                 muted=False):
+                 muted=False, wake_words=None):
         self.mic = mic_manager
         self.speaker = speaker or ButlerSpeaker()
         self.on_wake = on_wake
         self.on_command = on_command
         self.on_status = on_status
         self.on_meter = on_meter
+        # Wake words come from data/config.json (lowercased); the class list is
+        # only the shipped fallback when a config has none.
+        self.WAKE_WORDS_ACTIVE = [w.lower() for w in (wake_words or self.WAKE_WORDS)]
         self._thread = None
         self._is_active = False
         self._last_command = ''
         self._last_command_at = 0.0
         self._muted = bool(muted)
         self._mute_lock = threading.Lock()
+        self._last_stt_notice = 0.0
 
     @property
     def is_muted(self):
@@ -724,7 +745,7 @@ class JarvisVoiceDaemon:
         normalized = ' '.join(text.lower().split())
         now = time.monotonic()
         if normalized == self._last_command and now - self._last_command_at < 12.0:
-            print(f"[Jarvis Ear]: ignored duplicate command: {text}")
+            logging.getLogger('jarvis.voice').info(f'Ear: ignored duplicate command: {text}')
             return
         self._last_command = normalized
         self._last_command_at = now
@@ -762,9 +783,19 @@ class JarvisVoiceDaemon:
 
                 if not transcript or not transcript.strip():
                     self.set_status('IDLE_LISTENING')
+                    # If the speech service is unreachable, say so (max once
+                    # per 60 seconds) instead of failing silently forever.
+                    err = self.mic.last_error
+                    now = time.time()
+                    if err and now - self._last_stt_notice > 60:
+                        self._last_stt_notice = now
+                        self.speaker.speak_async(
+                            "My ears cannot reach the speech service at the moment, Master. "
+                            "You can still type in the command bar."
+                        )
                     continue
 
-                print(f"[Jarvis Ear]: {transcript}")
+                logging.getLogger('jarvis.voice').info(f'Ear heard: {transcript}')
                 clean = transcript.lower().strip()
 
                 if getattr(self.speaker, 'is_speaking', False):
@@ -774,7 +805,7 @@ class JarvisVoiceDaemon:
                 # Detect wake word
                 wake_found = False
                 command_tail = ""
-                for word in self.WAKE_WORDS:
+                for word in self.WAKE_WORDS_ACTIVE:
                     if word in clean:
                         wake_found = True
                         idx = clean.find(word)
@@ -814,7 +845,7 @@ class JarvisVoiceDaemon:
                 self.set_status('IDLE_LISTENING')
 
             except Exception as e:
-                print(f"[Jarvis Voice Loop] Notice: {e}")
+                logging.getLogger('jarvis.voice').warning(f'Voice loop notice: {e}')
                 time.sleep(0.4)
                 self.set_status('IDLE_LISTENING')
 

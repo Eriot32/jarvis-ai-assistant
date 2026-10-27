@@ -7,10 +7,14 @@ Persona: Calm, sweet, highly capable Japanese-American personal AI assistant.
 import json
 import time
 import traceback
+import logging
+
 from openai import OpenAI
 from tools import TOOLS, execute_tool, set_memory
 from memory import Memory
 from translation import TranslationEngine
+
+logger = logging.getLogger('jarvis.agent')
 
 
 SYSTEM_PROMPT = """You are J.A.R.V.I.S., the user's Japanese-American female personal AI assistant. You are highly capable and thoughtful, but never boastful.
@@ -162,14 +166,14 @@ class JarvisAgent:
             if on_tool_callback:
                 on_tool_callback('set_volume', {'level': user_lower})
             res = execute_tool('set_volume', {'level': user_lower})
-            return f"{res}"
+            return res
 
         # 2. YouTube play safety net
         if 'youtube' in user_lower and any(w in user_lower for w in ['play', 'open', 'watch']):
             if on_tool_callback:
                 on_tool_callback('open_application', {'app_name': user_lower})
             res = execute_tool('open_application', {'app_name': user_lower})
-            return f"{res}"
+            return res or f"YouTube is open, Master."
 
         # 3. File scan safety net
         if any(w in user_lower for w in ['find any', 'find python', 'search for file', 'scan']):
@@ -178,7 +182,8 @@ class JarvisAgent:
             res = execute_tool('scan_files', {'directory': '~', 'extension': 'py'})
             return f"{res}"
 
-        # 4. App open safety net
+        # 4. App open safety net — speaks the tool's real outcome, never a
+        # fabricated success.
         for kw in ['open ', 'launch ', 'run ', 'start ']:
             if kw in user_lower:
                 cand = user_lower.split(kw, 1)[1].replace('for me', '').replace('app', '').replace('please', '').strip(' .,!')
@@ -186,7 +191,7 @@ class JarvisAgent:
                     if on_tool_callback:
                         on_tool_callback('open_application', {'app_name': cand})
                     res = execute_tool('open_application', {'app_name': cand})
-                    return f"{cand.capitalize()} is open, Master."
+                    return res
 
         # 5. App close safety net
         for kw in ['close ', 'kill ', 'quit ', 'terminate ']:
@@ -196,7 +201,7 @@ class JarvisAgent:
                     if on_tool_callback:
                         on_tool_callback('close_application', {'app_name': cand})
                     res = execute_tool('close_application', {'app_name': cand})
-                    return f"{cand.capitalize()} is closed, Master."
+                    return res
 
         # 6. Date/Time safety net
         if any(q in user_lower for q in ['what time', 'current time', 'what date', 'what day', "what's the time", "what's today"]):
@@ -355,13 +360,13 @@ class JarvisAgent:
                 pass
 
             try:
-                print(f"[Jarvis Agent Error] {traceback.format_exc()}")
+                logger.error('Agent request failed:\n%s', traceback.format_exc())
             except Exception:
                 pass
 
             err_msg = str(e)
             if any(term in err_msg for term in ["Connection error", "actively refused", "ConnectError", "WinError 10061"]):
-                return f"I cannot reach the AI model server at {self.base_url}, Master. Please ensure your local LLM service is running."
+                return f"I cannot reach the AI model server at {self.base_url}, Master. Please check the endpoint URL and key in Settings."
             return f"I ran into a small issue, Master: {err_msg}"
 
     def clear_history(self):

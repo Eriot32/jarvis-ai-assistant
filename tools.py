@@ -21,6 +21,9 @@ import winreg
 import urllib.parse
 import threading
 
+import logging
+logger = logging.getLogger('jarvis.tools')
+
 from config import DATA_DIR
 
 # ============================================================
@@ -378,10 +381,13 @@ def execute_tool(name, args):
 
 
 def _run_command(command):
+    # argv-list with shell disabled: cmd.exe must not interpret the
+    # command string before PowerShell sees it (the old shell=True path
+    # mangled $_, pipes, and %VAR% substitution for the LLM's commands).
     try:
         result = subprocess.run(
             ['powershell', '-NoProfile', '-Command', command],
-            capture_output=True, text=True, timeout=45, shell=True
+            capture_output=True, text=True, timeout=45, shell=False
         )
         output = result.stdout.strip()
         error = result.stderr.strip()
@@ -1146,3 +1152,14 @@ TOOL_FUNCTIONS = {
     'remember': _remember,
     'recall': _recall,
 }
+
+# Fail loudly at import time if the schema list and the dispatch table drift
+# apart (a name typo in TOOLS used to fail only at runtime, mid-conversation).
+_schema_names = {tool['function']['name'] for tool in TOOLS}
+_table_names = set(TOOL_FUNCTIONS)
+if _schema_names != _table_names:
+    raise ImportError(
+        ' TOOL table drift: schema-only='
+        f'{sorted(_schema_names - _table_names)} dispatch-only='
+        f'{sorted(_table_names - _schema_names)}'
+    )

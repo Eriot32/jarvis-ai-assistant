@@ -35,6 +35,9 @@ DEFAULT_CONFIG = {
     # None means "auto-detect the system default input device". Set an index
     # in config.json only if auto-detection picks the wrong microphone.
     'mic_device_index': None,
+    # Google Web Speech languages, tried in order with the best confidence
+    # winning. Trim to just one code (e.g. ["en-US"]) for lower latency.
+    'stt_languages': ['id-ID', 'en-US'],
     'max_history': 50,
     # Add entries here (or in data/config.json inside the app folder) to
     # enable voice commands such as "open WhatsApp Sarah" and

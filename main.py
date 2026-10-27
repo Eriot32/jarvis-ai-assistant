@@ -13,7 +13,38 @@ Supports:
 import sys
 import os
 import ctypes
+import logging
+from logging.handlers import RotatingFileHandler
 import argparse
+
+from version import __version__
+
+from config import load_config, DATA_DIR
+
+
+def setup_logging():
+    """Rotating file log inside data/logs; console too when run from source."""
+    try:
+        logs_dir = os.path.join(DATA_DIR, 'logs')
+        os.makedirs(logs_dir, exist_ok=True)
+        fmt = logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s')
+        handler = RotatingFileHandler(
+            os.path.join(logs_dir, 'jarvis.log'),
+            maxBytes=1_000_000, backupCount=3, encoding='utf-8'
+        )
+        handler.setFormatter(fmt)
+        root = logging.getLogger()
+        root.setLevel(logging.INFO)
+        root.addHandler(handler)
+        if not getattr(sys, 'frozen', False):
+            console = logging.StreamHandler(sys.stdout)
+            console.setFormatter(fmt)
+            root.addHandler(console)
+        logging.getLogger().info('Jarvis starting, version %s', __version__)
+    except Exception:
+        # Logging must never prevent the app from starting.
+        pass
+
 
 # Hide the console window automatically when running in GUI mode so Windows
 # console subsystem (which prevents 0xc0000142 DLL init errors) stays invisible.
@@ -97,11 +128,12 @@ def _ensure_single_instance():
 
 
 def main():
+    setup_logging()
     parser = argparse.ArgumentParser(description="J.A.R.V.I.S. Desktop Assistant")
     parser.add_argument("--cli", action="store_true", help="Run in command line interface mode")
     parser.add_argument("--no-voice", action="store_true", help="Launch UI without microphone voice loop")
     args = parser.parse_args()
-    
+
     if args.cli:
         run_cli_mode()
     else:

@@ -83,7 +83,8 @@ class JarvisExecutiveDeck(ctk.CTk):
             output_device_name=self.config.get('speaker_device_name'),
         )
         self.mic_manager = MicrophoneManager(
-            device_index=self.config.get('mic_device_index')
+            device_index=self.config.get('mic_device_index'),
+            stt_languages=self.config.get('stt_languages'),
         )
         self.voice_daemon = JarvisVoiceDaemon(
             mic_manager=self.mic_manager,
@@ -93,6 +94,7 @@ class JarvisExecutiveDeck(ctk.CTk):
             on_status=self._on_status_change,
             on_meter=self._on_audio_meter,
             muted=self.config.get('mic_muted', False),
+            wake_words=self.config.get('wake_words'),
         )
 
         self._is_busy = False
