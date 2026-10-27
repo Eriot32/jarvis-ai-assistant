@@ -41,6 +41,22 @@ try:
         except Exception:
             pass
     deck.update()
+
+    _n_before = len(deck.winfo_children())
+    deck._open_app_scan_modal()
+    deck.update()
+    _classes = [w.winfo_class() for w in deck.winfo_children()]
+    results.append((
+        'app_scan_modal_opened',
+        len(deck.winfo_children()) > _n_before and any('toplevel' in str(c).lower() for c in _classes),
+        'phase-7 scan dialog builds',
+    ))
+    for child in list(deck.winfo_children()):
+        try:
+            child.destroy()
+        except Exception:
+            pass
+    deck.update()
 except Exception as exc:
     results.append(('EXC', False, repr(exc)))
 finally:

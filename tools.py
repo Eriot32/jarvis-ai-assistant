@@ -24,6 +24,7 @@ import threading
 import logging
 logger = logging.getLogger('jarvis.tools')
 
+import app_index
 from config import DATA_DIR
 
 # ============================================================
@@ -355,6 +356,24 @@ TOOLS = [
                 'required': []
             }
         }
+    },
+    {
+        'type': 'function',
+        'function': {
+            'name': 'update_app_catalog',
+            'description': ('Scan the installed applications on this machine so '
+                            '"open <name>" works for apps on the user\'s system. '
+                            'Fast scan (~few seconds, Start Menu + registry + '
+                            'program roots) by default; set deep=true for a '
+                            'slower bounded disk-wide pass.'),
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'deep': {'type': 'boolean', 'description': 'Also walk Program Files recursively (bounded to ~90 s)', 'default': False}
+                },
+                'required': []
+            }
+        }
     }
 ]
 
@@ -425,6 +444,19 @@ def _bring_app_to_front(term):
     return matched
 
 
+def _confirm_launch_and_learn(term):
+    """After a Tier-6 launch: bring to front; if a matching window is really
+    in front, learn its exe path into app_catalog.json so Tier 1 covers it."""
+    time.sleep(2.0)
+    _bring_app_to_front(term)
+    try:
+        exe = app_index.foreground_exe_path()
+        if exe and app_index.looks_like(exe, term):
+            app_index.record_launch(term, exe)
+    except Exception:
+        pass
+
+
 def _claim_app_launch(app_key):
     """Reserve one launch per app briefly, preventing duplicate model calls."""
     now = time.monotonic()
@@ -475,6 +507,16 @@ def _get_app_catalogs():
                 pass
 
     return _APP_CATALOG_CACHE, _FULL_DISK_CACHE
+
+
+def _reset_catalog_caches():
+    """Called by app_index after a scan/learn so the next launch sees fresh data."""
+    global _APP_CATALOG_CACHE, _FULL_DISK_CACHE
+    _APP_CATALOG_CACHE = None
+    _FULL_DISK_CACHE = None
+
+
+app_index.on_catalogs_changed = _reset_catalog_caches
 
 
 def _open_application(app_name):
@@ -623,7 +665,11 @@ def _open_application(app_name):
                     sub_low = sub.lower()
                     if clean in sub_low or sub_low.startswith(clean):
                         with winreg.OpenKey(k, sub) as sk:
-                            val, _ = winreg.QueryValue(sk, '')
+                            # QueryValue returns the value STRING itself
+                            # (unpacking it into two variables iterates the
+                            # path and always raised, silently disabling
+                            # this tier).
+                            val = winreg.QueryValue(sk, '')
                             if val and os.path.exists(val):
                                 os.startfile(val)
                                 threading.Thread(target=lambda: (time.sleep(1.0), _bring_app_to_front(clean)), daemon=True).start()
@@ -632,35 +678,10 @@ def _open_application(app_name):
             pass
 
     # Tier 5: Direct Windows Protocols & Built-in System Executables.
+    # Editable in data/system_apps.json (materialized by the app scanner;
+    # the shipped defaults below are the fallback when that file is absent).
     # Values may contain environment variables; they are expanded before use.
-    # Phase 7 (app catalog scanner) will materialize this map as an editable
-    # data/system_apps.json; until then it is a shipped default.
-    system_map = {
-        'notepad': 'notepad.exe',
-        'calc': 'calc.exe',
-        'calculator': 'calc.exe',
-        'cmd': 'cmd.exe',
-        'terminal': 'wt.exe',
-        'powershell': 'powershell.exe',
-        'explorer': 'explorer.exe',
-        'file explorer': 'explorer.exe',
-        'task manager': 'taskmgr.exe',
-        'taskmgr': 'taskmgr.exe',
-        'paint': 'mspaint.exe',
-        'snipping tool': 'snippingtool.exe',
-        'control panel': 'control.exe',
-        'settings': 'ms-settings:',
-        'steam': 'steam:',
-        'spotify': 'spotify:',
-        'discord': 'discord:',
-        'music': 'mswindowsmusic:',
-        'store': 'ms-windows-store:',
-        'edge': 'microsoft-edge:',
-        'chrome': 'chrome.exe',
-        'google chrome': 'chrome.exe',
-        'brave': r'%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe',
-        'firefox': r'%ProgramFiles%\Mozilla Firefox\firefox.exe',
-    }
+    system_map = app_index.get_system_map()
     if clean in system_map:
         target = os.path.expandvars(system_map[clean])
         try:
@@ -670,10 +691,12 @@ def _open_application(app_name):
         except Exception:
             pass
 
-    # Tier 6: Shell Execution Fallback
+    # Tier 6: Shell Execution Fallback. On a confirmed foreground window the
+    # resolved exe path is auto-learned into app_catalog.json, so the next
+    # "open <name>" resolves through Tier 1 directly.
     try:
         os.startfile(clean)
-        threading.Thread(target=lambda: (time.sleep(1.0), _bring_app_to_front(clean)), daemon=True).start()
+        threading.Thread(target=_confirm_launch_and_learn, args=(clean,), daemon=True).start()
         return f"Successfully opened {app_name}, Master."
     except Exception:
         pass
@@ -1126,6 +1149,14 @@ def _recall(key=''):
         return 'No saved records found in persistent memory, Master.'
 
 
+def _update_app_catalog(deep=False):
+    """Synchronous fast scan (seconds); deep is bounded. Runs in the caller thread."""
+    try:
+        return app_index.run_scan(deep=bool(deep))
+    except Exception as e:
+        return f'App catalog scan failed: {e}'
+
+
 # Tool function dispatch table
 TOOL_FUNCTIONS = {
     'run_command': _run_command,
@@ -1151,6 +1182,7 @@ TOOL_FUNCTIONS = {
     'take_screenshot': _take_screenshot,
     'remember': _remember,
     'recall': _recall,
+    'update_app_catalog': _update_app_catalog,
 }
 
 # Fail loudly at import time if the schema list and the dispatch table drift
