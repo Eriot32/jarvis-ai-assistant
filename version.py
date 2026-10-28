@@ -5,4 +5,4 @@ not for every work commit. Jarvis.spec reads this file so built
 executables and setup installers report the same value.
 """
 
-__version__ = '0.2.6'
+__version__ = '1.1.0'
