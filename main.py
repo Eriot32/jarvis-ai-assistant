@@ -41,6 +41,11 @@ from agent import JarvisAgent
 def run_cli_mode():
     """Continuous terminal interactive console without freeze bug."""
     config = load_config()
+    if not (config.get('api_key') and config.get('base_url')):
+        print("\n[JARVIS is not configured yet]")
+        print("Add your own API endpoint and key in data/config.json (create 'api_key'")
+        print("and 'base_url' entries), or run the GUI once and fill in the settings dialog.")
+        return
     agent = JarvisAgent(
         api_key=config['api_key'],
         base_url=config['base_url'],

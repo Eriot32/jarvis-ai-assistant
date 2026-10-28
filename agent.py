@@ -35,24 +35,27 @@ How to handle requests:
 class JarvisAgent:
     """Cognitive executive engine managing conversations, memory, and tool orchestrations."""
 
-    FALLBACK_API_KEYS = (
-        'sk-2105e07474cef465-36f39a-d1c35d7b',
-        'sk-2105e07474cef465-8d8614-3e9073d2',
-    )
-
     def __init__(self, api_key, base_url, model='openrouter/openai/gpt-4o-mini', max_history=50):
+        # Credentials are never shipped in source or the built exe. The agent
+        # starts "not configured" when the user has not supplied their own API
+        # key/endpoint yet; every request then returns a short instruction
+        # instead of raising. The settings modal (or a hand-edited
+        # data/config.json) turns the agent on.
+        self.api_key = (api_key or '').strip()
+        self.base_url = (base_url or '').strip()
+        self.model = model
+        self.configured = bool(self.api_key and self.base_url)
         # Bound API stalls so a dead local proxy cannot leave the UI appearing
         # busy for the SDK's default ten-minute timeout. Keep one retry for
         # transient network failures without allowing long retry cascades.
-        self.api_key = api_key
-        self.client = OpenAI(
-            api_key=api_key,
-            base_url=base_url,
-            timeout=60.0,
-            max_retries=1,
-        )
-        self.base_url = base_url
-        self.model = model
+        self.client = None
+        if self.configured:
+            self.client = OpenAI(
+                api_key=self.api_key,
+                base_url=self.base_url,
+                timeout=60.0,
+                max_retries=1,
+            )
         self.max_history = max_history
         self.memory = Memory()
         self.translator = TranslationEngine()
@@ -62,50 +65,49 @@ class JarvisAgent:
         set_memory(self.memory)
         self._load_history()
 
-    def _create_chat_completion(self, messages):
-        """Call the LLM with automatic API-key and history fallback if the primary request fails."""
-        keys_to_try = [self.api_key] + [k for k in self.FALLBACK_API_KEYS if k != self.api_key]
-        last_exc = None
-        for key in keys_to_try:
-            client = self.client if key == self.api_key else OpenAI(
-                api_key=key,
+    def reconfigure(self, api_key, base_url, model=None):
+        """Apply a new endpoint/key/model pair (settings modal, config edits)."""
+        self.api_key = (api_key or '').strip()
+        self.base_url = (base_url or '').strip()
+        if model:
+            self.model = model
+        self.configured = bool(self.api_key and self.base_url)
+        self.client = None
+        if self.configured:
+            self.client = OpenAI(
+                api_key=self.api_key,
                 base_url=self.base_url,
                 timeout=60.0,
                 max_retries=1,
             )
-            try:
-                res = client.chat.completions.create(
-                    model=self.model,
-                    messages=messages,
-                    tools=TOOLS,
-                    tool_choice='auto',
-                    max_tokens=500,
-                    temperature=0.35,
-                )
-                if key != self.api_key:
-                    self.api_key = key
-                    self.client = client
-                return res
-            except Exception as exc:
-                last_exc = exc
-                # If stale conversation history caused a 400 error, retry with fresh context
-                if len(messages) > 2:
-                    try:
-                        res = client.chat.completions.create(
-                            model=self.model,
-                            messages=[messages[0], messages[-1]],
-                            tools=TOOLS,
-                            tool_choice='auto',
-                            max_tokens=500,
-                            temperature=0.35,
-                        )
-                        if key != self.api_key:
-                            self.api_key = key
-                            self.client = client
-                        return res
-                    except Exception as retry_exc:
-                        last_exc = retry_exc
-        raise last_exc
+
+    def _create_chat_completion(self, messages):
+        """Call the LLM, retrying once with trimmed history if the request fails."""
+        try:
+            res = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                tools=TOOLS,
+                tool_choice='auto',
+                max_tokens=500,
+                temperature=0.35,
+            )
+            return res
+        except Exception as exc:
+            # If stale conversation history caused a 400 error, retry with fresh context
+            if len(messages) > 2:
+                try:
+                    return self.client.chat.completions.create(
+                        model=self.model,
+                        messages=[messages[0], messages[-1]],
+                        tools=TOOLS,
+                        tool_choice='auto',
+                        max_tokens=500,
+                        temperature=0.35,
+                    )
+                except Exception as retry_exc:
+                    raise retry_exc
+            raise exc
 
     def _load_history(self):
         try:
@@ -139,10 +141,10 @@ class JarvisAgent:
             return f"{res}"
 
         # 3. File scan safety net
-        if any(w in user_lower for w in ['find any', 'find python', 'search for file', 'scan']) and 'cyber' in user_lower:
+        if any(w in user_lower for w in ['find any', 'find python', 'search for file', 'scan']):
             if on_tool_callback:
-                on_tool_callback('scan_files', {'directory': 'Cyber', 'extension': 'py'})
-            res = execute_tool('scan_files', {'directory': 'Cyber', 'extension': 'py'})
+                on_tool_callback('scan_files', {'directory': '~', 'extension': 'py'})
+            res = execute_tool('scan_files', {'directory': '~', 'extension': 'py'})
             return f"{res}"
 
         # 4. App open safety net
@@ -198,6 +200,11 @@ class JarvisAgent:
         """
         if not user_input or not user_input.strip():
             return "Of course, Master. What would you like me to take care of?"
+
+        if not self.configured:
+            return ("I'm not connected to an AI service yet, Master. "
+                    "Open Settings (or data/config.json) and add your own "
+                    "API endpoint and key, then I'm at your service.")
 
         self.last_spoken_response = ''
         model_input = user_input

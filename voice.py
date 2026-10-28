@@ -671,9 +671,9 @@ class JarvisVoiceDaemon:
     """
     WAKE_WORDS = [
         'jarvis', 'hey jarvis', 'hi jarvis', 'ok jarvis', 'okay jarvis',
-        'alfred', 'hey alfred', 'ya-e', 'yae', 'ya e',
+        'alfred', 'hey alfred',
         'service', 'harvest', 'travis', 'javis', 'yarvis', 'darvis',
-        'charles', 'dmv', 'united', 'office', 'assistant'
+        'charles',
     ]
 
     def __init__(self, mic_manager, speaker=None, on_wake=None, on_command=None, on_status=None, on_meter=None,

@@ -21,6 +21,8 @@ import winreg
 import urllib.parse
 import threading
 
+from config import DATA_DIR
+
 # ============================================================
 # TOOL DEFINITIONS (OpenAI Function Calling Format)
 # ============================================================
@@ -432,41 +434,39 @@ _APP_CATALOG_CACHE = None
 _FULL_DISK_CACHE = None
 
 def _get_app_catalogs():
-    """Loads and caches both c:\\app_catalog.json and c:\\full_disk_apps.json."""
+    """Loads and caches the user-editable catalogs inside the app's data folder."""
     global _APP_CATALOG_CACHE, _FULL_DISK_CACHE
     if _APP_CATALOG_CACHE is None:
         _APP_CATALOG_CACHE = {}
-        for cat_path in [r'c:\app_catalog.json', os.path.join(os.path.dirname(__file__), 'app_catalog.json')]:
-            if os.path.exists(cat_path):
-                try:
-                    with open(cat_path, 'r', encoding='utf-8') as f:
-                        data = json.load(f)
-                        for k, v in data.items():
-                            k_low = k.lower().strip()
-                            if 'uninstall' not in k_low and 'installer' not in k_low:
-                                _APP_CATALOG_CACHE[k_low] = v
-                    break
-                except Exception:
-                    pass
+        cat_path = os.path.join(DATA_DIR, 'app_catalog.json')
+        if os.path.exists(cat_path):
+            try:
+                with open(cat_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                    for k, v in data.items():
+                        k_low = k.lower().strip()
+                        if 'uninstall' not in k_low and 'installer' not in k_low:
+                            _APP_CATALOG_CACHE[k_low] = v
+            except Exception:
+                pass
 
     if _FULL_DISK_CACHE is None:
         _FULL_DISK_CACHE = {}
-        for disk_path in [r'c:\full_disk_apps.json', os.path.join(os.path.dirname(__file__), 'full_disk_apps.json')]:
-            if os.path.exists(disk_path):
-                try:
-                    with open(disk_path, 'r', encoding='utf-8') as f:
-                        data = json.load(f)
-                        for item in data:
-                            name = item.get('name', '').lower().strip()
-                            fn = item.get('filename', '').lower().strip()
-                            path = item.get('path', '')
-                            if name and name not in _FULL_DISK_CACHE:
-                                _FULL_DISK_CACHE[name] = path
-                            if fn and fn not in _FULL_DISK_CACHE:
-                                _FULL_DISK_CACHE[fn] = path
-                    break
-                except Exception:
-                    pass
+        disk_path = os.path.join(DATA_DIR, 'full_disk_apps.json')
+        if os.path.exists(disk_path):
+            try:
+                with open(disk_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                    for item in data:
+                        name = item.get('name', '').lower().strip()
+                        fn = item.get('filename', '').lower().strip()
+                        path = item.get('path', '')
+                        if name and name not in _FULL_DISK_CACHE:
+                            _FULL_DISK_CACHE[name] = path
+                        if fn and fn not in _FULL_DISK_CACHE:
+                            _FULL_DISK_CACHE[fn] = path
+            except Exception:
+                pass
 
     return _APP_CATALOG_CACHE, _FULL_DISK_CACHE
 
@@ -475,11 +475,12 @@ def _open_application(app_name):
     """
     Supercharged Windows application launcher using:
     1. Direct Speech Sound-Alikes & Aliases
-    2. Curated app catalog (c:\\app_catalog.json)
-    3. Complete machine disk index (c:\\full_disk_apps.json)
+    2. User catalog (data/app_catalog.json inside the app folder)
+    3. Machine disk index (data/full_disk_apps.json)
     4. Start Menu Shortcuts (.lnk)
     5. Windows Registry (App Paths)
-    6. Native Protocols & System Executables
+    6. Built-in System Executables & Protocols (data/system_apps.json once the
+       scanner or first run has materialized it)
     """
     clean = app_name.lower().strip()
     for prefix in ['my ', 'the ', 'a ', 'an ', 'our ', 'please ']:
@@ -548,7 +549,7 @@ def _open_application(app_name):
         webbrowser.open(clean)
         return f"Opened {app_name} in your browser, Master."
 
-    # Tier 1: Query c:\\app_catalog.json
+    # Tier 1: Query the user's data/app_catalog.json
     cat, disk = _get_app_catalogs()
     if clean in cat:
         target = cat[clean]
@@ -569,7 +570,7 @@ def _open_application(app_name):
             except Exception:
                 pass
 
-    # Tier 2: Query c:\\full_disk_apps.json
+    # Tier 2: Query data/full_disk_apps.json
     if clean in disk and os.path.exists(disk[clean]):
         try:
             os.startfile(disk[clean])
@@ -624,7 +625,10 @@ def _open_application(app_name):
         except Exception:
             pass
 
-    # Tier 5: Direct Windows Protocols & Built-in System Executables
+    # Tier 5: Direct Windows Protocols & Built-in System Executables.
+    # Values may contain environment variables; they are expanded before use.
+    # Phase 7 (app catalog scanner) will materialize this map as an editable
+    # data/system_apps.json; until then it is a shipped default.
     system_map = {
         'notepad': 'notepad.exe',
         'calc': 'calc.exe',
@@ -640,17 +644,19 @@ def _open_application(app_name):
         'snipping tool': 'snippingtool.exe',
         'control panel': 'control.exe',
         'settings': 'ms-settings:',
-        'steam': r'C:\Program Files (x86)\Steam\steam.exe',
+        'steam': 'steam:',
         'spotify': 'spotify:',
         'discord': 'discord:',
+        'music': 'mswindowsmusic:',
         'store': 'ms-windows-store:',
         'edge': 'microsoft-edge:',
         'chrome': 'chrome.exe',
         'google chrome': 'chrome.exe',
-        'brave': r'C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe',
+        'brave': r'%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe',
+        'firefox': r'%ProgramFiles%\Mozilla Firefox\firefox.exe',
     }
     if clean in system_map:
-        target = system_map[clean]
+        target = os.path.expandvars(system_map[clean])
         try:
             os.startfile(target)
             threading.Thread(target=lambda: (time.sleep(1.0), _bring_app_to_front(clean)), daemon=True).start()
@@ -689,7 +695,7 @@ def _open_whatsapp_contact(contact_name):
     target = _configured_target('whatsapp_contacts', contact_name)
     if not target:
         return (f"No WhatsApp contact named '{contact_name}' is configured. Add its phone number "
-                "in the whatsapp_contacts section of ~/.yae/config.json.")
+                "in the whatsapp_contacts section of data/config.json (inside the app folder).")
     phone = ''.join(char for char in str(target) if char.isdigit())
     if not phone:
         return f"The saved WhatsApp number for '{contact_name}' is invalid."
@@ -701,7 +707,7 @@ def _open_discord_channel(channel_name):
     target = _configured_target('discord_channels', channel_name)
     if not target:
         return (f"No Discord channel named '{channel_name}' is configured. Add its full Discord channel "
-                "URL or server-invite URL in the discord_channels section of ~/.yae/config.json.")
+                "URL or server-invite URL in the discord_channels section of data/config.json.")
     url = str(target).strip()
     if not url.startswith(('https://', 'http://', 'discord://')):
         return f"The saved Discord location for '{channel_name}' must be a full URL."
@@ -812,27 +818,17 @@ def _scan_files(directory='.', query='', extension='', max_results=30):
         'documents': os.path.expanduser(r'~\Documents'),
         'pictures': os.path.expanduser(r'~\Pictures'),
         'videos': os.path.expanduser(r'~\Videos'),
-        'cyber': r'C:\Cyber',
-        'c': r'C:\\',
-        'c:': r'C:\\',
-        'all': r'C:\Cyber',
-        'my directory': r'C:\Cyber',
-        'project': r'C:\Cyber\ya-e-assistant',
+        'home': os.path.expanduser('~'),
     }
     clean_dir = directory.lower().strip().replace('/', '\\')
     target_dir = alias_dirs.get(clean_dir, os.path.expanduser(directory))
 
     if not os.path.exists(target_dir):
-        for drive in [r'C:\\', r'D:\\']:
+        for drive in [r'C:\\', r'D:\\', r'E:\\']:
             cand = os.path.join(drive, directory.lstrip('\\/'))
             if os.path.exists(cand):
                 target_dir = cand
                 break
-
-    if not os.path.exists(target_dir):
-        cand_cyber = os.path.join(r'C:\Cyber', directory.lstrip('\\/'))
-        if os.path.exists(cand_cyber):
-            target_dir = cand_cyber
 
     if not os.path.exists(target_dir):
         return f'Directory not found: {directory}, Master.'

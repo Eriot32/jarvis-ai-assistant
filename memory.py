@@ -3,13 +3,13 @@ import json
 import sqlite3
 import threading
 import time
-from config import CONFIG_DIR
+from config import DATA_DIR
 
-DB_PATH = os.path.join(CONFIG_DIR, 'yae_memory.db')
+DB_PATH = os.path.join(DATA_DIR, 'jarvis_memory.db')
 
 class Memory:
     def __init__(self):
-        os.makedirs(CONFIG_DIR, exist_ok=True)
+        os.makedirs(DATA_DIR, exist_ok=True)
         self._lock = threading.Lock()
         self.conn = sqlite3.connect(DB_PATH, timeout=10.0, check_same_thread=False)
         self._init_db()

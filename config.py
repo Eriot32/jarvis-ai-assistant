@@ -1,30 +1,83 @@
 import os
+import sys
 import json
 import tempfile
 
-CONFIG_DIR = os.path.join(os.path.expanduser('~'), '.yae')
-CONFIG_FILE = os.path.join(CONFIG_DIR, 'config.json')
+
+def _app_dir():
+    """Directory of the running program itself.
+
+    Frozen (PyInstaller): the folder holding Jarvis.exe. From source: the
+    repo folder holding main.py. Every file the program owns - settings,
+    memory database, logs, app catalogs - lives under this directory in
+    data/, so the app folder is fully self-contained and portable.
+    """
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+APP_DIR = _app_dir()
+DATA_DIR = os.path.join(APP_DIR, 'data')
+CONFIG_DIR = DATA_DIR  # legacy import name; everything lives in app_dir/data
+CONFIG_FILE = os.path.join(DATA_DIR, 'config.json')
 
 DEFAULT_CONFIG = {
-    'api_key': 'sk-2105e07474cef465-36f39a-d1c35d7b',
-    'base_url': 'http://127.0.0.1:20128/v1',
+    'api_key': '',
+    'base_url': '',
     'model': 'openrouter/openai/gpt-4o-mini',
     'fallback_model': 'openrouter/meta-llama/llama-3.1-8b-instruct',
-    'wake_words': ['jarvis', 'hey jarvis', 'hi jarvis', 'ya-e', 'yae', 'ya e'],
+    'wake_words': ['jarvis', 'hey jarvis', 'hi jarvis'],
     'agent_name': 'JARVIS',
     'voice_rate': -2,
-    'voice_volume': 1.0,
+    'voice_volume': 100,
     'mic_muted': False,
-    'mic_device_index': 2,  # Realtek Microphone Array
+    # None means "auto-detect the system default input device". Set an index
+    # in config.json only if auto-detection picks the wrong microphone.
+    'mic_device_index': None,
     'max_history': 50,
-    # Add entries here (or ~/.yae/config.json) to enable voice commands such as
-    # "open WhatsApp Sarah" and "open Discord gaming".
+    # Add entries here (or in data/config.json inside the app folder) to
+    # enable voice commands such as "open WhatsApp Sarah" and
+    # "open Discord gaming".
     'whatsapp_contacts': {},
     'discord_channels': {},
 }
 
+DATA_README_TEXT = '''data/ - everything J.A.R.V.I.S. owns
+=====================================
+
+This folder is the program's entire mutable state. Copy the whole app
+folder anywhere; nothing is stored outside it.
+
+config.json            Settings: endpoint ("base_url"), "api_key", "model",
+                       voice rate/volume, microphone device index (None =
+                       auto-detect), WhatsApp contacts, Discord channels.
+jarvis_memory.db       SQLite conversation history and saved notes.
+logs/jarvis.log        Rotating error log; the most useful triage file.
+app_catalog.json       Optional. {"friendly name": "path or command"}.
+                       Lets "open <name>" resolve instantly on this
+                       machine. Editable with any text editor.
+full_disk_apps.json    Optional. Deeper index produced by "scan my apps".
+system_apps.json       Optional override of built-in Windows apps;
+                       {"name": "exe or protocol"}.
+
+Delete a file here and the app recreates a default for it. Your API key
+lives only in config.json; keep this folder private (do not upload it).'''
+
+
+def _write_data_readme():
+    try:
+        readme_path = os.path.join(DATA_DIR, 'README-CONFIG.txt')
+        if not os.path.exists(readme_path):
+            with open(readme_path, 'w', encoding='utf-8') as f:
+                f.write(DATA_README_TEXT)
+    except Exception:
+        pass
+
+
 def load_config():
     os.makedirs(CONFIG_DIR, exist_ok=True)
+    _write_data_readme()
     if os.path.exists(CONFIG_FILE):
         try:
             with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
