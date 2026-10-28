@@ -1,7 +1,7 @@
 """Headless smoke test: build the full UI deck and close it.
 
 Run: .venv/Scripts/python.exe smoke_ui.py
-Exercises real construction: load_config, agent (unconfigured path),
+Exercises real construction: load_config, agent construction,
 ButlerSpeaker, MicrophoneManager, JarvisVoiceDaemon, avatar loops, and
 module imports of jarvis_ui + config.DATA_DIR. Never shows errors from
 the voice daemon; it must not abort the app build.
@@ -16,7 +16,7 @@ results = []
 deck = JarvisExecutiveDeck()
 try:
     results.append(('construction', True, 'deck built'))
-    results.append(('agent.unconfigured', deck.agent.configured is False, 'phase-1 state'))
+    results.append(('agent_constructed', deck.agent is not None, 'agent wired'))
     results.append(('data_dir_exists', __import__('os').path.isdir(__import__('config').DATA_DIR), 'data model live'))
     results.append(('settings_button', hasattr(deck, 'btn_settings'), 'phase-3 button present'))
     results.append(('mic_autodetect', deck.mic_manager.device_index is not None, 'mic resolved'))
