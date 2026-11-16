@@ -72,13 +72,13 @@ Voice input / typed command
 └──────────┬───────────────────┘      └──────────────────────────────┘
            ▼
 ┌──────────────────────────────┐   ┌───────────────────┐   ┌────────────────────┐
-│ tools.py  (24 tools)         │   │ memory.py         │   │ translation.py     │
-│ launcher, app_index, files,  │◄──┤ data/jarvis_      │   │ ID ↔ EN bridge     │
-│ PowerShell, volume, ...      │   │ memory.db         │   └────────────────────┘
+│ jarvis/tools/ (26 tools)     │   │ memory.py         │   │ translation.py     │
+│ app, file, system, web tools │◄──┤ data/jarvis_      │   │ ID ↔ EN bridge     │
+│ + registry                   │   │ memory.db         │   └────────────────────┘
 └──────────────────────────────┘   └───────────────────┘
 ```
 
-The agent sends the request plus history to your OpenAI-compatible endpoint with 24 function definitions. Tool-call results feed back into the loop for a final reply. When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly — and speak the tool's **real** result, never a fabricated success.
+The agent sends the request plus history to your OpenAI-compatible endpoint with 26 function definitions. Tool-call results feed back into the loop for a final reply. When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly — and speak the tool's **real** result, never a fabricated success.
 
 Speech runs through the Google Web Speech endpoint with configurable language preference (`stt_languages`, Indonesian first by default, best confidence wins). Replies speak through Windows SAPI5 with pyttsx3 fallback. The mic pauses while Jarvis talks so she never hears herself.
 
@@ -90,7 +90,7 @@ STT, translation, and connection failures degrade gracefully: the voice loop tel
 
 | Tier | Source | Method |
 |---|---|---|
-| 1 | `data/app_catalog.json` | Exact then substring match; built by **Scan my apps** and by auto-learning |
+| 1 | `data/app_catalog.json` | Exact name, then word-boundary phrase matching ranked deterministically; built by **Scan my apps** and auto-learning |
 | 2 | `data/full_disk_apps.json` | Disk-wide executable index (deep scan) |
 | 3 | Start Menu | Walks Program Data and AppData program folders for `.lnk` |
 | 4 | Registry | `HKCU`/`HKLM` `App Paths` |
@@ -107,6 +107,7 @@ Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corr
 |---|---|
 | `run_command` | Execute a PowerShell command (45 s timeout, no cmd.exe double-shell) |
 | `open_application` | Launch any Windows app via the 6-tier resolver |
+| `play_youtube` | Search YouTube and open results; the user selects a result to play |
 | `close_application` | Terminate processes by name with psutil |
 | `update_app_catalog` | Scan installed apps into the launch catalog (fast, optional deep) |
 | `open_whatsapp_contact` | Open a configured contact's chat via `wa.me` |
@@ -114,6 +115,7 @@ Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corr
 | `open_url` | Navigate to a URL in the default browser |
 | `search_web` | Google search in the default browser |
 | `read_file` | Read file contents (truncated at 5,000 characters) |
+| `open_file` | Open an existing local file with its Windows default application (confirmation risk) |
 | `write_file` | Create or overwrite a file, creating parent directories |
 | `edit_file` | Find and replace text in an existing file |
 | `append_file` | Append text to a file, creating it if missing |
@@ -128,6 +130,8 @@ Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corr
 | `shutdown_system` | Shutdown, restart, sleep, or lock |
 | `take_screenshot` | Capture the desktop |
 | `remember` / `recall` | Persistent SQLite key-value notes |
+
+**Permission status:** `SAFE` / `CONFIRM` are currently registry metadata, not an enforced approval gate. In particular, `open_file` is marked `CONFIRM` but must not be treated as user-approved merely because the schema carries that label. The centralized Step 3 execution gate is still required before relying on confirmation metadata for security.
 
 ## Configuration
 
@@ -202,24 +206,33 @@ Output: `dist/Jarvis/Jarvis.exe` (one-folder bundle). Spec highlights: hidden im
 
 ## Project structure
 
-```
+```text
 jarvis-ai-assistant/
-├── main.py              Entry point (GUI / --cli / --no-voice), logging bootstrap
-├── agent.py             LLM orchestration, reconfigure/test_connection, safety nets
-├── tools.py             24 tool implementations + TOOLS schema (import-time drift assert)
-├── app_index.py         App catalog scanner (fast/deep, auto-learn, system map)
-├── voice.py             Mic capture, STT, SAPI TTS, voice daemon
-├── jarvis_ui.py         CustomTkinter deck incl. settings + app-scan dialogs
-├── memory.py            SQLite conversation and note storage
-├── config.py            Config loader/writer for <app>/data/config.json
-├── translation.py       Indonesian/English translation bridge
-├── version.py           Single version source (exe + installer + logs)
-├── Jarvis.spec          PyInstaller build specification
-├── installer.iss        Inno Setup 6 installer script
-├── build_release.ps1    Full release pipeline (exe + stage + installer + checksums)
-├── requirements.txt     Exact runtime pins
-├── requirements-build.txt  Build tooling (PyInstaller) — not needed to run
-└── vtuber-assets/       Idle and speaking character video loops
+├── main.py                 Entry point (GUI / --cli / --no-voice)
+├── Jarvis.spec             PyInstaller build specification
+├── installer.iss           Inno Setup installer script
+├── build_release.ps1       Release pipeline
+├── requirements.txt        Exact runtime dependency pins
+├── requirements-build.txt  Build tooling
+├── smoke_ui.py             Windows UI smoke test
+├── tests/
+│   └── test_step2b.py      Cross-platform tests with mocked Windows boundaries
+├── jarvis/
+│   ├── agent.py            LLM orchestration and tool calls
+│   ├── app_index.py        App catalog scanner and system map
+│   ├── config.py           Config loader/writer
+│   ├── jarvis_ui.py        CustomTkinter desktop UI
+│   ├── memory.py           SQLite conversation and note storage
+│   ├── translation.py      Indonesian/English translation bridge
+│   ├── voice.py            Mic capture, STT, SAPI TTS, voice daemon
+│   └── tools/              Tool registry and implementations (26 tools)
+│       ├── registry.py
+│       ├── apps.py
+│       ├── files.py
+│       ├── notes.py
+│       ├── system.py
+│       └── web.py
+└── vtuber-assets/          Idle and speaking character video loops
 ```
 
 ## Notes and limitations
@@ -228,7 +241,8 @@ jarvis-ai-assistant/
 - STT and translation call Google services over HTTP; offline, voice transcription and Indonesian translation degrade while non-network tools still run.
 - The STT endpoint uses SpeechRecognition's shared demo key (rate-limited at busy times; a personal Google Cloud Speech key is the formal fix).
 - Startup task registration is intentionally left disabled.
-- No formal test framework: verification is `py_compile` per module, `smoke_ui.py` (headless UI construction), CLI smoke, and the release-artifact scans described above.
+- Unit tests use the standard library: `python -m unittest discover -s tests -v`. `tests/test_step2b.py` mocks Windows-only boundaries, so passing on Linux is not Windows verification.
+- Windows verification still requires the project's `smoke_ui.py`, a real `os.startfile` test, registry/app resolver checks, and a real desktop screenshot.
 
 ## License
 

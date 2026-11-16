@@ -7,6 +7,7 @@ import psutil
 import time
 import winreg
 import urllib.parse
+import re
 import threading
 from jarvis import app_index
 from jarvis.config import DATA_DIR
@@ -117,6 +118,50 @@ def _reset_catalog_caches():
     _FULL_DISK_CACHE = None
 
 
+def _catalog_candidates(query, catalog):
+    """Return deterministic partial matches, preferring the closest name.
+
+    Exact matches are handled by the caller. Partial matches require whole
+    token phrases (not arbitrary character substrings). Prefer a catalog name
+    beginning with the requested phrase, then the closest token-count match;
+    alphabetical tie-breaking makes results independent of JSON insertion order.
+    """
+    wanted = query.casefold().strip()
+    if not wanted:
+        return []
+
+    wanted_tokens = tuple(re.findall(r'[a-z0-9]+', wanted))
+    if not wanted_tokens:
+        return []
+
+    def contains_phrase(haystack, needle):
+        width = len(needle)
+        return any(haystack[i:i + width] == needle
+                   for i in range(len(haystack) - width + 1))
+
+    matches = []
+    for name, target in catalog.items():
+        candidate = str(name).casefold().strip()
+        candidate_tokens = tuple(re.findall(r'[a-z0-9]+', candidate))
+        if not candidate_tokens or candidate_tokens == wanted_tokens:
+            continue  # Exact names are handled before this partial-match pass.
+        request_in_name = contains_phrase(candidate_tokens, wanted_tokens)
+        name_in_request = contains_phrase(wanted_tokens, candidate_tokens)
+        if request_in_name or name_in_request:
+            if not request_in_name:
+                match_type = 2  # The catalog name is a phrase inside the request.
+            elif candidate_tokens[:len(wanted_tokens)] == wanted_tokens:
+                match_type = 0  # Prefer a leading phrase match.
+            else:
+                match_type = 1  # Then allow a phrase within a longer name.
+            matches.append((match_type,
+                            abs(len(wanted_tokens) - len(candidate_tokens)),
+                            candidate, name, target))
+
+    matches.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [(name, target) for _, _, _, name, target in matches]
+
+
 app_index.on_catalogs_changed = _reset_catalog_caches
 
 
@@ -194,12 +239,20 @@ def _open_application(app_name):
 
     if 'youtube' in clean or clean == 'yt':
         if 'play ' in app_name.lower():
-            query = app_name.lower().replace('in youtube', '').replace('on youtube', '').replace('play', '').replace('youtube', '').strip()
-            webbrowser.open(f'https://www.youtube.com/results?search_query={urllib.parse.quote(query)}')
-            return f"Playing '{query}' on YouTube, Master."
+            query = app_name.lower().replace('in youtube', '').replace('on youtube', '')
+            query = query.replace('youtube', '').replace('play', '').strip()
+            if not query:
+                return "Please tell me what you'd like to search for on YouTube, Master."
+            opened = webbrowser.open(
+                f'https://www.youtube.com/results?search_query={urllib.parse.quote(query)}'
+            )
+            if opened:
+                return f"YouTube search opened for '{query}', Master. Select a result to play it."
+            return "I couldn't open the YouTube search in your browser, Master."
         else:
-            webbrowser.open('https://www.youtube.com')
-            return "YouTube opened in your browser, Master."
+            opened = webbrowser.open('https://www.youtube.com')
+            return ("YouTube opened in your browser, Master." if opened
+                    else "I couldn't open YouTube in your browser, Master.")
 
     if 'spotify' in clean and 'play' in app_name.lower():
         query = (app_name.lower().replace('on spotify', '').replace('in spotify', '')
@@ -227,8 +280,8 @@ def _open_application(app_name):
             except Exception:
                 pass
 
-    for k, v in cat.items():
-        if (clean in k or k in clean) and os.path.exists(v):
+    for k, v in _catalog_candidates(clean, cat):
+        if os.path.exists(v):
             try:
                 os.startfile(v)
                 threading.Thread(target=lambda: (time.sleep(1.0), _bring_app_to_front(clean)), daemon=True).start()
@@ -320,6 +373,38 @@ def _open_application(app_name):
         pass
 
     return f"Unable to locate application matching '{app_name}', Master. You may specify the exact executable path if required."
+
+
+
+@register(
+    {
+        'type': 'function',
+        'function': {
+            'name': 'play_youtube',
+            'description': 'Search YouTube for a video or song and open the results in the default browser. The user selects a result to start playback.',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'query': {'type': 'string', 'description': 'Video, song, or topic to search for on YouTube'}
+                },
+                'required': ['query']
+            }
+        }
+    },
+    risk=SAFE,
+)
+def _play_youtube(query):
+    query = str(query or '').strip()
+    if not query:
+        return 'Please provide something to search for on YouTube, Master.'
+
+    url = 'https://www.youtube.com/results?' + urllib.parse.urlencode({'search_query': query})
+    try:
+        if webbrowser.open(url):
+            return f"YouTube search opened for '{query}', Master. Select a result to play it."
+        return "I couldn't open the YouTube search in your browser, Master."
+    except Exception as exc:
+        return f"Error opening YouTube: {exc}"
 
 
 def _configured_target(section, requested_name):

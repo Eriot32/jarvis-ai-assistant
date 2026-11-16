@@ -39,6 +39,55 @@ def _read_file(path):
     {
         'type': 'function',
         'function': {
+            'name': 'open_file',
+            'description': 'Open an existing local file with its Windows default application. Does not read or modify the file.',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'path': {'type': 'string', 'description': 'Path to an existing local file'}
+                },
+                'required': ['path']
+            }
+        }
+    },
+    risk=CONFIRM,
+)
+def _open_file(path):
+    """Open a regular local file using its Windows file association."""
+    try:
+        raw_path = str(path or '').strip()
+        if not raw_path:
+            return 'Error opening file: a file path is required.'
+
+        expanded = os.path.expandvars(os.path.expanduser(raw_path))
+        # Refuse UNC shares and Windows device namespaces: opening these can
+        # trigger remote content or access special device paths.
+        if expanded.startswith(('\\\\', '//')):
+            return 'Error opening file: network and device paths are not allowed.'
+
+        # Resolve symlinks/junctions before the final path check as well, so a
+        # local-looking link cannot redirect the default handler to a UNC path.
+        resolved = os.path.realpath(os.path.abspath(os.path.normpath(expanded)))
+        if resolved.startswith(('\\\\', '//')):
+            return 'Error opening file: network and device paths are not allowed.'
+        if not os.path.exists(resolved):
+            return f'File not found at path: {resolved}'
+        if not os.path.isfile(resolved):
+            return f'Cannot open this path because it is not a regular file: {resolved}'
+
+        opener = getattr(os, 'startfile', None)
+        if opener is None:
+            return 'Error opening file: this action is only supported on Windows.'
+        opener(resolved)
+        return f'Opened file with its default application: {resolved}, Master.'
+    except Exception as exc:
+        return f'Error opening file: {exc}'
+
+
+@register(
+    {
+        'type': 'function',
+        'function': {
             'name': 'write_file',
             'description': 'Write or overwrite content to a file',
             'parameters': {

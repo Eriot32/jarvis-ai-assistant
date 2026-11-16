@@ -384,10 +384,22 @@ def _take_screenshot(path=''):
         from PIL import ImageGrab
         if not path:
             desktop = os.path.join(os.path.expanduser('~'), 'Desktop')
+            if not os.path.isdir(desktop):
+                desktop = os.path.expanduser('~')
             timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
             path = os.path.join(desktop, f'screenshot_{timestamp}.png')
+
+        path = os.path.abspath(os.path.expandvars(os.path.expanduser(str(path))))
+        if not os.path.splitext(path)[1]:
+            path += '.png'
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+
         screenshot = ImageGrab.grab()
         screenshot.save(path)
-        return f'Screenshot captured and archived to: {path}, Master.'
+        if not os.path.isfile(path):
+            return f'Screenshot error: the image was not created at {path}'
+        return f'Screenshot captured and saved to: {path}, Master.'
     except Exception as e:
         return f'Screenshot error: {str(e)}'

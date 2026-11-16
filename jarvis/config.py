@@ -25,7 +25,7 @@ CONFIG_FILE = os.path.join(DATA_DIR, 'config.json')
 DEFAULT_CONFIG = {
     'api_key': '',
     'base_url': '',
-    'model': 'openrouter/openai/gpt-4o-mini',
+    'model': '',
     'wake_words': ['jarvis', 'hey jarvis', 'hi jarvis'],
     'agent_name': 'JARVIS',
     'voice_rate': -2,
