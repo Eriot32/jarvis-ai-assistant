@@ -28,12 +28,9 @@ class _ExpectedVideoScaleNotice(logging.Filter):
 
 logging.getLogger("imageio_ffmpeg").addFilter(_ExpectedVideoScaleNotice())
 
-PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, PROJECT_DIR)
-
-from config import load_config, save_config, DATA_DIR
-from agent import JarvisAgent
-from voice import ButlerSpeaker, MicrophoneManager, JarvisVoiceDaemon
+from jarvis.config import load_config, save_config, DATA_DIR
+from jarvis.agent import JarvisAgent
+from jarvis.voice import ButlerSpeaker, MicrophoneManager, JarvisVoiceDaemon
 
 # Executive Theme Palette
 COLOR_CANVAS = "#12141A"
@@ -537,7 +534,7 @@ class JarvisExecutiveDeck(ctk.CTk):
         with a hard time/app budget and can be cancelled at any time.
         Results land in editable files inside data/.
         """
-        import app_index
+        from jarvis import app_index
 
         modal = ctk.CTkToplevel(self)
         modal.title("J.A.R.V.I.S. — Scan Installed Apps")
@@ -911,9 +908,7 @@ class JarvisExecutiveDeck(ctk.CTk):
 
     def _avatar_video_path(self, mode):
         filename = "while-talking-or-answering.mp4" if mode == "talking" else "while-silent.mp4"
-        asset_dir = Path(__file__).resolve().parent / "vtuber-assets"
-        if not asset_dir.is_dir():
-            asset_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "vtuber-assets"
+        asset_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "vtuber-assets"
         return asset_dir / filename
 
     def _start_avatar_animation(self):

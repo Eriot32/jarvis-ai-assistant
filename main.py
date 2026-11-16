@@ -19,7 +19,7 @@ import argparse
 
 from version import __version__
 
-from config import load_config, DATA_DIR
+from jarvis.config import load_config, DATA_DIR
 
 
 def setup_logging():
@@ -65,8 +65,8 @@ if sys.stderr is None:
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from config import load_config
-from agent import JarvisAgent
+from jarvis.config import load_config
+from jarvis.agent import JarvisAgent
 
 
 def run_cli_mode():
@@ -138,7 +138,7 @@ def main():
         run_cli_mode()
     else:
         _ensure_single_instance()
-        from jarvis_ui import run_executive_deck
+        from jarvis.jarvis_ui import run_executive_deck
         run_executive_deck()
 
 

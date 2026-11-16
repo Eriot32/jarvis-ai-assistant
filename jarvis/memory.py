@@ -3,7 +3,7 @@ import json
 import sqlite3
 import threading
 import time
-from config import DATA_DIR
+from jarvis.config import DATA_DIR
 
 DB_PATH = os.path.join(DATA_DIR, 'jarvis_memory.db')
 

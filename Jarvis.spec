@@ -46,20 +46,12 @@ with open(VERSION_FILE, 'w', encoding='utf-8') as _vf:
     )
 
 datas = [
-    ('config.py', '.'),
-    ('memory.py', '.'),
-    ('tools.py', '.'),
-    ('app_index.py', '.'),
-    ('voice.py', '.'),
-    ('agent.py', '.'),
-    ('jarvis_ui.py', '.'),
-    ('translation.py', '.'),
     ('vtuber-assets/while-silent.mp4', 'vtuber-assets'),
     ('vtuber-assets/while-talking-or-answering.mp4', 'vtuber-assets'),
 ]
 binaries = []
 hiddenimports = [
-    'jarvis_ui', 'agent', 'voice', 'tools', 'app_index', 'memory', 'config', 'translation',
+    'jarvis.jarvis_ui', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation',
     'PIL', 'pyperclip', 'sounddevice', 'pyttsx3', 'pyttsx3.drivers',
     'pyttsx3.drivers.sapi5', 'pythoncom', 'win32com', 'win32crypt',
     'win32gui', 'win32con', 'win32api', 'win32process', 'psutil',

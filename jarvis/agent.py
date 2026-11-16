@@ -10,9 +10,9 @@ import traceback
 import logging
 
 from openai import OpenAI
-from tools import TOOLS, execute_tool, set_memory
-from memory import Memory
-from translation import TranslationEngine
+from jarvis.tools import TOOLS, execute_tool, set_memory
+from jarvis.memory import Memory
+from jarvis.translation import TranslationEngine
 
 logger = logging.getLogger('jarvis.agent')
 

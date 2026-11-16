@@ -9,7 +9,7 @@ the voice daemon; it must not abort the app build.
 import sys
 sys.stdout.reconfigure(encoding='utf-8')
 
-from jarvis_ui import JarvisExecutiveDeck
+from jarvis.jarvis_ui import JarvisExecutiveDeck
 
 results = []
 
@@ -17,7 +17,7 @@ deck = JarvisExecutiveDeck()
 try:
     results.append(('construction', True, 'deck built'))
     results.append(('agent_constructed', deck.agent is not None, 'agent wired'))
-    results.append(('data_dir_exists', __import__('os').path.isdir(__import__('config').DATA_DIR), 'data model live'))
+    results.append(('data_dir_exists', __import__('os').path.isdir(__import__('jarvis.config', fromlist=['DATA_DIR']).DATA_DIR), 'data model live'))
     results.append(('settings_button', hasattr(deck, 'btn_settings'), 'phase-3 button present'))
     results.append(('mic_autodetect', deck.mic_manager.device_index is not None, 'mic resolved'))
     results.append(('daemon_status', deck.voice_daemon._is_active, 'daemon started'))

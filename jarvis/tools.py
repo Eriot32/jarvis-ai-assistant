@@ -24,8 +24,8 @@ import threading
 import logging
 logger = logging.getLogger('jarvis.tools')
 
-import app_index
-from config import DATA_DIR
+from jarvis import app_index
+from jarvis.config import DATA_DIR
 
 # ============================================================
 # TOOL DEFINITIONS (OpenAI Function Calling Format)
@@ -707,7 +707,7 @@ def _open_application(app_name):
 def _configured_target(section, requested_name):
     """Resolve a user-owned name from the local configuration file."""
     try:
-        from config import load_config
+        from jarvis.config import load_config
         entries = load_config().get(section, {})
         wanted = requested_name.lower().strip()
         if wanted in entries:

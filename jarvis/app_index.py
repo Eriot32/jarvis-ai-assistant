@@ -19,7 +19,7 @@ import threading
 import time
 import winreg
 
-from config import DATA_DIR
+from jarvis.config import DATA_DIR
 
 _lock = threading.Lock()
 
