@@ -24,7 +24,7 @@ try:
     results.append(('mic_autodetect', deck.mic_manager.device_index is not None, 'mic resolved'))
     results.append(('daemon_status', deck.voice_daemon._is_active, 'daemon started'))
     if deck.agent.configured is False:
-        reply = deck.agent.process('open steam')
+        reply = deck.agent_controller.run('open steam')
         results.append(('guarded_reply', 'not connected' in reply, 'friendly unconfigured reply'))
 
     deck.update()

@@ -86,8 +86,8 @@ class JarvisExecutiveDeck(ctk.CTk):
 
         self._is_busy = False
         self._test_mic_thread = None
-        # Agent mode plumbing: one controller, a monotonic task sequence for
-        # stale-result rejection, and the cancel event of the current task.
+        # Dispatch plumbing: one controller, a monotonic task sequence for
+        # stale-result rejection, and the cancel event of the current request.
         self.agent_controller = AgentController(self.agent)
         self.task_sequence = TaskSequence()
         self._agent_cancel = None
@@ -111,7 +111,6 @@ class JarvisExecutiveDeck(ctk.CTk):
             on_ptt=self._manual_ptt_trigger,
         )
         self.btn_ptt = self.command_bar.btn_ptt
-        self.mode_selector = self.command_bar.mode_selector
         self.txt_command = self.command_bar.txt_command
         self.btn_submit = self.command_bar.btn_submit
         self.btn_stop = self.command_bar.btn_stop
@@ -217,10 +216,8 @@ class JarvisExecutiveDeck(ctk.CTk):
         self._is_busy = True
         seq = self.task_sequence.next()
         self._agent_cancel = threading.Event()
-        agent_mode = self.mode_selector.get() == "Agent"
         self.btn_submit.configure(state="disabled", text="Advising...")
-        if agent_mode:
-            self.btn_stop.pack(side="right", padx=(0, 6), pady=10, before=self.btn_submit)
+        self.btn_stop.pack(side="right", padx=(0, 6), pady=10, before=self.btn_submit)
         self._append_entry("Master", text, is_assistant=False)
 
         def _on_tool(tool_name, args):
@@ -232,24 +229,15 @@ class JarvisExecutiveDeck(ctk.CTk):
         def _worker():
             start_time = time.time()
             try:
-                if agent_mode:
-                    response = self.agent_controller.run(
-                        text,
-                        on_status=_on_status,
-                        on_tool_callback=_on_tool,
-                        cancel_event=self._agent_cancel,
-                        max_iterations=int(self.config.get('agent_max_iterations', 20)),
-                        is_voice_command=is_voice_command,
-                    )
-                    spoken_response = response
-                else:
-                    response = self.agent.process(
-                        text,
-                        on_tool_callback=_on_tool,
-                        is_voice_command=is_voice_command,
-                        on_status=_on_status
-                    )
-                    spoken_response = self.agent.last_spoken_response or response
+                response = self.agent_controller.run(
+                    text,
+                    on_status=_on_status,
+                    on_tool_callback=_on_tool,
+                    cancel_event=self._agent_cancel,
+                    max_iterations=int(self.config.get('agent_max_iterations', 20)),
+                    is_voice_command=is_voice_command,
+                )
+                spoken_response = response
             except Exception as exc:
                 try:
                     print(f"[Jarvis UI] Command processing error: {exc}")
@@ -262,7 +250,7 @@ class JarvisExecutiveDeck(ctk.CTk):
             self._post_if_current(seq, lambda: self._render_resolution(seq, response, duration, spoken_response))
 
         # Show activity before the blocking network request starts. This runs
-        # on the Tk main thread; the Agent controller re-emits the same status
+        # on the Tk main thread; the controller re-emits the same status
         # from its own loop, which is harmless.
         self._on_status_change("AGENT_THINKING")
         threading.Thread(target=_worker, daemon=True).start()

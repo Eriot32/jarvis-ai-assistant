@@ -78,13 +78,9 @@ Voice input / typed command
 └──────────────────────────────┘   └───────────────────┘
 ```
 
-The agent sends the request plus history to your OpenAI-compatible endpoint with 26 function definitions. Tool-call results feed back into the loop for a final reply. When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly — and speak the tool's **real** result, never a fabricated success.
+The controller (`jarvis/agent_controller.py`) is the single execution path: it sends the request plus history to your OpenAI-compatible endpoint with 26 function definitions, tool-call results feed back into the loop, and the model itself decides whether tools are needed. A greeting or plain question is answered in one LLM call; an action runs as a bounded multi-step task — plan → execute → observe → evaluate → continue — with up to `agent_max_iterations` LLM rounds (default 20, configurable in `config.json`). When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly — and speak the tool's **real** result, never a fabricated success.
 
-## Chat and Agent mode
-
-The command bar has a **Chat / Agent** selector. **Chat** is the classic behavior above: one conversational turn with short tool chaining (max 4 rounds) plus safety nets. **Agent** turns a request into a bounded autonomous task run by `AgentController` (`jarvis/agent_controller.py`): plan → execute → observe → evaluate → continue, with up to `agent_max_iterations` LLM rounds (default 20, configurable in `config.json`).
-
-While an agent task runs, the status badge shows what is happening (Thinking, Waiting for model, Executing: tool, Task completed/failed/stopped, Iteration limit), a **Stop** button appears in the command bar, and execution stays off the GUI thread. Stop is cooperative: it prevents any new model request or tool execution, but one already-running call (e.g. a 45 s `run_command`) finishes on its own and its late result is discarded. The controller also skips repeated identical tool calls and ends the task with an explanation if the model stops making progress; cancelled tasks are never reported as completed.
+While a request runs, the status badge shows what is happening (Thinking, Waiting for model, Executing: tool, Task completed/failed/stopped, Iteration limit), a **Stop** button appears in the command bar, and execution stays off the GUI thread. Stop is cooperative: it prevents any new model request or tool execution, but one already-running call (e.g. a 45 s `run_command`) finishes on its own and its late result is discarded. The controller also skips repeated identical tool calls and ends the request with an explanation if the model stops making progress; stopped requests are never reported as completed.
 
 Speech runs through the Google Web Speech endpoint with configurable language preference (`stt_languages`, Indonesian first by default, best confidence wins). Replies speak through Windows SAPI5 with pyttsx3 fallback. The mic pauses while Jarvis talks so she never hears herself.
 
@@ -176,7 +172,7 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 | `mic_device_index` | `null` = auto-detect the system default input; set an index only if needed |
 | `stt_languages` | Recognition languages in preference order; trim for lower latency |
 | `max_history` | Conversation messages retained in memory/history |
-| `agent_max_iterations` | Max autonomous LLM rounds per Agent-mode task (default 20) |
+| `agent_max_iterations` | Max autonomous LLM rounds per request (default 20) |
 | `whatsapp_contacts` / `discord_channels` | Name → number / channel-URL maps for the voice shortcuts |
 
 Two runtime conveniences: `localhost` in `base_url` is rewritten to `127.0.0.1` to avoid DNS stalls, and config writes land via a temp file + `os.replace` so a crash never truncates `config.json`.
@@ -233,7 +229,7 @@ jarvis-ai-assistant/
 │   └── test_step2b.py      Cross-platform tests with mocked Windows boundaries
 ├── jarvis/
 │   ├── agent.py            LLM orchestration and tool calls
-│   ├── agent_controller.py Agent-mode task loop (limits, cancel, status)
+│   ├── agent_controller.py Single conversation flow: tool loop, limits, cancel, status
 │   ├── llm/                Multi-provider LLM adapters (M2.1)
 │   │   ├── base.py         Canonical LLMResponse/ToolCall/Usage + ProviderError
 │   │   ├── manager.py      Provider factory, settings persistence (no defaults)

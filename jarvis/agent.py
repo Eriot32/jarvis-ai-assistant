@@ -4,9 +4,6 @@ J.A.R.V.I.S. Cognitive Core
 Persona: Calm, sweet, highly capable Japanese-American personal AI assistant.
 """
 
-import json
-import time
-import traceback
 import logging
 
 from jarvis.llm.base import ProviderError
@@ -35,14 +32,10 @@ How to handle requests:
 - Treat each request as a one-time task. Never repeat the same external action with the same arguments to confirm success; report the result instead.
 - Tools run automatically once you call them; no user approval step exists. Do what the user actually asked and no more: do not take materially destructive actions, send external messages/calls, or make changes outside the requested scope unless the user asked for them.
 - If you make a necessary assumption, state it briefly and only once.
-- Example tone: "Of course, Master. I’ll take care of that." / "It’s done, Master. You can relax now." / "Take your time, Master. I have it organized for you."""
+- Example tone: "Of course, Master. I’ll take care of that." / "It’s done, Master. You can relax now." / "Take your time, Master. I have it organized for you."
 
-
-# Agent mode adds autonomous multi-step execution on top of the shared persona.
-AGENT_SYSTEM_PROMPT = SYSTEM_PROMPT + """
-
-Agent mode:
-- You are working autonomously on one task. Plan briefly, act step by step, and call tools repeatedly until the user's goal is actually achieved.
+Multi-step execution:
+- Work autonomously on one request. Plan briefly, act step by step, and call tools repeatedly until the user's goal is actually achieved.
 - After each tool result, observe it honestly: if a call failed, fix the approach or report the failure; never claim success without evidence from the tool's result.
 - Stop calling tools and give a final report as soon as the task is complete or cannot be continued. Never repeat an identical tool call to confirm a result you already received."""
 
@@ -274,151 +267,6 @@ class JarvisAgent:
     def _trim_history(self):
         if len(self.conversation_history) > self.max_history:
             self.conversation_history = self.conversation_history[-self.max_history:]
-
-    def process(self, user_input, on_tool_callback=None, is_voice_command=False, on_status=None):
-        """
-        Orchestrates Master's request through OpenAI-compatible function calling.
-
-        ``on_status`` is an optional callback invoked with a status constant
-        (e.g. ``AGENT_WAITING_MODEL``) at each blocking phase, so callers can
-        show activity while the model works.
-        """
-        if not user_input or not user_input.strip():
-            return "Of course, Master. What would you like me to take care of?"
-
-        if not self.configured:
-            return ("I'm not connected to an AI service yet, Master. "
-                    "Open Settings (or data/config.json) and add your own "
-                    "API endpoint and key, then I'm at your service.")
-
-        self.last_spoken_response = ''
-        model_input = user_input
-
-        try:
-            # Voice translation is a program boundary, never an instruction for the
-            # AI model.  Indonesian reaches the model in English and is translated
-            # back only after the model has finished its reply.
-            reply_language = 'en'
-            if is_voice_command:
-                model_input, reply_language = self.translator.prepare_voice_input(user_input)
-
-            self.conversation_history.append({'role': 'user', 'content': model_input})
-            self._save_message('user', model_input)
-            self._trim_history()
-
-            messages = [{'role': 'system', 'content': SYSTEM_PROMPT}] + self.conversation_history
-
-            if on_status:
-                on_status('AGENT_WAITING_MODEL')
-            response = self._create_chat_completion(messages)
-
-            iteration = 0
-            # Tool chaining is useful for read-then-answer tasks, but it must never
-            # repeatedly perform the same real-world action.  This set is scoped to
-            # one user request, so a later explicit request can still run normally.
-            executed_calls = set()
-            max_iterations = 4
-
-            # Deterministic safety net: If Master issued an action command and model answered without tool calls
-            user_lower = model_input.lower().strip()
-            if not response.tool_calls:
-                safety_reply = self._try_safety_net(user_lower, on_tool_callback)
-                if safety_reply:
-                    self.conversation_history.append({'role': 'assistant', 'content': safety_reply})
-                    self._save_message('assistant', safety_reply)
-                    self._trim_history()
-                    return safety_reply
-
-            while response.tool_calls and iteration < max_iterations:
-                iteration += 1
-                tool_msg = {
-                    'role': 'assistant',
-                    'content': response.text or '',
-                    'tool_calls': [
-                        {
-                            'id': tc.id,
-                            'type': 'function',
-                            'function': {
-                                'name': tc.name,
-                                'arguments': tc.arguments
-                            }
-                        } for tc in response.tool_calls
-                    ]
-                }
-                self.conversation_history.append(tool_msg)
-
-                for tc in response.tool_calls:
-                    fn_name = tc.name
-                    try:
-                        fn_args = json.loads(tc.arguments)
-                    except json.JSONDecodeError:
-                        fn_args = {}
-
-                    # Providers occasionally resend an identical tool call after
-                    # receiving its result.  Treat it as a duplicate rather than
-                    # opening another app/window or running the command again.
-                    try:
-                        call_key = (fn_name, json.dumps(fn_args, sort_keys=True, separators=(',', ':')))
-                    except (TypeError, ValueError):
-                        call_key = (fn_name, str(fn_args))
-                    if call_key in executed_calls:
-                        self.conversation_history.append({
-                            'role': 'tool',
-                            'tool_call_id': tc.id,
-                            'content': 'Skipped: this exact action was already completed for the current request.'
-                        })
-                        continue
-                    executed_calls.add(call_key)
-
-                    if on_tool_callback:
-                        on_tool_callback(fn_name, fn_args)
-
-                    result = execute_tool(fn_name, fn_args)
-
-                    self.conversation_history.append({
-                        'role': 'tool',
-                        'tool_call_id': tc.id,
-                        'content': str(result)
-                    })
-
-                messages = [{'role': 'system', 'content': SYSTEM_PROMPT}] + self.conversation_history
-                if on_status:
-                    on_status('AGENT_WAITING_MODEL')
-                response = self._create_chat_completion(messages)
-
-            english_reply = response.text or "All taken care of, Master."
-            # Keep both the displayed and spoken response in English. Indonesian
-            # voice is translated only on the way into the AI, never on the way
-            # back to the user.
-            self.last_spoken_response = english_reply
-            reply = english_reply
-            self.conversation_history.append({'role': 'assistant', 'content': reply})
-            self._save_message('assistant', reply)
-            self._trim_history()
-            return reply
-
-        except Exception as e:
-            try:
-                user_lower = (model_input or user_input or '').lower().strip()
-                safety_reply = self._try_safety_net(user_lower, on_tool_callback)
-                if safety_reply:
-                    self.conversation_history.append({'role': 'assistant', 'content': safety_reply})
-                    self._save_message('assistant', safety_reply)
-                    self._trim_history()
-                    self.last_spoken_response = safety_reply
-                    return safety_reply
-            except Exception:
-                pass
-
-            try:
-                logger.error('Agent request failed:\n%s', traceback.format_exc())
-            except Exception:
-                pass
-
-            err_msg = str(e)
-            if any(term in err_msg for term in ["Connection error", "actively refused", "ConnectError", "WinError 10061"]):
-                return f"I cannot reach the AI model server at {self.base_url}, Master. Please check the endpoint URL and key in Settings."
-            return f"I ran into a small issue, Master: {err_msg}"
 
     def clear_history(self):
         self.conversation_history = []

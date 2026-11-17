@@ -1,4 +1,4 @@
-"""Command bar: push-to-talk, mode selector, instruction input, submit/stop."""
+"""Command bar: push-to-talk, instruction input, submit/stop."""
 
 import customtkinter as ctk
 
@@ -6,7 +6,7 @@ from jarvis.ui.theme import COLOR_CRIMSON, COLOR_TEXT_PRIMARY
 
 
 class CommandBar(ctk.CTkFrame):
-    """Bottom bar for entering instructions and switching Chat/Agent mode."""
+    """Bottom bar for entering instructions, submitting them, and stopping a run."""
 
     def __init__(self, master, on_submit, on_stop, on_ptt):
         super().__init__(master, fg_color="transparent", corner_radius=16, border_width=0)
@@ -28,23 +28,6 @@ class CommandBar(ctk.CTkFrame):
             command=on_ptt
         )
         self.btn_ptt.pack(side="left", padx=(12, 6), pady=10)
-
-        # Operating Mode: Chat (single conversational turn) vs Agent
-        # (autonomous multi-step execution). The selector is always visible.
-        self.mode_selector = ctk.CTkSegmentedButton(
-            bar,
-            values=["Chat", "Agent"],
-            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
-            selected_color="#285E68",
-            selected_hover_color="#347783",
-            unselected_color="#242832",
-            unselected_hover_color="#2C313E",
-            text_color="#E6FBFF",
-            height=42,
-            corner_radius=12
-        )
-        self.mode_selector.set("Chat")
-        self.mode_selector.pack(side="left", padx=(6, 6), pady=10)
 
         # Input Prompt Field
         self.txt_command = ctk.CTkEntry(

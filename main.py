@@ -67,6 +67,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from jarvis.config import load_config
 from jarvis.agent import JarvisAgent
+from jarvis.agent_controller import AgentController
 from jarvis.llm.manager import is_configured
 
 
@@ -102,7 +103,7 @@ def run_cli_mode():
                 print(f"[Jarvis] {agent.clear_history()}")
                 continue
             
-            response = agent.process(user_input)
+            response = AgentController(agent).run(user_input)
             print(f"\n[Jarvis] {response}")
         except KeyboardInterrupt:
             print("\n[Jarvis] Terminated by user.")

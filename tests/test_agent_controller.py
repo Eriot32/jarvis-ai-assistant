@@ -1,7 +1,7 @@
 """Agent Controller tests (M1).
 
-Covers chat/agent mode separation, the autonomous loop (Plan -> Execute ->
-Observe -> Evaluate -> Continue), iteration limits, repeated-call and loop
+Covers the unified conversation flow (direct answers in one LLM call,
+bounded multi-step tool loops), iteration limits, repeated-call and loop
 detection, cancellation, stale-result rejection, and error handling.
 
 The LLM and every tool are faked; no real system operation runs.
@@ -13,7 +13,6 @@ from unittest import mock
 
 import jarvis.agent as agent_module
 import jarvis.agent_controller as agent_controller_module
-from jarvis.agent import JarvisAgent
 from jarvis.llm.base import LLMResponse, ProviderError, ToolCall
 from jarvis.agent_controller import AgentController, TaskSequence
 
@@ -139,8 +138,8 @@ def distinct_call_factory(name='get_datetime'):
 class AgentControllerTestBase(unittest.TestCase):
     def setUp(self):
         self.tools = RecordingTools()
-        # Both module-level bindings must point at the fake: chat mode
-        # (jarvis.agent) and agent mode (agent_controller) dispatch tools.
+        # Both module-level bindings must point at the fake: the safety net
+        # (jarvis.agent) and the controller (agent_controller) dispatch tools.
         patcher = mock.patch.object(agent_controller_module, 'execute_tool', self.tools)
         patcher2 = mock.patch.object(agent_module, 'execute_tool', self.tools)
         patcher.start()
@@ -163,29 +162,58 @@ class AgentControllerTestBase(unittest.TestCase):
         )
 
 
-class ChatModeTests(AgentControllerTestBase):
-    """Chat mode keeps its existing single-turn behavior, not the agent loop."""
+class UnifiedFlowTests(AgentControllerTestBase):
+    """One conversation flow: plain questions answer directly, actions go multi-step."""
 
-    def test_chat_mode_does_not_enter_autonomous_execution(self):
+    def test_plain_question_answers_in_one_llm_call(self):
         agent = FakeAgent(script=[plain_msg('It is 22 degrees, Master.')])
-        reply = JarvisAgent.process(agent, 'what is the weather like today')
+        reply = self.run_agent(agent, 'what is the weather like today')
         self.assertEqual(reply, 'It is 22 degrees, Master.')
         self.assertEqual(len(agent.llm_calls), 1)
         self.assertEqual(self.tools.calls, [])
-        # Chat mode never touches agent-mode status machinery.
-        self.assertEqual(self.statuses, [])
-
-    def test_chat_mode_tool_chaining_stays_bounded(self):
-        repeat = msg_with_calls(tool_call('c1', 'get_datetime', '{}'))
-        agent = FakeAgent(
-            script=[repeat, repeat, repeat, repeat, plain_msg('Done, Master.')],
+        self.assertEqual(agent.last_spoken_response, reply)
+        # The turn is persisted in the shared history.
+        self.assertEqual(
+            [(m['role'], m['content']) for m in agent.conversation_history],
+            [('user', 'what is the weather like today'),
+             ('assistant', 'It is 22 degrees, Master.')],
         )
-        reply = JarvisAgent.process(agent, 'do a small chore')
-        self.assertEqual(reply, 'Done, Master.')
-        # Initial call + exactly 4 tool rounds (the chat cap), never 20.
-        self.assertEqual(len(agent.llm_calls), 5)
-        # Identical repeats are skipped, not re-executed.
-        self.assertEqual(self.tools.calls, [('get_datetime', {})])
+
+    def test_safety_net_answers_when_model_skips_tools(self):
+        agent = FakeAgent(script=[plain_msg('Consider it done, Master.')])
+        agent._try_safety_net = lambda user_lower, cb=None: 'Playing Steam, Master.'
+        reply = self.run_agent(agent, 'open steam')
+        self.assertEqual(reply, 'Playing Steam, Master.')
+        self.assertEqual(agent.last_spoken_response, reply)
+        self.assertIn('AGENT_COMPLETE', self.statuses)
+        self.assertNotIn('AGENT_FAILED', self.statuses)
+
+    def test_safety_net_answers_when_model_fails(self):
+        agent = FakeAgent()
+
+        def _boom(messages):
+            raise RuntimeError('model exploded')
+
+        agent._create_chat_completion = _boom
+        agent._try_safety_net = lambda user_lower, cb=None: 'It is Friday, Master.'
+        reply = self.run_agent(agent, "what's the date")
+        self.assertEqual(reply, 'It is Friday, Master.')
+        self.assertNotIn('AGENT_FAILED', self.statuses)
+
+    def test_connection_failure_maps_to_friendly_message(self):
+        agent = FakeAgent()
+
+        def _down(messages):
+            raise RuntimeError('Connection error: actively refused')
+
+        agent._create_chat_completion = _down
+        agent.base_url = 'http://localhost:9999'
+        reply = self.run_agent(agent, 'hello')
+        self.assertIn(
+            'I cannot reach the AI model server at http://localhost:9999, '
+            'Master. Please check the endpoint URL and key in Settings.',
+            reply,
+        )
 
 
 class AgentLoopTests(AgentControllerTestBase):
@@ -416,7 +444,7 @@ class StatusFlowTests(AgentControllerTestBase):
             ['AGENT_THINKING', 'AGENT_WAITING_MODEL', 'AGENT_WAITING_MODEL',
              'AGENT_COMPLETE'],
         )
-        # Tool execution surfaced through the tool callback, as in chat mode.
+        # Tool execution surfaced through the tool callback, as in direct replies.
         self.assertEqual(self.tool_status, ['get_datetime'])
 
     def test_no_status_after_cancel(self):

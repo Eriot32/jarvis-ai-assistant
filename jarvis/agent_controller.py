@@ -1,26 +1,28 @@
-"""Agent Controller: bounded autonomous execution for J.A.R.V.I.S.
+"""Agent Controller: the single bounded conversation flow for J.A.R.V.I.S.
 
-Owns the agent-mode task lifecycle (Plan -> Execute -> Observe -> Evaluate ->
+Owns the whole request lifecycle (Plan -> Execute -> Observe -> Evaluate ->
 Continue) on top of the existing pieces: JarvisAgent's LLM client and
 conversation snapshot, and the centralized tool registry's execute_tool().
 
-Chat mode stays in jarvis/agent.py (JarvisAgent.process). This module adds the
-agent loop: an iteration limit, cancellation, repeated-call detection, and
-honest completion reporting. The GUI drives it from a worker thread and must
-never block the tkinter main thread.
+There is no separate chat mode: plain questions are answered in one LLM call,
+action requests run as bounded multi-step tasks with an iteration limit,
+cancellation, repeated-call detection, and honest completion reporting. The
+GUI drives it from a worker thread and must never block the tkinter main
+thread.
 
-Each task builds its own message list seeded from a snapshot of the shared
+Each request builds its own message list seeded from a snapshot of the shared
 conversation history. Tool traffic therefore never lands in the chat history,
-and a stopped task's straggler cannot interleave tool messages with a newer
-task that is already running. Only the task input and the final report are
-merged back into the shared history, and only when the task reaches a natural
-end (completed, iteration limit, loop stop, or failure) — not when cancelled.
+and a stopped request's straggler cannot interleave tool messages with a newer
+request that is already running. Only the input and the final report are
+merged back into the shared history, and only when the request reaches a
+natural end (completed, iteration limit, loop stop, or failure) — not when
+cancelled.
 """
 import json
 import logging
 import threading
 
-from jarvis.agent import AGENT_SYSTEM_PROMPT
+from jarvis.agent import SYSTEM_PROMPT
 from jarvis.tools import execute_tool
 
 logger = logging.getLogger('jarvis.agent_controller')
@@ -92,7 +94,7 @@ class AgentController:
             if is_voice_command:
                 model_input, reply_language = agent.translator.prepare_voice_input(task)
 
-            task_messages = [{'role': 'system', 'content': AGENT_SYSTEM_PROMPT}]
+            task_messages = [{'role': 'system', 'content': SYSTEM_PROMPT}]
             task_messages += list(agent.conversation_history)
             task_messages.append({'role': 'user', 'content': model_input})
 
@@ -123,6 +125,12 @@ class AgentController:
 
                 tool_calls = response.tool_calls
                 if not tool_calls:
+                    # Deterministic safety net: if Master issued an action
+                    # command and the model answered without tool calls, the
+                    # offline handler still runs it.
+                    safety_reply = self._safety_net(agent, model_input, on_tool_callback)
+                    if safety_reply:
+                        return report('AGENT_COMPLETE', safety_reply)
                     # No further actions wanted: the reply itself is the report.
                     return report(
                         'AGENT_COMPLETE',
@@ -197,9 +205,14 @@ class AgentController:
                     })
 
         except Exception as exc:
-            logger.exception('Agent task failed')
+            # Offline fallback first: the deterministic safety net may still
+            # be able to handle the request even though the model call failed.
+            safety_reply = self._safety_net(agent, model_input, on_tool_callback)
+            if safety_reply:
+                return report('AGENT_COMPLETE', safety_reply)
+            logger.exception('Agent request failed')
             self._emit(on_status, 'AGENT_FAILED')
-            return self._finish(agent, model_input, f"Task failed, Master: {exc}")
+            return self._finish(agent, model_input, self._friendly_error(agent, exc))
 
     @staticmethod
     def _emit(callback, status):
@@ -208,6 +221,25 @@ class AgentController:
                 callback(status)
             except Exception:
                 logger.exception('on_status callback failed')
+
+    @staticmethod
+    def _safety_net(agent, model_input, on_tool_callback):
+        """Run JarvisAgent's deterministic offline fallback, if one matches."""
+        try:
+            return agent._try_safety_net((model_input or '').lower().strip(), on_tool_callback)
+        except Exception:
+            logger.exception('Safety net failed')
+            return None
+
+    @staticmethod
+    def _friendly_error(agent, exc):
+        """Map a failed model call to the user-facing report text."""
+        err_msg = str(exc)
+        if any(term in err_msg for term in ["Connection error", "actively refused",
+                                            "ConnectError", "WinError 10061"]):
+            return (f"I cannot reach the AI model server at {agent.base_url}, "
+                    "Master. Please check the endpoint URL and key in Settings.")
+        return f"Task failed, Master: {err_msg}"
 
     @staticmethod
     def _finish(agent, model_input, report):

@@ -31,8 +31,8 @@ DEFAULT_CONFIG = {
     'model': '',
     # Optional user override for model-level tool-calling capability
     # (True/False). None = consult the provider's documented capability
-    # source; UNKNOWN capability behaves as enabled for chat, with a clear
-    # error in agent mode when the provider rejects tools.
+    # source; UNKNOWN capability behaves as enabled, with a clear
+    # failure report when the provider rejects tool calls.
     'tools_supported': None,
     'wake_words': ['jarvis', 'hey jarvis', 'hi jarvis'],
     'agent_name': 'JARVIS',
@@ -46,7 +46,7 @@ DEFAULT_CONFIG = {
     # winning. Trim to just one code (e.g. ["en-US"]) for lower latency.
     'stt_languages': ['id-ID', 'en-US'],
     'max_history': 50,
-    # Agent mode: maximum autonomous steps (LLM rounds) per task before the
+    # Maximum autonomous steps (LLM rounds) per request before the
     # controller stops and reports. Raise in config.json for longer tasks.
     'agent_max_iterations': 20,
     # Add entries here (or in data/config.json inside the app folder) to

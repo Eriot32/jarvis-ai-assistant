@@ -5,7 +5,7 @@ Covers the approved M2.1 contract at the agent gateway:
 - ONLY classified context-length errors are retried (once, trimmed history);
   auth/rate-limit/connection/server errors propagate immediately, original
   error preserved when a retry itself fails
-- malformed provider responses raise before reaching the chat/agent loops
+- malformed provider responses raise before reaching the conversation loop
 - provider + key resolution (explicit key, then per-provider secure store)
 - no default provider: missing pieces leave the agent unconfigured
 """
@@ -18,6 +18,7 @@ from jarvis.agent import JarvisAgent
 from jarvis.llm.base import LLMResponse, ProviderError, ToolCall, Usage
 from jarvis.llm.credentials import CredentialStoreError
 from jarvis.llm.manager import PROVIDER_REGISTRY, ProviderNotConfigured
+from jarvis.agent_controller import AgentController
 
 
 def llm_response(text=None, tool_calls=(), status='ok', finish='stop', provider='openai'):
@@ -250,8 +251,8 @@ class MalformedGatewayTest(unittest.TestCase):
         self.assertEqual(ctx.exception.kind, 'malformed_response')
 
 
-class CanonicalProcessTest(unittest.TestCase):
-    """process() consumes only canonical LLMResponse fields."""
+class CanonicalFlowTest(unittest.TestCase):
+    """The unified run() consumes only canonical LLMResponse fields."""
 
     def setUp(self):
         self.agent = JarvisAgent(
@@ -259,17 +260,18 @@ class CanonicalProcessTest(unittest.TestCase):
         )
         self.agent._save_message = lambda *a, **k: None
         self.agent._try_safety_net = lambda *a, **k: None
+        self.controller = AgentController(self.agent)
 
     def test_text_reply_flows_to_chat(self):
         self.agent._provider = FakeProvider(script=[llm_response('All done, Master.')])
-        reply = self.agent.process('hello')
+        reply = self.controller.run('hello')
         self.assertEqual(reply, 'All done, Master.')
         self.assertEqual(self.agent.last_spoken_response, 'All done, Master.')
 
     def test_empty_text_gets_polite_fallback(self):
         self.agent._provider = FakeProvider(script=[llm_response(None)])
-        reply = self.agent.process('hello')
-        self.assertEqual(reply, 'All taken care of, Master.')
+        reply = self.controller.run('hello')
+        self.assertEqual(reply, 'Task complete, Master.')
 
     def test_tool_calls_round_trip(self):
         seen = []
@@ -285,8 +287,8 @@ class CanonicalProcessTest(unittest.TestCase):
             ),
             llm_response('Here is the status, Master.'),
         ])
-        with mock.patch('jarvis.agent.execute_tool', return_value='cpu 4%'):
-            reply = self.agent.process('system status', on_tool_callback=on_tool)
+        with mock.patch('jarvis.agent_controller.execute_tool', return_value='cpu 4%'):
+            reply = self.controller.run('system status', on_tool_callback=on_tool)
 
         self.assertEqual(reply, 'Here is the status, Master.')
         self.assertEqual(seen, [('system_info', {})])
@@ -295,7 +297,7 @@ class CanonicalProcessTest(unittest.TestCase):
         self.agent._provider = FakeProvider(
             script=[llm_response(status='malformed', finish='other')]
         )
-        reply = self.agent.process('hello')
+        reply = self.controller.run('hello')
         self.assertIn('Master', reply)
         self.assertTrue(reply)
 

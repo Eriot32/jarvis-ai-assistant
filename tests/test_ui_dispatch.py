@@ -5,10 +5,10 @@ Covers the Enter-key -> dispatch -> render flow with stubbed voice hardware:
 - Chat transcript is packed and visible after window construction.
 - The user's message bubble appears immediately on submission, never
   duplicated, before any model response arrives.
-- The Stop button lifecycle in Agent mode (shown while running, cancel
-  reaches the controller, hidden afterwards; never shown in Chat mode).
+- The Stop button lifecycle for any running request (shown while running,
+  cancel reaches the controller, hidden afterwards).
 - Status feedback while the model is processing ("THINKING" /
-  "WAITING FOR MODEL"), including the agent's own on_status emission
+  "WAITING FOR MODEL"), including the controller's own on_status emission
   before each blocking LLM request.
 
 Heavy externals (speaker, microphone, voice daemon, modal dialogs) are
@@ -27,7 +27,7 @@ from types import SimpleNamespace
 
 from jarvis.agent import JarvisAgent
 from jarvis.llm.base import LLMResponse, ToolCall
-from jarvis.agent_controller import TaskSequence
+from jarvis.agent_controller import AgentController, TaskSequence
 from jarvis.ui import main_window as mw
 
 try:
@@ -107,40 +107,26 @@ class FakeVoiceDaemon:
 
 
 # ---------------------------------------------------------------------------
-# Gated fakes for the model-facing entry points
+# Gated fakes for the model-facing entry point
 # ---------------------------------------------------------------------------
-
-class GatedChatAgent:
-    """Blocking stand-in for JarvisAgent.process."""
-
-    def __init__(self):
-        self.entered = threading.Event()
-        self.release = threading.Event()
-        self.calls = []
-        self.kwargs = []
-
-    def process(self, user_input, on_tool_callback=None, is_voice_command=False, **kwargs):
-        self.calls.append(user_input)
-        self.kwargs.append(kwargs)
-        self.entered.set()
-        self.release.wait(timeout=5)
-        return "fake chat reply"
-
 
 class GatedControllerRun:
     """Blocking stand-in for AgentController.run."""
 
-    def __init__(self):
+    def __init__(self, reply="late agent reply"):
         self.entered = threading.Event()
         self.release = threading.Event()
         self.cancel_event = None
+        self.kwargs = []
+        self.reply = reply
 
     def run(self, task, on_status=None, on_tool_callback=None,
             cancel_event=None, max_iterations=20, is_voice_command=False):
         self.cancel_event = cancel_event
+        self.kwargs.append({'on_status': on_status})
         self.entered.set()
         self.release.wait(timeout=5)
-        return "late agent reply"
+        return self.reply
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +223,6 @@ class DeckTestCase(unittest.TestCase):
         self._gates = []
 
         # Snapshot everything a test might replace.
-        self._orig_agent_process = self.deck.agent.process
         self._orig_controller_run = self.deck.agent_controller.run
         self._orig_status_change = self.deck._on_status_change
         self._orig_task_sequence = self.deck.task_sequence
@@ -247,12 +232,10 @@ class DeckTestCase(unittest.TestCase):
             gate.release.set()
         deck = self.deck
         deck._is_busy = False
-        deck.agent.process = self._orig_agent_process
         deck.agent_controller.run = self._orig_controller_run
         deck._on_status_change = self._orig_status_change
         deck.task_sequence = TaskSequence()
         deck._agent_cancel = None
-        deck.mode_selector.set("Chat")
         deck.btn_submit.configure(state="normal", text="Execute \u27a2")
         deck.btn_stop.pack_forget()
         for row in deck.chat_viewport.winfo_children():
@@ -278,8 +261,8 @@ class ChatViewVisibilityTest(DeckTestCase):
 
 class UserMessageRenderingTest(DeckTestCase):
     def test_user_message_appears_immediately_and_once(self):
-        gate = self.track_gate(GatedChatAgent())
-        self.deck.agent.process = gate.process
+        gate = self.track_gate(GatedControllerRun(reply="fake chat reply"))
+        self.deck.agent_controller.run = gate.run
 
         self.submit("hello world")
 
@@ -301,10 +284,10 @@ class UserMessageRenderingTest(DeckTestCase):
         self.assertEqual(len(replies), 1)
 
     def test_failed_request_produces_visible_error_feedback(self):
-        def boom(user_input, on_tool_callback=None, is_voice_command=False, **kwargs):
+        def boom(task, **kwargs):
             raise RuntimeError("boom")
 
-        self.deck.agent.process = boom
+        self.deck.agent_controller.run = boom
         self.submit("break it")
         pump(self.deck)
 
@@ -316,12 +299,11 @@ class UserMessageRenderingTest(DeckTestCase):
 
 
 class StopButtonLifecycleTest(DeckTestCase):
-    def test_stop_visible_during_agent_task_and_cancels_controller(self):
+    def test_stop_visible_during_any_request_and_cancels_controller(self):
         gate = self.track_gate(GatedControllerRun())
         self.deck.agent_controller.run = gate.run
-        self.deck.mode_selector.set("Agent")
 
-        self.submit("do an agent task")
+        self.submit("tell me about the weather")
         self.assertTrue(gate.entered.wait(2))
         pump(self.deck, 120)
 
@@ -340,25 +322,15 @@ class StopButtonLifecycleTest(DeckTestCase):
         # The late result belongs to an invalidated task and must be dropped.
         self.assertFalse(any("late agent reply" in b for _, b in bubble_texts(self.deck)))
 
-    def test_stop_never_shown_for_chat_requests(self):
-        gate = self.track_gate(GatedChatAgent())
-        self.deck.agent.process = gate.process
-
-        self.submit("just chatting")
-        self.assertEqual(self.deck.btn_stop.winfo_manager(), "")
-
-        gate.release.set()
-        pump(self.deck)
-
 
 class ModelActivityStatusTest(DeckTestCase):
-    def test_badge_shows_thinking_in_chat_mode(self):
-        gate = self.track_gate(GatedChatAgent())
-        self.deck.agent.process = gate.process
+    def test_badge_shows_thinking_while_request_runs(self):
+        gate = self.track_gate(GatedControllerRun())
+        self.deck.agent_controller.run = gate.run
 
         self.submit("hello")
         self.assertEqual(self.deck.avatar.status_badge.cget("text"), "\u25cf THINKING")
-        self.assertIn("on_status", gate.kwargs[0])
+        self.assertIsNotNone(gate.kwargs[0]["on_status"])
 
         gate.release.set()
         pump(self.deck)
@@ -369,7 +341,7 @@ class ModelActivityStatusTest(DeckTestCase):
         original_change = self.deck._on_status_change
         self.deck._on_status_change = lambda status: (seen.append(status), original_change(status))
 
-        def fake_process(user_input, on_tool_callback=None, is_voice_command=False, on_status=None):
+        def fake_run(task, on_status=None, on_tool_callback=None, **kwargs):
             self.assertIsNotNone(on_status)
             on_status("AGENT_WAITING_MODEL")
             if on_tool_callback:
@@ -377,7 +349,7 @@ class ModelActivityStatusTest(DeckTestCase):
             on_status("AGENT_WAITING_MODEL")
             return "done reply"
 
-        self.deck.agent.process = fake_process
+        self.deck.agent_controller.run = fake_run
         self.submit("check the system")
         pump(self.deck)
 
@@ -392,7 +364,7 @@ class ModelActivityStatusTest(DeckTestCase):
 
 
 class AgentWaitingForModelStatusTest(unittest.TestCase):
-    """agent.process must emit AGENT_WAITING_MODEL before each LLM request."""
+    """The unified flow must emit AGENT_WAITING_MODEL before each LLM request."""
 
     def setUp(self):
         self.agent = JarvisAgent(
@@ -403,6 +375,7 @@ class AgentWaitingForModelStatusTest(unittest.TestCase):
         )
         # Keep the test hermetic: never persist messages or run real tools.
         self.agent._save_message = lambda *args, **kwargs: None
+        self.controller = AgentController(self.agent)
         self._original_execute_tool = None
 
     def tearDown(self):
@@ -410,13 +383,13 @@ class AgentWaitingForModelStatusTest(unittest.TestCase):
             self._restore_execute_tool()
 
     def _stub_execute_tool(self, replacement):
-        import jarvis.agent as agent_module
-        self._original_execute_tool = agent_module.execute_tool
-        agent_module.execute_tool = replacement
+        import jarvis.agent_controller as controller_module
+        self._original_execute_tool = controller_module.execute_tool
+        controller_module.execute_tool = replacement
 
     def _restore_execute_tool(self):
-        import jarvis.agent as agent_module
-        agent_module.execute_tool = self._original_execute_tool
+        import jarvis.agent_controller as controller_module
+        controller_module.execute_tool = self._original_execute_tool
         self._original_execute_tool = None
 
     @staticmethod
@@ -446,10 +419,13 @@ class AgentWaitingForModelStatusTest(unittest.TestCase):
             return self._response(None, "ok master")
 
         self.agent._create_chat_completion = fake_completion
-        reply = self.agent.process("hi", on_status=events.append)
+        reply = self.controller.run("hi", on_status=events.append)
 
         self.assertEqual(reply, "ok master")
-        self.assertEqual(events, ["AGENT_WAITING_MODEL", "REQUEST"])
+        self.assertEqual(
+            events,
+            ["AGENT_THINKING", "AGENT_WAITING_MODEL", "REQUEST", "AGENT_COMPLETE"],
+        )
 
     def test_emits_waiting_for_model_before_each_request_in_tool_loop(self):
         events = []
@@ -470,7 +446,7 @@ class AgentWaitingForModelStatusTest(unittest.TestCase):
         self._stub_execute_tool(lambda name, args: "tool-result")
 
         tool_calls_seen = []
-        reply = self.agent.process(
+        reply = self.controller.run(
             "hi",
             on_tool_callback=lambda name, args: tool_calls_seen.append(name),
             on_status=events.append,
@@ -480,7 +456,8 @@ class AgentWaitingForModelStatusTest(unittest.TestCase):
         self.assertEqual(tool_calls_seen, ["system_info"])
         self.assertEqual(
             events,
-            ["AGENT_WAITING_MODEL", "REQUEST", "AGENT_WAITING_MODEL", "REQUEST"],
+            ["AGENT_THINKING", "AGENT_WAITING_MODEL", "REQUEST",
+             "AGENT_WAITING_MODEL", "REQUEST", "AGENT_COMPLETE"],
         )
 
 
