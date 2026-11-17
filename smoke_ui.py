@@ -18,6 +18,8 @@ try:
     results.append(('construction', True, 'deck built'))
     results.append(('agent_constructed', deck.agent is not None, 'agent wired'))
     results.append(('data_dir_exists', __import__('os').path.isdir(__import__('jarvis.config', fromlist=['DATA_DIR']).DATA_DIR), 'data model live'))
+    from jarvis.tools import registry as _registry
+    results.append(('approver_registered', _registry._approver is not None, 'confirmation gate wired to UI'))
     results.append(('settings_button', hasattr(deck, 'btn_settings'), 'phase-3 button present'))
     results.append(('mic_autodetect', deck.mic_manager.device_index is not None, 'mic resolved'))
     results.append(('daemon_status', deck.voice_daemon._is_active, 'daemon started'))

@@ -17,8 +17,10 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertIsNotNone(get_tool("open_file"))
         self.assertIsNotNone(get_tool("play_youtube"))
 
-    def test_expected_registry_size(self):
-        self.assertEqual(len(TOOLS), 26)
+    def test_every_tool_has_a_valid_risk_level(self):
+        from jarvis.tools import all_tools, SAFE, CONFIRM
+        for tool in all_tools():
+            self.assertIn(tool.risk, (SAFE, CONFIRM), tool.name)
 
 
 if __name__ == "__main__":

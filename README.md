@@ -131,7 +131,7 @@ Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corr
 | `take_screenshot` | Capture the desktop |
 | `remember` / `recall` | Persistent SQLite key-value notes |
 
-**Permission status:** `SAFE` / `CONFIRM` are currently registry metadata, not an enforced approval gate. In particular, `open_file` is marked `CONFIRM` but must not be treated as user-approved merely because the schema carries that label. The centralized Step 3 execution gate is still required before relying on confirmation metadata for security.
+**Permission status:** `CONFIRM` tools are enforced at the execution boundary (`execute_tool` in `jarvis/tools/registry.py`). Before a `CONFIRM` tool runs, the registered approver (a yes/no dialog in the GUI, a `[y/N]` prompt in `--cli`) is shown the tool name and its exact arguments. Approval applies to that single call only. No approver, a rejected prompt, an approver error, or a timeout (120 s in the GUI) all mean the tool does not run. The offline safety net goes through the same gate. `SAFE` tools run without a prompt. Currently `CONFIRM`: `close_application`, `open_file`, `write_file`, `edit_file`, `append_file`, `run_command`, `manage_process`, `shutdown_system`. Voice-triggered actions still need a click on the dialog; spoken approval is not implemented.
 
 ## Configuration
 
