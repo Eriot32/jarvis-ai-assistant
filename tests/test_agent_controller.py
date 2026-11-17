@@ -1,0 +1,411 @@
+"""Agent Controller tests (M1).
+
+Covers chat/agent mode separation, the autonomous loop (Plan -> Execute ->
+Observe -> Evaluate -> Continue), iteration limits, repeated-call and loop
+detection, cancellation, stale-result rejection, and error handling.
+
+The LLM and every tool are faked; no real system operation runs.
+"""
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import jarvis.agent as agent_module
+import jarvis.agent_controller as agent_controller_module
+from jarvis.agent import JarvisAgent
+from jarvis.agent_controller import AgentController, TaskSequence
+
+
+class FakeMessage:
+    def __init__(self, content=None, tool_calls=None):
+        self.content = content
+        self.tool_calls = tool_calls
+
+
+class FakeToolCall:
+    def __init__(self, call_id, name, arguments):
+        self.id = call_id
+        self.function = SimpleNamespace(name=name, arguments=arguments)
+
+
+class FakeResponse:
+    def __init__(self, message):
+        self.choices = [SimpleNamespace(message=message)]
+
+
+class FakeAgent:
+    """Duck-typed stand-in for JarvisAgent with a scripted LLM."""
+
+    def __init__(self, script=None, default_response=None):
+        self.configured = True
+        self.conversation_history = []
+        self.max_history = 50
+        self.last_spoken_response = ''
+        self.script = list(script or [])
+        self.default_response = default_response
+        self.llm_calls = []
+        self.saved = []
+
+    def _create_chat_completion(self, messages):
+        self.llm_calls.append([dict(m) for m in messages])
+        try:
+            item = self.script.pop(0)
+        except IndexError:
+            item = self.default_response
+        if callable(item):
+            item = item(messages)
+        return FakeResponse(item)
+
+    def _save_message(self, role, content):
+        self.saved.append((role, content))
+
+    def _trim_history(self):
+        if len(self.conversation_history) > self.max_history:
+            self.conversation_history = self.conversation_history[-self.max_history:]
+
+    def _try_safety_net(self, user_lower, on_tool_callback=None):
+        return None
+
+    def _merge_history(self, model_input, reply):
+        self.conversation_history.append({'role': 'user', 'content': model_input})
+        self.conversation_history.append({'role': 'assistant', 'content': reply})
+
+
+def tool_call(call_id, name, arguments):
+    return FakeToolCall(call_id, name, arguments)
+
+
+def msg_with_calls(*calls, content=''):
+    return FakeMessage(content=content, tool_calls=list(calls))
+
+
+def plain_msg(content):
+    return FakeMessage(content=content)
+
+
+class RecordingTools:
+    """Stand-in for the tool registry's execute_tool."""
+
+    def __init__(self, results=None):
+        self.calls = []
+        self.results = results or {}
+
+    def __call__(self, name, args):
+        self.calls.append((name, dict(args) if isinstance(args, dict) else args))
+        if name in self.results:
+            action = self.results[name]
+            if callable(action):
+                return action(name, args)
+            return action
+        return f'{name} ok'
+
+    def names(self):
+        return [name for name, _ in self.calls]
+
+
+def distinct_call_factory(name='get_datetime'):
+    """LLM script item producing a different tool call every round."""
+    state = {'n': 0}
+
+    def _make(_messages):
+        state['n'] += 1
+        n = state['n']
+        return msg_with_calls(tool_call(f'c{n}', name, '{"round": %d}' % n))
+
+    return _make
+
+
+class AgentControllerTestBase(unittest.TestCase):
+    def setUp(self):
+        self.tools = RecordingTools()
+        # Both module-level bindings must point at the fake: chat mode
+        # (jarvis.agent) and agent mode (agent_controller) dispatch tools.
+        patcher = mock.patch.object(agent_controller_module, 'execute_tool', self.tools)
+        patcher2 = mock.patch.object(agent_module, 'execute_tool', self.tools)
+        patcher.start()
+        patcher2.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(patcher2.stop)
+        self.statuses = []
+        self.tool_status = []
+        self.controller = AgentController(FakeAgent())
+
+    def run_agent(self, fake_agent, task='multi step task', cancel=None,
+                  max_iterations=20):
+        self.controller.agent = fake_agent
+        return self.controller.run(
+            task,
+            on_status=self.statuses.append,
+            on_tool_callback=lambda name, args: self.tool_status.append(name),
+            cancel_event=cancel,
+            max_iterations=max_iterations,
+        )
+
+
+class ChatModeTests(AgentControllerTestBase):
+    """Chat mode keeps its existing single-turn behavior, not the agent loop."""
+
+    def test_chat_mode_does_not_enter_autonomous_execution(self):
+        agent = FakeAgent(script=[plain_msg('It is 22 degrees, Master.')])
+        reply = JarvisAgent.process(agent, 'what is the weather like today')
+        self.assertEqual(reply, 'It is 22 degrees, Master.')
+        self.assertEqual(len(agent.llm_calls), 1)
+        self.assertEqual(self.tools.calls, [])
+        # Chat mode never touches agent-mode status machinery.
+        self.assertEqual(self.statuses, [])
+
+    def test_chat_mode_tool_chaining_stays_bounded(self):
+        repeat = msg_with_calls(tool_call('c1', 'get_datetime', '{}'))
+        agent = FakeAgent(
+            script=[repeat, repeat, repeat, repeat, plain_msg('Done, Master.')],
+        )
+        reply = JarvisAgent.process(agent, 'do a small chore')
+        self.assertEqual(reply, 'Done, Master.')
+        # Initial call + exactly 4 tool rounds (the chat cap), never 20.
+        self.assertEqual(len(agent.llm_calls), 5)
+        # Identical repeats are skipped, not re-executed.
+        self.assertEqual(self.tools.calls, [('get_datetime', {})])
+
+
+class AgentLoopTests(AgentControllerTestBase):
+    def test_agent_mode_executes_multiple_tool_calls(self):
+        agent = FakeAgent(script=[
+            msg_with_calls(
+                tool_call('c1', 'get_datetime', '{}'),
+                tool_call('c2', 'system_info', '{}'),
+            ),
+            plain_msg('Both checks are complete, Master.'),
+        ])
+        reply = self.run_agent(agent)
+        self.assertEqual(reply, 'Both checks are complete, Master.')
+        self.assertEqual(self.tools.names(), ['get_datetime', 'system_info'])
+        self.assertIn('AGENT_COMPLETE', self.statuses)
+
+    def test_tool_results_passed_back_to_model(self):
+        agent = FakeAgent(script=[
+            msg_with_calls(tool_call('c1', 'get_datetime', '{}')),
+            plain_msg('Reported, Master.'),
+        ])
+        self.run_agent(agent)
+        second_call = agent.llm_calls[1]
+        tool_messages = [m for m in second_call if m['role'] == 'tool']
+        self.assertEqual(len(tool_messages), 1)
+        self.assertEqual(tool_messages[0]['tool_call_id'], 'c1')
+        self.assertEqual(tool_messages[0]['content'], 'get_datetime ok')
+        assistant_turns = [m for m in second_call if m['role'] == 'assistant']
+        self.assertTrue(assistant_turns and assistant_turns[0]['tool_calls'])
+
+    def test_agent_result_merged_into_shared_history(self):
+        agent = FakeAgent(script=[plain_msg('All finished, Master.')])
+        self.run_agent(agent, task='clean up the desktop')
+        roles = [m['role'] for m in agent.conversation_history]
+        self.assertEqual(roles, ['user', 'assistant'])
+        self.assertEqual(agent.conversation_history[0]['content'], 'clean up the desktop')
+        self.assertEqual(agent.conversation_history[1]['content'], 'All finished, Master.')
+        self.assertEqual(agent.saved, [
+            ('user', 'clean up the desktop'),
+            ('assistant', 'All finished, Master.'),
+        ])
+
+    def test_malformed_tool_arguments_treated_as_empty(self):
+        agent = FakeAgent(script=[
+            msg_with_calls(tool_call('c1', 'get_datetime', 'not json at all')),
+            plain_msg('Recovered, Master.'),
+        ])
+        reply = self.run_agent(agent)
+        self.assertEqual(reply, 'Recovered, Master.')
+        self.assertEqual(self.tools.calls, [('get_datetime', {})])
+
+    def test_voice_command_translated_before_model(self):
+        agent = FakeAgent(script=[plain_msg('Done, Master.')])
+        agent.translator = SimpleNamespace(
+            prepare_voice_input=lambda text: (text.upper(), 'en')
+        )
+        self.controller.agent = agent
+        reply = self.controller.run(
+            'open steam',
+            on_tool_callback=lambda *a: None,
+            is_voice_command=True,
+        )
+        self.assertEqual(reply, 'Done, Master.')
+        first_user = [m for m in agent.llm_calls[0] if m['role'] == 'user'][0]
+        self.assertEqual(first_user['content'], 'OPEN STEAM')
+
+
+class LimitAndLoopTests(AgentControllerTestBase):
+    def test_agent_stops_after_iteration_limit(self):
+        agent = FakeAgent(default_response=distinct_call_factory())
+        reply = self.run_agent(agent, max_iterations=20)
+        self.assertEqual(len(agent.llm_calls), 20)
+        self.assertIn('iteration limit of 20', reply)
+        self.assertEqual(self.statuses[-1], 'AGENT_ITERATION_LIMIT')
+        # Not reported as complete.
+        self.assertNotIn('AGENT_COMPLETE', self.statuses)
+
+    def test_iteration_limit_is_configurable(self):
+        agent = FakeAgent(default_response=distinct_call_factory())
+        reply = self.run_agent(agent, max_iterations=3)
+        self.assertEqual(len(agent.llm_calls), 3)
+        self.assertIn('limit of 3', reply)
+
+    def test_duplicate_identical_call_is_skipped_not_redone(self):
+        same = msg_with_calls(tool_call('c1', 'get_datetime', '{}'))
+        agent = FakeAgent(script=[same, same, plain_msg('Done, Master.')])
+        reply = self.run_agent(agent)
+        self.assertEqual(reply, 'Done, Master.')
+        self.assertEqual(self.tools.calls, [('get_datetime', {})])
+
+    def test_no_progress_loop_stops_the_task(self):
+        same = msg_with_calls(tool_call('c1', 'get_datetime', '{}'))
+        agent = FakeAgent(script=[same, same, same, same])
+        reply = self.run_agent(agent)
+        self.assertIn('repeating the same action', reply)
+        self.assertEqual(len(agent.llm_calls), 4)
+        self.assertEqual(self.tools.calls, [('get_datetime', {})])
+        self.assertEqual(self.statuses[-1], 'AGENT_LOOP_DETECTED')
+
+
+class CancellationTests(AgentControllerTestBase):
+    def test_cancellation_before_run_prevents_everything(self):
+        agent = FakeAgent(script=[plain_msg('should never be reached')])
+        cancel = threading.Event()
+        cancel.set()
+        reply = self.run_agent(agent, cancel=cancel)
+        self.assertEqual(reply, 'Task stopped before completion, Master.')
+        self.assertEqual(agent.llm_calls, [])
+        self.assertEqual(self.tools.calls, [])
+
+    def test_cancellation_prevents_subsequent_tool_execution(self):
+        cancel = threading.Event()
+        agent = FakeAgent(script=[
+            msg_with_calls(tool_call('c1', 'slow_tool', '{}')),
+            msg_with_calls(tool_call('c2', 'next_tool', '{}')),
+        ])
+        self.tools.results['slow_tool'] = lambda name, args: (
+            cancel.set() or 'slow tool done'
+        )
+        reply = self.run_agent(agent, cancel=cancel)
+        self.assertEqual(reply, 'Task stopped before completion, Master.')
+        # The in-flight call completed; nothing new ran, no further LLM call.
+        self.assertEqual(self.tools.names(), ['slow_tool'])
+        self.assertEqual(len(agent.llm_calls), 1)
+        self.assertEqual(self.statuses[-1], 'AGENT_STOPPED')
+
+    def test_cancelled_task_not_reported_successful(self):
+        cancel = threading.Event()
+        cancel.set()
+        agent = FakeAgent(script=[plain_msg('never reached')])
+        reply = self.run_agent(agent, cancel=cancel, task='some task')
+        self.assertNotIn('complete', reply.lower())
+        self.assertEqual(self.statuses[-1], 'AGENT_STOPPED')
+        # A cancelled task is not recorded as finished conversation history.
+        self.assertEqual(agent.saved, [])
+        self.assertEqual(agent.conversation_history, [])
+        self.assertNotEqual(agent.last_spoken_response, 'never reached')
+
+
+class ErrorHandlingTests(AgentControllerTestBase):
+    def test_tool_error_fed_back_to_model(self):
+        agent = FakeAgent(script=[
+            msg_with_calls(tool_call('c1', 'broken_tool', '{}')),
+            plain_msg('The tool failed, Master.'),
+        ])
+        self.tools.results['broken_tool'] = 'Error executing broken_tool: kaboom'
+        reply = self.run_agent(agent)
+        self.assertEqual(reply, 'The tool failed, Master.')
+        tool_message = [m for m in agent.llm_calls[1] if m['role'] == 'tool'][0]
+        self.assertEqual(tool_message['content'], 'Error executing broken_tool: kaboom')
+
+    def test_llm_failure_reported_not_crashing(self):
+        def boom(messages):
+            raise RuntimeError('connection lost')
+
+        agent = FakeAgent()
+        agent._create_chat_completion = boom
+        reply = self.run_agent(agent, task='do something')
+        self.assertIn('Task failed, Master: connection lost', reply)
+        self.assertEqual(self.statuses[-1], 'AGENT_FAILED')
+
+    def test_raising_status_callback_does_not_break_the_run(self):
+        def bad_status(status):
+            raise RuntimeError('status listener broke')
+
+        agent = FakeAgent(script=[plain_msg('Still fine, Master.')])
+        self.controller.agent = agent
+        reply = self.controller.run('do something', on_status=bad_status)
+        self.assertEqual(reply, 'Still fine, Master.')
+
+
+class StaleResultTests(unittest.TestCase):
+    """Requirement: old task results must not overwrite a newer task."""
+
+    def test_task_sequence_rejects_superseded_results(self):
+        seq = TaskSequence()
+        first = seq.next()
+        self.assertTrue(seq.is_current(first))
+        second = seq.next()  # newer task dispatched
+        self.assertFalse(seq.is_current(first))
+        self.assertTrue(seq.is_current(second))
+
+    def test_task_sequence_accepts_only_latest_after_stop(self):
+        seq = TaskSequence()
+        running = seq.next()
+        seq.next()  # stop handler invalidates the running task
+        self.assertFalse(seq.is_current(running))
+        replacement = seq.next()
+        self.assertTrue(seq.is_current(replacement))
+
+    def test_task_sequence_is_thread_safe(self):
+        seq = TaskSequence()
+        seen = []
+        lock = threading.Lock()
+
+        def worker():
+            for _ in range(200):
+                value = seq.next()
+                with lock:
+                    seen.append(value)
+
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(seen), 800)
+        self.assertEqual(sorted(seen), list(range(1, 801)))
+
+
+class StatusFlowTests(AgentControllerTestBase):
+    def test_status_lifecycle_for_successful_task(self):
+        agent = FakeAgent(script=[
+            msg_with_calls(tool_call('c1', 'get_datetime', '{}')),
+            plain_msg('Done, Master.'),
+        ])
+        self.run_agent(agent)
+        self.assertEqual(
+            self.statuses,
+            # Thinking once, waiting before each of the two LLM calls, complete.
+            ['AGENT_THINKING', 'AGENT_WAITING_MODEL', 'AGENT_WAITING_MODEL',
+             'AGENT_COMPLETE'],
+        )
+        # Tool execution surfaced through the tool callback, as in chat mode.
+        self.assertEqual(self.tool_status, ['get_datetime'])
+
+    def test_no_status_after_cancel(self):
+        cancel = threading.Event()
+        agent = FakeAgent(script=[
+            msg_with_calls(tool_call('c1', 'slow_tool', '{}')),
+            plain_msg('never reached'),
+        ])
+        self.tools.results['slow_tool'] = lambda name, args: (
+            cancel.set() or 'slow tool done'
+        )
+        reply = self.run_agent(agent, cancel=cancel)
+        self.assertEqual(reply, 'Task stopped before completion, Master.')
+        self.assertEqual(self.statuses[-1], 'AGENT_STOPPED')
+        self.assertNotIn('AGENT_COMPLETE', self.statuses)
+
+
+if __name__ == '__main__':
+    unittest.main()

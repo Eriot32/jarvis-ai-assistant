@@ -38,6 +38,9 @@ DEFAULT_CONFIG = {
     # winning. Trim to just one code (e.g. ["en-US"]) for lower latency.
     'stt_languages': ['id-ID', 'en-US'],
     'max_history': 50,
+    # Agent mode: maximum autonomous steps (LLM rounds) per task before the
+    # controller stops and reports. Raise in config.json for longer tasks.
+    'agent_max_iterations': 20,
     # Add entries here (or in data/config.json inside the app folder) to
     # enable voice commands such as "open WhatsApp Sarah" and
     # "open Discord gaming".

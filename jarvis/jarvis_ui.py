@@ -30,6 +30,7 @@ logging.getLogger("imageio_ffmpeg").addFilter(_ExpectedVideoScaleNotice())
 
 from jarvis.config import load_config, save_config, DATA_DIR
 from jarvis.agent import JarvisAgent
+from jarvis.agent_controller import AgentController, TaskSequence
 from jarvis.voice import ButlerSpeaker, MicrophoneManager, JarvisVoiceDaemon
 
 # Executive Theme Palette
@@ -96,6 +97,11 @@ class JarvisExecutiveDeck(ctk.CTk):
 
         self._is_busy = False
         self._test_mic_thread = None
+        # Agent mode plumbing: one controller, a monotonic task sequence for
+        # stale-result rejection, and the cancel event of the current task.
+        self.agent_controller = AgentController(self.agent)
+        self.task_sequence = TaskSequence()
+        self._agent_cancel = None
         self._avatar_stop = threading.Event()
         self._avatar_mode_lock = threading.Lock()
         self._avatar_mode = "idle"
@@ -1078,6 +1084,23 @@ class JarvisExecutiveDeck(ctk.CTk):
         )
         self.btn_ptt.pack(side="left", padx=(12, 6), pady=10)
 
+        # Operating Mode: Chat (single conversational turn) vs Agent
+        # (autonomous multi-step execution). The selector is always visible.
+        self.mode_selector = ctk.CTkSegmentedButton(
+            bar,
+            values=["Chat", "Agent"],
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            selected_color="#285E68",
+            selected_hover_color="#347783",
+            unselected_color="#242832",
+            unselected_hover_color="#2C313E",
+            text_color="#E6FBFF",
+            height=42,
+            corner_radius=12
+        )
+        self.mode_selector.set("Chat")
+        self.mode_selector.pack(side="left", padx=(6, 6), pady=10)
+
         # Input Prompt Field
         self.txt_command = ctk.CTkEntry(
             bar,
@@ -1107,6 +1130,20 @@ class JarvisExecutiveDeck(ctk.CTk):
             command=self._submit_command
         )
         self.btn_submit.pack(side="right", padx=(6, 12), pady=10)
+
+        # Stop control for running agent tasks; hidden while idle or in chat.
+        self.btn_stop = ctk.CTkButton(
+            bar,
+            text="■ Stop",
+            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
+            fg_color="#8A1E3C",
+            hover_color=COLOR_CRIMSON,
+            text_color=COLOR_TEXT_PRIMARY,
+            width=95,
+            height=42,
+            corner_radius=12,
+            command=self._on_stop_agent_task
+        )
 
     # ============================================================
     # CHAT & DIALOGUE RENDERER
@@ -1153,44 +1190,98 @@ class JarvisExecutiveDeck(ctk.CTk):
         self.txt_command.delete(0, "end")
         self._dispatch_instruction(text)
 
+    def _post_if_current(self, seq, update):
+        """Deliver a worker update on the GUI thread only while its task is current.
+
+        Sequence numbers come from task_sequence: a callback from a task that
+        was stopped, or superseded by a newer one, is dropped instead of
+        overwriting the current conversation state.
+        """
+        if not self.task_sequence.is_current(seq):
+            return
+        try:
+            self.after(0, update)
+        except Exception:
+            pass
+
     def _dispatch_instruction(self, text, is_voice_command=False):
         if self._is_busy:
             return
         self._is_busy = True
+        seq = self.task_sequence.next()
+        self._agent_cancel = threading.Event()
+        agent_mode = self.mode_selector.get() == "Agent"
         self.btn_submit.configure(state="disabled", text="Advising...")
+        if agent_mode:
+            self.btn_stop.pack(side="right", padx=(0, 6), pady=10, before=self.btn_submit)
         self._append_entry("Master", text, is_assistant=False)
+
+        def _on_tool(tool_name, args):
+            self._post_if_current(seq, lambda: self._on_status_change(f"EXECUTING: {tool_name}"))
+
+        def _on_status(status):
+            self._post_if_current(seq, lambda: self._on_status_change(status))
 
         def _worker():
             start_time = time.time()
-
-            def _on_tool(tool_name, args):
-                self.after(0, lambda: self._on_status_change(f"EXECUTING: {tool_name}"))
-
             try:
-                response = self.agent.process(
-                    text,
-                    on_tool_callback=_on_tool,
-                    is_voice_command=is_voice_command
-                )
-                spoken_response = self.agent.last_spoken_response or response
+                if agent_mode:
+                    response = self.agent_controller.run(
+                        text,
+                        on_status=_on_status,
+                        on_tool_callback=_on_tool,
+                        cancel_event=self._agent_cancel,
+                        max_iterations=int(self.config.get('agent_max_iterations', 20)),
+                        is_voice_command=is_voice_command,
+                    )
+                    spoken_response = response
+                else:
+                    response = self.agent.process(
+                        text,
+                        on_tool_callback=_on_tool,
+                        is_voice_command=is_voice_command
+                    )
+                    spoken_response = self.agent.last_spoken_response or response
             except Exception as exc:
                 try:
                     print(f"[Jarvis UI] Command processing error: {exc}")
                 except Exception:
                     pass
                 response = f"I ran into an unexpected issue, Master: {exc}"
-                spoken_response = "I ran into an unexpected issue, Master." 
+                spoken_response = "I ran into an unexpected issue, Master."
             duration = time.time() - start_time
 
-            self.after(0, lambda: self._render_resolution(response, duration, spoken_response))
+            self._post_if_current(seq, lambda: self._render_resolution(seq, response, duration, spoken_response))
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _render_resolution(self, response, duration, spoken_response=None):
-        self._append_entry("JARVIS", f"{response}  ({duration:.1f}s)", is_assistant=True)
-        self.btn_submit.configure(state="normal", text="Execute ➢")
+    def _on_stop_agent_task(self):
+        """Stop the running agent task cooperatively and unblock the UI now.
+
+        The controller checks the cancel event before every LLM request and
+        before every tool execution; one already-dispatched call still runs to
+        completion. Its late result is dropped by the sequence guard.
+        """
+        if not self._is_busy:
+            return
+        if self._agent_cancel:
+            self._agent_cancel.set()
+        self._on_status_change("AGENT_STOPPING")
+        self.task_sequence.next()  # invalidate the stopped task's callbacks
+        self._append_entry("JARVIS", "Task stopped, Master.", is_assistant=True)
+        self._release_ui()
+
+    def _release_ui(self):
         self._is_busy = False
+        self.btn_submit.configure(state="normal", text="Execute ➢")
+        self.btn_stop.pack_forget()
         self._on_status_change("IDLE_LISTENING")
+
+    def _render_resolution(self, seq, response, duration, spoken_response=None):
+        if not self.task_sequence.is_current(seq):
+            return  # stale result from a stopped or superseded task
+        self._append_entry("JARVIS", f"{response}  ({duration:.1f}s)", is_assistant=True)
+        self._release_ui()
 
         # Synchronous audio answer delivered with identical speed and poise
         self.speaker.speak_async(spoken_response or response)
@@ -1456,6 +1547,14 @@ class JarvisExecutiveDeck(ctk.CTk):
             "LISTENING_COMMAND": ("YOUR TURN", "#D7BD83"),
             "MIC_MUTED": ("MIC MUTED", "#D7BD83"),
             "SPEAKING": ("SPEAKING", COLOR_EMERALD),
+            "AGENT_THINKING": ("THINKING", COLOR_CYAN),
+            "AGENT_WAITING_MODEL": ("WAITING FOR MODEL", "#D7BD83"),
+            "AGENT_STOPPING": ("STOPPING", COLOR_AMBER),
+            "AGENT_STOPPED": ("TASK STOPPED", COLOR_CRIMSON),
+            "AGENT_COMPLETE": ("TASK COMPLETE", COLOR_EMERALD),
+            "AGENT_FAILED": ("TASK FAILED", COLOR_CRIMSON),
+            "AGENT_ITERATION_LIMIT": ("ITERATION LIMIT", COLOR_AMBER),
+            "AGENT_LOOP_DETECTED": ("LOOP STOPPED", COLOR_AMBER),
         }
 
         badge_text, col = status_map.get(status, (str(status).replace("_", " "), COLOR_CYAN))
@@ -1471,6 +1570,8 @@ class JarvisExecutiveDeck(ctk.CTk):
 
     def on_app_exit(self):
         self._avatar_stop.set()
+        if self._agent_cancel:
+            self._agent_cancel.set()
         try:
             self.voice_daemon.stop()
         except Exception:
