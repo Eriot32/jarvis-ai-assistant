@@ -11,7 +11,7 @@ import re
 import threading
 from jarvis import app_index
 from jarvis.config import DATA_DIR
-from jarvis.tools.registry import register, SAFE, CONFIRM
+from jarvis.tools.registry import register
 
 
 _app_launch_lock = threading.Lock()
@@ -180,7 +180,6 @@ app_index.on_catalogs_changed = _reset_catalog_caches
             }
         }
     },
-    risk=SAFE,
 )
 def _open_application(app_name):
     """
@@ -391,7 +390,6 @@ def _open_application(app_name):
             }
         }
     },
-    risk=SAFE,
 )
 def _play_youtube(query):
     query = str(query or '').strip()
@@ -436,7 +434,6 @@ def _configured_target(section, requested_name):
             }
         }
     },
-    risk=SAFE,
 )
 def _open_whatsapp_contact(contact_name):
     target = _configured_target('whatsapp_contacts', contact_name)
@@ -463,7 +460,6 @@ def _open_whatsapp_contact(contact_name):
             }
         }
     },
-    risk=SAFE,
 )
 def _open_discord_channel(channel_name):
     target = _configured_target('discord_channels', channel_name)
@@ -492,7 +488,6 @@ def _open_discord_channel(channel_name):
             }
         }
     },
-    risk=CONFIRM,
 )
 def _close_application(app_name):
     """Closes any running application matching app_name."""
@@ -539,7 +534,6 @@ def _close_application(app_name):
             }
         }
     },
-    risk=SAFE,
 )
 def _update_app_catalog(deep=False):
     """Synchronous fast scan (seconds); deep is bounded. Runs in the caller thread."""

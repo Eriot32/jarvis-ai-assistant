@@ -1,6 +1,6 @@
 """Persistent key-value notes (remember / recall) backed by Memory."""
 
-from jarvis.tools.registry import register, SAFE
+from jarvis.tools.registry import register
 
 
 _memory = None
@@ -27,7 +27,6 @@ def set_memory(mem):
             }
         }
     },
-    risk=SAFE,
 )
 def _remember(key, value):
     if _memory:
@@ -51,7 +50,6 @@ def _remember(key, value):
             }
         }
     },
-    risk=SAFE,
 )
 def _recall(key=''):
     if not _memory:

@@ -115,7 +115,7 @@ Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corr
 | `open_url` | Navigate to a URL in the default browser |
 | `search_web` | Google search in the default browser |
 | `read_file` | Read file contents (truncated at 5,000 characters) |
-| `open_file` | Open an existing local file with its Windows default application (confirmation risk) |
+| `open_file` | Open an existing local file with its Windows default application |
 | `write_file` | Create or overwrite a file, creating parent directories |
 | `edit_file` | Find and replace text in an existing file |
 | `append_file` | Append text to a file, creating it if missing |
@@ -131,7 +131,7 @@ Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corr
 | `take_screenshot` | Capture the desktop |
 | `remember` / `recall` | Persistent SQLite key-value notes |
 
-**Permission status:** `CONFIRM` tools are enforced at the execution boundary (`execute_tool` in `jarvis/tools/registry.py`). Before a `CONFIRM` tool runs, the registered approver (a yes/no dialog in the GUI, a `[y/N]` prompt in `--cli`) is shown the tool name and its exact arguments. Approval applies to that single call only. No approver, a rejected prompt, an approver error, or a timeout (120 s in the GUI) all mean the tool does not run. The offline safety net goes through the same gate. `SAFE` tools run without a prompt. Currently `CONFIRM`: `close_application`, `open_file`, `write_file`, `edit_file`, `append_file`, `run_command`, `manage_process`, `shutdown_system`. Voice-triggered actions still need a click on the dialog; spoken approval is not implemented.
+**Execution model:** J.A.R.V.I.S. executes registered tools automatically at the centralized execution boundary (`execute_tool` in `jarvis/tools/registry.py`). There is no interactive approval step — no yes/no dialog, no `[y/N]` prompt, no timeout. Safeguards that remain in place: argument validation, exception handling, logging of failures, registration validation, and the tools' own path/argument checks. The offline safety net goes through the same boundary. Because nothing asks before running, J.A.R.V.I.S. acts on your request directly; it will not confirm each action with you first. Anything destructive that a tool can do, it will do when the model calls the tool.
 
 ## Configuration
 

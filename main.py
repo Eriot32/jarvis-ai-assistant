@@ -67,16 +67,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from jarvis.config import load_config
 from jarvis.agent import JarvisAgent
-from jarvis.tools import set_approver, describe_call
-
-
-def _cli_approver(tool_name, args):
-    """Terminal yes/no prompt for CONFIRM tools. Anything but 'y'/'yes' denies."""
-    try:
-        answer = input(f"\n[Jarvis] Allow this action?\n  {describe_call(tool_name, args)}\n  [y/N] > ")
-    except (EOFError, KeyboardInterrupt):
-        return False
-    return answer.strip().lower() in ('y', 'yes')
 
 
 def run_cli_mode():
@@ -93,7 +83,6 @@ def run_cli_mode():
         model=config.get('model', 'openrouter/openai/gpt-4o-mini')
     )
     
-    set_approver(_cli_approver)
     print("\n=======================================================")
     print("      J.A.R.V.I.S.  |  Autonomous Desktop Console     ")
     print("=======================================================")

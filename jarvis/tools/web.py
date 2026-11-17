@@ -2,7 +2,7 @@
 
 import webbrowser
 import urllib.parse
-from jarvis.tools.registry import register, SAFE
+from jarvis.tools.registry import register
 
 
 @register(
@@ -20,7 +20,6 @@ from jarvis.tools.registry import register, SAFE
             }
         }
     },
-    risk=SAFE,
 )
 def _open_url(url):
     if not url.startswith(('http://', 'https://')):
@@ -44,7 +43,6 @@ def _open_url(url):
             }
         }
     },
-    risk=SAFE,
 )
 def _search_web(query):
     import urllib.parse

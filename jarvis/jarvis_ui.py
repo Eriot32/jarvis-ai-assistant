@@ -14,7 +14,6 @@ import time
 import math
 import logging
 import tkinter as tk
-from tkinter import messagebox
 from pathlib import Path
 import customtkinter as ctk
 import imageio_ffmpeg
@@ -31,7 +30,6 @@ logging.getLogger("imageio_ffmpeg").addFilter(_ExpectedVideoScaleNotice())
 
 from jarvis.config import load_config, save_config, DATA_DIR
 from jarvis.agent import JarvisAgent
-from jarvis.tools import set_approver, describe_call
 from jarvis.voice import ButlerSpeaker, MicrophoneManager, JarvisVoiceDaemon
 
 # Executive Theme Palette
@@ -74,7 +72,6 @@ class JarvisExecutiveDeck(ctk.CTk):
             base_url=self.config['base_url'],
             model=self.config.get('model', 'openrouter/openai/gpt-4o-mini')
         )
-        set_approver(self._approve_tool_action)
         self.speaker = ButlerSpeaker(
             rate=self.config.get('voice_rate', 1),
             volume=self.config.get('voice_volume', 100),
@@ -1148,35 +1145,6 @@ class JarvisExecutiveDeck(ctk.CTk):
     # ============================================================
     # COMMAND DISPATCHING & SYNCHRONIZED VOICE
     # ============================================================
-
-    APPROVAL_TIMEOUT = 120  # seconds; no answer counts as denied
-
-    def _approve_tool_action(self, tool_name, args):
-        """Ask the user to approve one CONFIRM tool call. Runs on the agent's
-        worker thread: shows a dialog on the UI thread and blocks for the answer.
-        Any failure, closed window, or timeout counts as a denial."""
-        answered = threading.Event()
-        box = {'ok': False}
-
-        def _ask():
-            try:
-                box['ok'] = messagebox.askyesno(
-                    'J.A.R.V.I.S. - Confirm action',
-                    'Allow this action?\n\n' + describe_call(tool_name, args),
-                    icon='warning', default='no', parent=self,
-                ) is True
-            except Exception:
-                box['ok'] = False
-            finally:
-                answered.set()
-
-        try:
-            self.after(0, _ask)
-        except Exception:
-            return False
-        if not answered.wait(self.APPROVAL_TIMEOUT):
-            return False
-        return box['ok']
 
     def _submit_command(self):
         text = self.txt_command.get().strip()

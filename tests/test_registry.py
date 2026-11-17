@@ -17,10 +17,12 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertIsNotNone(get_tool("open_file"))
         self.assertIsNotNone(get_tool("play_youtube"))
 
-    def test_every_tool_has_a_valid_risk_level(self):
-        from jarvis.tools import all_tools, SAFE, CONFIRM
+    def test_every_tool_has_a_name_schema_and_fn(self):
+        from jarvis.tools import all_tools
         for tool in all_tools():
-            self.assertIn(tool.risk, (SAFE, CONFIRM), tool.name)
+            self.assertTrue(tool.name, tool)
+            self.assertIn("function", tool.schema, tool.name)
+            self.assertTrue(callable(tool.fn), tool.name)
 
 
 if __name__ == "__main__":

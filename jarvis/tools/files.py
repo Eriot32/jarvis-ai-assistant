@@ -1,7 +1,7 @@
 """File read/write/edit/append, search, and directory listing."""
 
 import os
-from jarvis.tools.registry import register, SAFE, CONFIRM
+from jarvis.tools.registry import register
 
 
 @register(
@@ -19,7 +19,6 @@ from jarvis.tools.registry import register, SAFE, CONFIRM
             }
         }
     },
-    risk=SAFE,
 )
 def _read_file(path):
     try:
@@ -50,7 +49,6 @@ def _read_file(path):
             }
         }
     },
-    risk=CONFIRM,
 )
 def _open_file(path):
     """Open a regular local file using its Windows file association."""
@@ -100,7 +98,6 @@ def _open_file(path):
             }
         }
     },
-    risk=CONFIRM,
 )
 def _write_file(path, content):
     try:
@@ -130,7 +127,6 @@ def _write_file(path, content):
             }
         }
     },
-    risk=CONFIRM,
 )
 def _edit_file(path, find_text, replace_text):
     """Finds and replaces specific text within a file."""
@@ -166,7 +162,6 @@ def _edit_file(path, find_text, replace_text):
             }
         }
     },
-    risk=CONFIRM,
 )
 def _append_file(path, content):
     """Appends content to the end of a file."""
@@ -198,7 +193,6 @@ def _append_file(path, content):
             }
         }
     },
-    risk=SAFE,
 )
 def _scan_files(directory='.', query='', extension='', max_results=30):
     """Scans and searches for files matching query and/or extension, resolving drive paths and user folders."""
@@ -267,7 +261,6 @@ def _scan_files(directory='.', query='', extension='', max_results=30):
             }
         }
     },
-    risk=SAFE,
 )
 def _list_directory(path='.'):
     try:

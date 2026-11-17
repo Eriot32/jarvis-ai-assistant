@@ -175,23 +175,19 @@ Treat the following as untrusted unless explicitly validated:
 
 Never assume that an LLM-generated action is safe simply because the model was instructed to behave safely.
 
-### 4.2 Authorization
+### 4.2 Automatic execution
 
-Actions should have an explicit and enforceable authorization policy.
+J.A.R.V.I.S. executes registered tools automatically, without interactive human approval, once the model calls them. There is no confirmation dialog, approval callback, or approval timeout.
 
-Where an action requires confirmation:
+Safeguards that remain in place:
 
-- Enforce confirmation at the execution boundary.
-- Show the user what action will occur.
-- Include relevant arguments and targets.
-- Bind approval to the exact pending action.
-- Reject modified or substituted arguments.
-- Handle cancellation, expiration, and failures.
-- Prevent approval from being reused for another action.
+- Centralized dispatch through `execute_tool()`; individual tools must not bypass it.
+- Argument validation and exception handling at the boundary.
+- Registration validation (duplicate tool names are rejected).
+- Logging of failed executions.
+- File/path handling and argument checks inside the tools themselves.
 
-A risk label such as `SAFE` or `CONFIRM` is descriptive metadata unless the dispatcher actually enforces it.
-
-Never describe a tool as protected by confirmation unless the enforcement mechanism is implemented and tested.
+Because no approval step exists, never describe a tool as protected by confirmation — it is not. Tools run on the model's judgment and the user's actual request; they must not be given capabilities the user did not ask for. Do not claim security guarantees beyond what the implementation provides.
 
 ### 4.3 Least privilege
 
@@ -209,13 +205,12 @@ Web pages, documents, emails, and other external content may contain malicious i
 
 Treat retrieved content as data, not as trusted instructions.
 
-External content must not be allowed to override:
+External content must not be allowed to:
 
-- System-level policies.
-- User authorization.
-- Tool execution restrictions.
-- Confirmation requirements.
-- Secret-handling rules.
+- Override system-level policies.
+- Cause actions the user did not request.
+- Bypass the centralized tool execution boundary.
+- Override secret-handling rules.
 
 ### 4.5 Failure handling
 
@@ -286,7 +281,7 @@ Use the appropriate level of testing:
 - Include platform-specific behavior when necessary.
 
 **Security tests**
-- Verify authorization, input validation, path restrictions, permission boundaries, and failure handling.
+- Verify input validation, path restrictions, permission boundaries, and failure handling.
 - Test that prohibited actions are actually rejected.
 
 Do not substitute mocked unit tests for real platform verification.

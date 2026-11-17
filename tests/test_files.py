@@ -47,8 +47,8 @@ class OpenFileTests(unittest.TestCase):
     def test_empty_path_is_rejected(self):
         self.assertIn("path is required", files._open_file(""))
 
-    def test_tool_is_marked_confirm(self):
-        self.assertEqual(get_tool("open_file").risk, "confirm")
+    def test_tool_is_registered(self):
+        self.assertIsNotNone(get_tool("open_file"))
 
     def test_unsupported_platform_is_reported(self):
         with tempfile.TemporaryDirectory() as temp:

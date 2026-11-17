@@ -8,7 +8,7 @@ import pyperclip
 import datetime
 import time
 import threading
-from jarvis.tools.registry import register, SAFE, CONFIRM
+from jarvis.tools.registry import register
 from jarvis.tools.files import _format_size
 
 
@@ -27,7 +27,6 @@ from jarvis.tools.files import _format_size
             }
         }
     },
-    risk=CONFIRM,
 )
 def _run_command(command):
     # argv-list with shell disabled: cmd.exe must not interpret the
@@ -62,7 +61,6 @@ def _run_command(command):
             }
         }
     },
-    risk=SAFE,
 )
 def _system_info():
     try:
@@ -110,7 +108,6 @@ def _system_info():
             }
         }
     },
-    risk=CONFIRM,
 )
 def _manage_process(action, target=None):
     if action == 'list':
@@ -164,7 +161,6 @@ def _manage_process(action, target=None):
             }
         }
     },
-    risk=SAFE,
 )
 def _clipboard(action, content=None):
     if action == 'get':
@@ -195,7 +191,6 @@ def _clipboard(action, content=None):
             }
         }
     },
-    risk=SAFE,
 )
 def _set_volume(level):
     """Sets or steps Windows master audio volume level."""
@@ -270,7 +265,6 @@ $v.SetMasterVolumeLevelScalar({val/100}, [Guid]::Empty)
             }
         }
     },
-    risk=SAFE,
 )
 def _set_reminder(message, seconds):
     """Sets a background timer with vocal SAPI alert and Windows notification."""
@@ -324,7 +318,6 @@ def _set_reminder(message, seconds):
             }
         }
     },
-    risk=SAFE,
 )
 def _get_datetime():
     now = datetime.datetime.now()
@@ -346,7 +339,6 @@ def _get_datetime():
             }
         }
     },
-    risk=CONFIRM,
 )
 def _shutdown_system(action):
     commands = {
@@ -377,7 +369,6 @@ def _shutdown_system(action):
             }
         }
     },
-    risk=SAFE,
 )
 def _take_screenshot(path=''):
     try:
