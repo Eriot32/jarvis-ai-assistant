@@ -23,9 +23,17 @@ CONFIG_DIR = DATA_DIR  # legacy import name; everything lives in app_dir/data
 CONFIG_FILE = os.path.join(DATA_DIR, 'config.json')
 
 DEFAULT_CONFIG = {
+    'provider': '',
+    # M2.1: empty provider = explicit setup state. Nothing is preselected;
+    # the API key lives in Windows Credential Manager, never in this file.
     'api_key': '',
     'base_url': '',
     'model': '',
+    # Optional user override for model-level tool-calling capability
+    # (True/False). None = consult the provider's documented capability
+    # source; UNKNOWN capability behaves as enabled for chat, with a clear
+    # error in agent mode when the provider rejects tools.
+    'tools_supported': None,
     'wake_words': ['jarvis', 'hey jarvis', 'hi jarvis'],
     'agent_name': 'JARVIS',
     'voice_rate': -2,
@@ -54,9 +62,12 @@ DATA_README_TEXT = '''data/ - everything J.A.R.V.I.S. owns
 This folder is the program's entire mutable state. Copy the whole app
 folder anywhere; nothing is stored outside it.
 
-config.json            Settings: endpoint ("base_url"), "api_key", "model",
+config.json            Settings: provider, model, endpoint ("base_url"),
                        voice rate/volume, microphone device index (None =
                        auto-detect), WhatsApp contacts, Discord channels.
+                       The API key is NOT here: it lives in the Windows
+                       Credential Manager (service "J.A.R.V.I.S."), one
+                       entry per provider.
 jarvis_memory.db       SQLite conversation history and saved notes.
 logs/jarvis.log        Rotating error log; the most useful triage file.
 app_catalog.json       Optional. {"friendly name": "path or command"}.
@@ -67,7 +78,8 @@ system_apps.json       Optional override of built-in Windows apps;
                        {"name": "exe or protocol"}.
 
 Delete a file here and the app recreates a default for it. Your API key
-lives only in config.json; keep this folder private (do not upload it).'''
+lives only in the Windows Credential Manager; keep this folder private
+(do not upload it).'''
 
 
 def _write_data_readme():

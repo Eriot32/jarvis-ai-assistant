@@ -67,20 +67,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from jarvis.config import load_config
 from jarvis.agent import JarvisAgent
+from jarvis.llm.manager import is_configured
 
 
 def run_cli_mode():
     """Continuous terminal interactive console without freeze bug."""
     config = load_config()
-    if not (config.get('api_key') and config.get('base_url')):
+    if not is_configured(config):
         print("\n[JARVIS is not configured yet]")
-        print("Add your own API endpoint and key in data/config.json (create 'api_key'")
-        print("and 'base_url' entries), or run the GUI once and fill in the settings dialog.")
+        print("Run the GUI once and fill in the Settings dialog: pick a provider,")
+        print("enter your model ID and API key. The key is stored in the Windows")
+        print("Credential Manager; config.json keeps provider/model/endpoint only.")
         return
     agent = JarvisAgent(
-        api_key=config['api_key'],
-        base_url=config['base_url'],
-        model=config.get('model', 'openrouter/openai/gpt-4o-mini')
+        provider=config.get('provider'),
+        base_url=config.get('base_url'),
+        model=config.get('model'),
     )
     
     print("\n=======================================================")
@@ -127,12 +129,33 @@ def _ensure_single_instance():
         pass
 
 
+def _migrate_legacy_credentials():
+    """Move a legacy plaintext API key into Windows Credential Manager (M2.1).
+
+    Runs once per launch, before any mode builds an agent. The plaintext key
+    is deleted only after the secure copy read back identical; any failure
+    keeps the key in place. Custom (non-official) endpoints are never
+    auto-inferred — they need user confirmation in Settings.
+    """
+    try:
+        from jarvis.llm.credentials import migrate_plaintext_key
+        result = migrate_plaintext_key()
+        if result.status != 'none' and result.reason:
+            logging.getLogger('jarvis.credentials').info(
+                'Credential migration (%s): %s', result.status, result.reason)
+    except Exception:
+        logging.getLogger('jarvis.credentials').exception(
+            'Credential migration failed; plaintext key kept')
+
+
 def main():
     setup_logging()
     parser = argparse.ArgumentParser(description="J.A.R.V.I.S. Desktop Assistant")
     parser.add_argument("--cli", action="store_true", help="Run in command line interface mode")
     parser.add_argument("--no-voice", action="store_true", help="Launch UI without microphone voice loop")
     args = parser.parse_args()
+
+    _migrate_legacy_credentials()
 
     if args.cli:
         run_cli_mode()

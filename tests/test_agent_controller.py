@@ -14,6 +14,7 @@ from unittest import mock
 import jarvis.agent as agent_module
 import jarvis.agent_controller as agent_controller_module
 from jarvis.agent import JarvisAgent
+from jarvis.llm.base import LLMResponse, ProviderError, ToolCall
 from jarvis.agent_controller import AgentController, TaskSequence
 
 
@@ -32,6 +33,25 @@ class FakeToolCall:
 class FakeResponse:
     def __init__(self, message):
         self.choices = [SimpleNamespace(message=message)]
+
+
+def fake_llm_response(item):
+    """Translate a scripted FakeMessage into the canonical LLMResponse."""
+    calls = [
+        ToolCall(id=tc.id, name=tc.function.name, arguments=tc.function.arguments)
+        for tc in (item.tool_calls or [])
+    ]
+    finish = 'tool_calls' if calls else 'stop'
+    return LLMResponse(
+        text=item.content or '',
+        tool_calls=calls,
+        finish_reason=finish,
+        raw_finish_reason=finish,
+        status='ok',
+        usage=None,
+        provider='fake',
+        model='fake-model',
+    )
 
 
 class FakeAgent:
@@ -55,7 +75,7 @@ class FakeAgent:
             item = self.default_response
         if callable(item):
             item = item(messages)
-        return FakeResponse(item)
+        return fake_llm_response(item)
 
     def _save_message(self, role, content):
         self.saved.append((role, content))
@@ -208,14 +228,21 @@ class AgentLoopTests(AgentControllerTestBase):
             ('assistant', 'All finished, Master.'),
         ])
 
-    def test_malformed_tool_arguments_treated_as_empty(self):
-        agent = FakeAgent(script=[
-            msg_with_calls(tool_call('c1', 'get_datetime', 'not json at all')),
-            plain_msg('Recovered, Master.'),
-        ])
+    def test_malformed_tool_arguments_fail_the_task(self):
+        """Validated ToolCalls mean garbage arguments never reach the loop;
+        the scripted ProviderError surfaces as an honest failure report."""
+        agent = FakeAgent()
+        agent._create_chat_completion = mock.Mock(
+            side_effect=ProviderError(
+                "Malformed tool-call arguments from core: 'not json at all'",
+                provider='fake', kind='malformed_response',
+            )
+        )
         reply = self.run_agent(agent)
-        self.assertEqual(reply, 'Recovered, Master.')
-        self.assertEqual(self.tools.calls, [('get_datetime', {})])
+        self.assertTrue(reply.startswith('Task failed, Master:'))
+        self.assertIn('Malformed tool-call arguments', reply)
+        self.assertIn('AGENT_FAILED', self.statuses)
+        self.assertEqual(self.tools.calls, [])
 
     def test_voice_command_translated_before_model(self):
         agent = FakeAgent(script=[plain_msg('Done, Master.')])

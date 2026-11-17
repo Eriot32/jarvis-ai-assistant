@@ -9,7 +9,9 @@ import time
 import traceback
 import logging
 
-from openai import OpenAI
+from jarvis.llm.base import ProviderError
+from jarvis.llm.credentials import CredentialStore, CredentialStoreError
+from jarvis.llm.manager import PROVIDER_REGISTRY, ProviderNotConfigured
 from jarvis.tools import TOOLS, execute_tool, set_memory
 from jarvis.memory import Memory
 from jarvis.translation import TranslationEngine
@@ -48,28 +50,21 @@ Agent mode:
 class JarvisAgent:
     """Cognitive executive engine managing conversations, memory, and tool orchestrations."""
 
-    def __init__(self, api_key, base_url, model='openrouter/openai/gpt-4o-mini', max_history=50):
+    def __init__(self, api_key=None, base_url=None, model=None, max_history=50,
+                 provider=None, credential_store=None):
         # Credentials are never shipped in source or the built exe. The agent
-        # starts "not configured" when the user has not supplied their own API
-        # key/endpoint yet; every request then returns a short instruction
-        # instead of raising. The settings modal (or a hand-edited
-        # data/config.json) turns the agent on.
+        # starts "not configured" until the user has picked a provider, a
+        # model, and stored an API key (settings modal or data/config.json +
+        # secure storage). Every request then returns a short setup
+        # instruction instead of raising.
+        self.provider_id = (provider or '').strip().lower()
         self.api_key = (api_key or '').strip()
         self.base_url = (base_url or '').strip()
-        self.model = model
-        self.configured = bool(self.api_key and self.base_url)
-        # Bound API stalls so a dead local proxy cannot leave the UI appearing
-        # busy for the SDK's default ten-minute timeout. Keep one retry for
-        # transient network failures without allowing long retry cascades.
-        self.client = None
-        if self.configured:
-            self.client = OpenAI(
-                api_key=self.api_key,
-                base_url=self.base_url,
-                timeout=60.0,
-                max_retries=1,
-            )
+        self.model = model or ''
         self.max_history = max_history
+        self._credential_store = credential_store
+        self._provider = self._build_provider()
+        self.configured = self._provider is not None
         self.memory = Memory()
         self.translator = TranslationEngine()
         self.last_spoken_response = ''
@@ -78,47 +73,82 @@ class JarvisAgent:
         set_memory(self.memory)
         self._load_history()
 
-    def reconfigure(self, api_key, base_url, model=None):
-        """Apply a new endpoint/key/model pair (settings modal, config edits)."""
+    def _resolve_api_key(self):
+        """Explicit key first, then the provider's key in secure storage."""
+        if self.api_key:
+            return self.api_key
+        try:
+            store = self._credential_store or CredentialStore()
+        except CredentialStoreError:
+            return ''
+        try:
+            return (store.get_key(self.provider_id) or '').strip()
+        except CredentialStoreError:
+            return ''
+
+    def _build_provider(self):
+        """Build the configured adapter, or None when in a setup state.
+
+        No defaults: without an explicit provider id, model, and key the
+        agent stays unconfigured and requests return a setup message.
+        """
+        provider_cls = PROVIDER_REGISTRY.get(self.provider_id)
+        if provider_cls is None or not self.model:
+            return None
+        api_key = self._resolve_api_key()
+        if not api_key:
+            return None
+        return provider_cls(
+            api_key=api_key,
+            model=self.model,
+            base_url=self.base_url or None,
+        )
+
+    def reconfigure(self, api_key=None, base_url=None, model=None, provider=None):
+        """Apply a new provider/key/model pair (settings modal, config edits)."""
+        if provider is not None:
+            self.provider_id = (provider or '').strip().lower()
         self.api_key = (api_key or '').strip()
         self.base_url = (base_url or '').strip()
         if model:
             self.model = model
-        self.configured = bool(self.api_key and self.base_url)
-        self.client = None
-        if self.configured:
-            self.client = OpenAI(
-                api_key=self.api_key,
-                base_url=self.base_url,
-                timeout=60.0,
-                max_retries=1,
-            )
+        self._provider = self._build_provider()
+        self.configured = self._provider is not None
 
-    def test_connection(self, api_key=None, base_url=None, model=None):
-        """One-token handshake against an OpenAI-compatible endpoint.
+    def test_connection(self, api_key=None, base_url=None, model=None, provider=None):
+        """One-token handshake against the selected provider.
 
         Used by the settings modal before saving credentials. Returns
-        (ok, short_message) without touching the agent's own client.
+        (ok, short_message) without touching the agent's own provider or
+        the stored credentials. Failure messages are kind-specific and
+        sanitized (never include the API key).
         """
+        provider_id = (provider if provider is not None else self.provider_id) or ''
+        provider_id = provider_id.strip().lower()
         api_key = (api_key if api_key is not None else self.api_key) or ''
         base_url = (base_url if base_url is not None else self.base_url) or ''
         model = model or self.model
-        if not api_key.strip() or not base_url.strip():
-            return False, 'Both an endpoint URL and an API key are required.'
+        if not provider_id:
+            return False, 'Select a provider before testing.'
+        provider_cls = PROVIDER_REGISTRY.get(provider_id)
+        if provider_cls is None:
+            return False, f'Unknown provider: {provider_id}.'
+        if not api_key.strip():
+            return False, 'An API key is required before testing.'
+        if not model or not str(model).strip():
+            return False, 'A model ID is required before testing.'
         try:
-            client = OpenAI(
+            probe = provider_cls(
                 api_key=api_key.strip(),
-                base_url=base_url.strip(),
+                model=model.strip(),
+                base_url=base_url.strip() or None,
                 timeout=12.0,
                 max_retries=0,
             )
-            client.chat.completions.create(
-                model=model,
-                messages=[{'role': 'user', 'content': 'ping'}],
-                max_tokens=1,
-                temperature=0,
-            )
+            probe.complete([{'role': 'user', 'content': 'ping'}], tools=None)
             return True, f'Connection OK ({model}).'
+        except ProviderError as exc:
+            return False, f'Connection failed: {exc}'
         except Exception as exc:
             text = str(exc) or exc.__class__.__name__
             if len(text) > 180:
@@ -126,32 +156,38 @@ class JarvisAgent:
             return False, f'Connection failed: {text}'
 
     def _create_chat_completion(self, messages):
-        """Call the LLM, retrying once with trimmed history if the request fails."""
-        try:
-            res = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                tools=TOOLS,
-                tool_choice='auto',
-                max_tokens=500,
-                temperature=0.35,
+        """Call the configured provider and return a canonical LLMResponse.
+
+        This is the single LLM gateway shared by the chat loop and the agent
+        controller. The ONLY retry is a classified recoverable context-length
+        error, retried once with trimmed history ([system, latest user]);
+        the original error is preserved when the retry also fails. Auth,
+        rate-limit, connection, and server errors are never retried.
+        """
+        if self._provider is None:
+            raise ProviderNotConfigured(
+                "I'm not connected to an AI service yet. Open Settings, pick "
+                "a provider, and save your API key and model first."
             )
-            return res
-        except Exception as exc:
-            # If stale conversation history caused a 400 error, retry with fresh context
-            if len(messages) > 2:
+        try:
+            response = self._provider.complete(messages, tools=TOOLS)
+        except ProviderError as exc:
+            if exc.kind == 'context_length' and len(messages) > 2:
+                latest_user = [m for m in messages if m.get('role') == 'user']
+                trimmed = [messages[0], (latest_user or messages[-1:])[-1]]
                 try:
-                    return self.client.chat.completions.create(
-                        model=self.model,
-                        messages=[messages[0], messages[-1]],
-                        tools=TOOLS,
-                        tool_choice='auto',
-                        max_tokens=500,
-                        temperature=0.35,
-                    )
-                except Exception as retry_exc:
-                    raise retry_exc
-            raise exc
+                    return self._provider.complete(trimmed, tools=TOOLS)
+                except ProviderError:
+                    raise exc  # the original error, not the retry's
+            raise
+        if response is not None and response.status == 'malformed':
+            # Never hand a malformed payload to the chat/agent loops.
+            raise ProviderError(
+                'The provider returned a malformed response.',
+                provider=response.provider,
+                kind='malformed_response',
+            )
+        return response
 
     def _load_history(self):
         try:
@@ -239,9 +275,13 @@ class JarvisAgent:
         if len(self.conversation_history) > self.max_history:
             self.conversation_history = self.conversation_history[-self.max_history:]
 
-    def process(self, user_input, on_tool_callback=None, is_voice_command=False):
+    def process(self, user_input, on_tool_callback=None, is_voice_command=False, on_status=None):
         """
         Orchestrates Master's request through OpenAI-compatible function calling.
+
+        ``on_status`` is an optional callback invoked with a status constant
+        (e.g. ``AGENT_WAITING_MODEL``) at each blocking phase, so callers can
+        show activity while the model works.
         """
         if not user_input or not user_input.strip():
             return "Of course, Master. What would you like me to take care of?"
@@ -268,9 +308,10 @@ class JarvisAgent:
 
             messages = [{'role': 'system', 'content': SYSTEM_PROMPT}] + self.conversation_history
 
+            if on_status:
+                on_status('AGENT_WAITING_MODEL')
             response = self._create_chat_completion(messages)
 
-            message = response.choices[0].message
             iteration = 0
             # Tool chaining is useful for read-then-answer tasks, but it must never
             # repeatedly perform the same real-world action.  This set is scoped to
@@ -280,7 +321,7 @@ class JarvisAgent:
 
             # Deterministic safety net: If Master issued an action command and model answered without tool calls
             user_lower = model_input.lower().strip()
-            if not message.tool_calls:
+            if not response.tool_calls:
                 safety_reply = self._try_safety_net(user_lower, on_tool_callback)
                 if safety_reply:
                     self.conversation_history.append({'role': 'assistant', 'content': safety_reply})
@@ -288,28 +329,28 @@ class JarvisAgent:
                     self._trim_history()
                     return safety_reply
 
-            while message.tool_calls and iteration < max_iterations:
+            while response.tool_calls and iteration < max_iterations:
                 iteration += 1
                 tool_msg = {
                     'role': 'assistant',
-                    'content': message.content or '',
+                    'content': response.text or '',
                     'tool_calls': [
                         {
                             'id': tc.id,
                             'type': 'function',
                             'function': {
-                                'name': tc.function.name,
-                                'arguments': tc.function.arguments
+                                'name': tc.name,
+                                'arguments': tc.arguments
                             }
-                        } for tc in message.tool_calls
+                        } for tc in response.tool_calls
                     ]
                 }
                 self.conversation_history.append(tool_msg)
 
-                for tc in message.tool_calls:
-                    fn_name = tc.function.name
+                for tc in response.tool_calls:
+                    fn_name = tc.name
                     try:
-                        fn_args = json.loads(tc.function.arguments)
+                        fn_args = json.loads(tc.arguments)
                     except json.JSONDecodeError:
                         fn_args = {}
 
@@ -341,10 +382,11 @@ class JarvisAgent:
                     })
 
                 messages = [{'role': 'system', 'content': SYSTEM_PROMPT}] + self.conversation_history
+                if on_status:
+                    on_status('AGENT_WAITING_MODEL')
                 response = self._create_chat_completion(messages)
-                message = response.choices[0].message
 
-            english_reply = message.content or "All taken care of, Master."
+            english_reply = response.text or "All taken care of, Master."
             # Keep both the displayed and spoken response in English. Indonesian
             # voice is translated only on the way into the AI, never on the way
             # back to the user.

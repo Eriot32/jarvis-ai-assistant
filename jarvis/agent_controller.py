@@ -120,28 +120,27 @@ class AgentController:
                 iteration += 1
                 self._emit(on_status, 'AGENT_WAITING_MODEL')
                 response = agent._create_chat_completion(task_messages)
-                message = response.choices[0].message
 
-                tool_calls = getattr(message, 'tool_calls', None)
+                tool_calls = response.tool_calls
                 if not tool_calls:
                     # No further actions wanted: the reply itself is the report.
                     return report(
                         'AGENT_COMPLETE',
-                        (message.content or '').strip() or "Task complete, Master."
+                        (response.text or '').strip() or "Task complete, Master."
                     )
 
                 # Mirror the model turn into the task history so tool results
                 # stay attached to the calls that requested them.
                 task_messages.append({
                     'role': 'assistant',
-                    'content': message.content or '',
+                    'content': response.text or '',
                     'tool_calls': [
                         {
                             'id': tc.id,
                             'type': 'function',
                             'function': {
-                                'name': tc.function.name,
-                                'arguments': tc.function.arguments
+                                'name': tc.name,
+                                'arguments': tc.arguments
                             }
                         } for tc in tool_calls
                     ]
@@ -152,9 +151,9 @@ class AgentController:
                         self._emit(on_status, 'AGENT_STOPPED')
                         return "Task stopped before completion, Master."
 
-                    fn_name = tc.function.name
+                    fn_name = tc.name
                     try:
-                        fn_args = json.loads(tc.function.arguments)
+                        fn_args = json.loads(tc.arguments)
                     except (json.JSONDecodeError, TypeError):
                         fn_args = {}
 

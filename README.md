@@ -7,7 +7,7 @@ Just A Rather Very Intelligent System: a voice-activated personal AI assistant f
 | Platform | Windows 10 / 11 (Win32 API, SAPI COM, Windows Registry, PowerShell) |
 | Runtime | Bundled Python 3.14 (PyInstaller) — no Python install needed |
 | LLM | Any OpenAI-compatible endpoint (function calling) |
-| Credentials | Never shipped; you enter your own in the Settings dialog |
+| Credentials | Never shipped; you enter your own in the Settings dialog. API keys live in the Windows Credential Manager, never in plaintext files |
 
 ## Install
 
@@ -18,7 +18,7 @@ Run `Setup_Jarvis_<version>.exe` (built by `build_release.ps1`, see [Releasing](
 The settings dialog opens automatically. Fill in:
 
 1. **Endpoint** — any OpenAI-compatible URL, e.g. `https://api.openai.com/v1` or a local server like `http://127.0.0.1:1234/v1`
-2. **API key** — yours; stored only in `data\config.json` next to the exe
+2. **API key** — yours; stored in the Windows Credential Manager (service `J.A.R.V.I.S.`)
 3. **Model** — e.g. `openai/gpt-4o-mini` (model names depend on your provider)
 
 Press **Test connection** to verify, then **Save & Start**. Until this is done Jarvis stays in a friendly "not connected" state instead of erroring. When you save for the first time it will also offer to index your installed apps — press **Scan my apps** so `open <name>` can reach everything on your machine.
@@ -29,7 +29,7 @@ All mutable state lives in one place next to the executable — copy the app fol
 
 ```
 <app dir>/data/
-├── config.json          Settings (API key/endpoint, model, wake words, mic, voice)
+├── config.json          Settings (provider/model/endpoint, voice, mic, wake words)
 ├── jarvis_memory.db     SQLite conversation history and notes
 ├── logs/jarvis.log      Rotating error log (the triage file to attach to bug reports)
 ├── app_catalog.json     Built by "Scan my apps"; name → exe/.lnk path, hand-editable
@@ -38,7 +38,7 @@ All mutable state lives in one place next to the executable — copy the app fol
 └── README-CONFIG.txt    Explanation of the above, written on first run
 ```
 
-Keep `data\` private — your API key is stored in plain text inside `config.json`.
+Keep `data\` private. Your API key is not here — it lives in the Windows Credential Manager and is never written to `config.json`.
 
 ## Running from source
 
@@ -62,7 +62,7 @@ Voice input / typed command
         │
         ▼
 ┌──────────────────────────────┐  Chat viewport, audio meter, PTT, quick
-│ jarvis_ui.py  (CustomTkinter)│  actions, settings + app-scan dialogs
+│ ui/ package   (CustomTkinter)│  actions, settings + app-scan dialogs
 └──────────┬───────────────────┘
            ▼
 ┌──────────────────────────────┐      ┌──────────────────────────────┐
@@ -145,9 +145,11 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 
 ```json
 {
+  "provider": "",
   "api_key": "",
   "base_url": "",
-  "model": "openrouter/openai/gpt-4o-mini",
+  "model": "",
+  "tools_supported": null,
   "wake_words": ["jarvis", "hey jarvis", "hi jarvis"],
   "voice_rate": -2,
   "voice_volume": 100,
@@ -161,10 +163,14 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 }
 ```
 
+`provider`, `model`, and `tools_supported` start empty on purpose: nothing is preselected, and the app shows an explicit setup state until you pick a provider, model, and key in Settings. The API key itself is stored in the **Windows Credential Manager** (service `J.A.R.V.I.S.`, one entry per provider) — never in `config.json` and never in plaintext. A legacy plaintext `api_key` from an older version is migrated automatically on launch (verified read-back before the plaintext copy is removed); endpoints that don't exactly match a known official provider URL need your confirmation in Settings.
+
 | Key | Purpose |
 |---|---|
-| `api_key` / `base_url` | Your endpoint credentials (also editable via the Settings dialog) |
-| `model` | Model identifier passed to the endpoint |
+| `provider` | Selected LLM provider: `openai`, `gemini`, `anthropic`, `groq`, or `openrouter` (empty = not configured) |
+| `base_url` | Optional endpoint override; blank uses the provider's official endpoint |
+| `model` | Model identifier passed to the provider |
+| `tools_supported` | Optional `true`/`false` override for the model's tool-calling capability; `null` asks the provider's documented capability source |
 | `wake_words` | Wake words the voice daemon listens for |
 | `voice_rate`, `voice_volume` | SAPI rate (-10..10) and volume (0-100), clamped at use |
 | `mic_device_index` | `null` = auto-detect the system default input; set an index only if needed |
@@ -228,9 +234,20 @@ jarvis-ai-assistant/
 ├── jarvis/
 │   ├── agent.py            LLM orchestration and tool calls
 │   ├── agent_controller.py Agent-mode task loop (limits, cancel, status)
+│   ├── llm/                Multi-provider LLM adapters (M2.1)
+│   │   ├── base.py         Canonical LLMResponse/ToolCall/Usage + ProviderError
+│   │   ├── manager.py      Provider factory, settings persistence (no defaults)
+│   │   ├── credentials.py  Windows Credential Manager storage + migration
+│   │   ├── capabilities.py Per-provider/model capability metadata
+│   │   └── providers/      openai, gemini, anthropic, groq, openrouter
 │   ├── app_index.py        App catalog scanner and system map
 │   ├── config.py           Config loader/writer
-│   ├── jarvis_ui.py        CustomTkinter desktop UI
+│   ├── jarvis_ui.py        Thin facade re-exporting the UI entry points
+│   ├── ui/                 Modular CustomTkinter desktop UI
+│   │   ├── main_window.py  Deck composition and command dispatch
+│   │   ├── theme.py        Shared color palette
+│   │   ├── components/     Header, controls, command bar, chat, avatar
+│   │   └── dialogs/        Settings, app-scan, mic-calibration modals
 │   ├── memory.py           SQLite conversation and note storage
 │   ├── translation.py      Indonesian/English translation bridge
 │   ├── voice.py            Mic capture, STT, SAPI TTS, voice daemon

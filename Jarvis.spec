@@ -52,6 +52,9 @@ datas = [
 binaries = []
 hiddenimports = [
     'jarvis.jarvis_ui', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation',
+    'jarvis.llm', 'jarvis.llm.base', 'jarvis.llm.manager', 'jarvis.llm.credentials', 'jarvis.llm.capabilities',
+    'jarvis.llm.providers.openai', 'jarvis.llm.providers.groq', 'jarvis.llm.providers.openrouter',
+    'jarvis.llm.providers.anthropic', 'jarvis.llm.providers.gemini',
     'PIL', 'pyperclip', 'sounddevice', 'pyttsx3', 'pyttsx3.drivers',
     'pyttsx3.drivers.sapi5', 'pythoncom', 'win32com', 'win32crypt',
     'win32gui', 'win32con', 'win32api', 'win32process', 'psutil',
