@@ -155,12 +155,14 @@ class JarvisAgent:
         self.configured = self._provider is not None
 
     def test_connection(self, api_key=None, base_url=None, model=None, provider=None):
-        """One-token handshake against the selected provider.
+        """Lightweight handshake against the selected provider.
 
         Used by the settings modal before saving credentials. Returns
         (ok, short_message) without touching the agent's own provider or
-        the stored credentials. Failure messages are kind-specific and
-        sanitized (never include the API key).
+        the stored credentials. Gemini verifies through model discovery
+        (no tokens spent); the OpenAI-compatible providers send a one-token
+        ping. Failure messages are kind-specific and sanitized (never
+        include the API key).
         """
         provider_id = (provider if provider is not None else self.provider_id) or ''
         provider_id = provider_id.strip().lower()
@@ -177,6 +179,17 @@ class JarvisAgent:
         if not model or not str(model).strip():
             return False, 'A model ID is required before testing.'
         try:
+            if provider_id == 'gemini':
+                # google-genai takes milliseconds; the OpenAI SDK takes
+                # seconds. A probe fails fast and never retries.
+                probe = provider_cls(
+                    api_key=api_key.strip(),
+                    model=model.strip(),
+                    base_url=base_url.strip() or None,
+                    timeout_ms=12_000,
+                    max_retries=0,
+                )
+                return probe.test_connection()
             probe = provider_cls(
                 api_key=api_key.strip(),
                 model=model.strip(),

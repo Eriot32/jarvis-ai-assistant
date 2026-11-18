@@ -5,12 +5,12 @@ NEVER invent defaults: a missing provider, model, or stored key is an
 explicit setup state, not something to silently fill in.
 """
 
+import importlib.util
 import unittest
 from unittest import mock
 
 from jarvis.llm import manager
 from jarvis.llm.credentials import CredentialStore, CredentialStoreError
-from jarvis.llm.providers.anthropic import AnthropicProvider
 from jarvis.llm.providers.gemini import GeminiProvider
 from jarvis.llm.providers.groq import GroqProvider
 from jarvis.llm.providers.openai import OpenAIProvider
@@ -42,11 +42,28 @@ def config(**overrides):
 
 
 class ProviderRegistryTest(unittest.TestCase):
-    def test_registry_covers_exactly_the_five_supported_providers(self):
+    def test_registry_covers_exactly_the_four_supported_providers(self):
         self.assertEqual(
             set(manager.PROVIDER_REGISTRY),
-            {"openai", "gemini", "anthropic", "groq", "openrouter"},
+            {"openai", "gemini", "groq", "openrouter"},
         )
+
+    def test_anthropic_is_absent_and_cannot_be_constructed(self):
+        self.assertNotIn("anthropic", manager.PROVIDER_REGISTRY)
+        self.assertIsNone(
+            importlib.util.find_spec("jarvis.llm.providers.anthropic"))
+
+    def test_legacy_anthropic_config_fails_without_fallback(self):
+        sentinel = mock.Mock(side_effect=AssertionError("adapter must not be built"))
+        with mock.patch.dict(manager.PROVIDER_REGISTRY, {"openai": sentinel}):
+            with self.assertRaises(manager.ProviderNotConfigured) as ctx:
+                manager.create_provider(
+                    config(provider="anthropic", model="claude-test"),
+                    credential_store=FakeStore({"anthropic": "a-key"}),
+                )
+        message = str(ctx.exception)
+        self.assertIn("anthropic", message)
+        self.assertIn("openai", message)
 
     def test_create_openai_provider(self):
         store = FakeStore({"openai": "sk-test-key"})
@@ -63,14 +80,6 @@ class ProviderRegistryTest(unittest.TestCase):
         self.assertIsInstance(p, GeminiProvider)
         self.assertEqual(p.api_key, "g-key")
         self.assertEqual(p.model, "gemini-test-model")
-
-    def test_create_anthropic_provider(self):
-        p = manager.create_provider(
-            config(provider="anthropic", model="claude-test"),
-            credential_store=FakeStore({"anthropic": "a-key"}),
-        )
-        self.assertIsInstance(p, AnthropicProvider)
-        self.assertEqual(p.model, "claude-test")
 
     def test_create_groq_provider(self):
         p = manager.create_provider(

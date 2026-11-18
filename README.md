@@ -167,7 +167,7 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 
 | Key | Purpose |
 |---|---|
-| `provider` | Selected LLM provider: `openai`, `gemini`, `anthropic`, `groq`, or `openrouter` (empty = not configured) |
+| `provider` | Selected LLM provider: `openai`, `gemini`, `groq`, or `openrouter` (empty = not configured) |
 | `base_url` | Optional endpoint override; blank uses the provider's official endpoint |
 | `model` | Model identifier passed to the provider |
 | `tools_supported` | Optional `true`/`false` override for the model's tool-calling capability; `null` asks the provider's documented capability source |
@@ -243,7 +243,7 @@ jarvis-ai-assistant/
 │   │   ├── manager.py      Provider factory, settings persistence (no defaults)
 │   │   ├── credentials.py  Windows Credential Manager storage + migration
 │   │   ├── capabilities.py Per-provider/model capability metadata
-│   │   └── providers/      openai, gemini, anthropic, groq, openrouter
+│   │   └── providers/      openai, gemini, groq, openrouter
 │   ├── app_index.py        App catalog scanner and system map
 │   ├── config.py           Config loader/writer
 │   ├── jarvis_ui.py        Thin facade re-exporting the UI entry points

@@ -9,6 +9,7 @@
 # NOTE: speech_recognition's built-in recognize_* endpoints are unused; the
 # app talks to the Google Web Speech endpoint over urllib directly.
 openai==3.39.0
+google-genai==3.4.0
 SpeechRecognition==3.17.0
 # Natural neural TTS (unofficial client of Microsoft's online service).
 edge-tts==7.3.1

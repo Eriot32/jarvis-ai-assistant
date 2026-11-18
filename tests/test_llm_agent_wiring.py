@@ -332,5 +332,62 @@ class CanonicalFlowTest(unittest.TestCase):
         self.assertTrue(reply)
 
 
+class ConnectionProbeTest(unittest.TestCase):
+    """The settings-modal probe must not spend tokens on Gemini."""
+
+    class FakeProvider:
+        instances = []
+
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.probed = False
+            self.completed = False
+            self.instances.append(self)
+
+        def test_connection(self):
+            self.probed = True
+            return True, 'Connection OK (2 text models available).'
+
+        def complete(self, *args, **kwargs):
+            self.completed = True
+            return None
+
+    def setUp(self):
+        self.FakeProvider.instances = []
+
+    def test_gemini_probe_uses_milliseconds_and_discovery(self):
+        agent = JarvisAgent(
+            api_key='g-key', base_url='', model='gemini-3-pro', provider='gemini')
+        with mock.patch.dict(
+                'jarvis.agent.PROVIDER_REGISTRY',
+                {'gemini': self.FakeProvider}):
+            ok, message = agent.test_connection(
+                api_key='g-key', model='gemini-3-pro', provider='gemini')
+        self.assertTrue(ok)
+        self.assertIn('2 text models', message)
+        probe = self.FakeProvider.instances[-1]
+        self.assertTrue(probe.probed)
+        self.assertFalse(probe.completed)
+        self.assertEqual(probe.kwargs['timeout_ms'], 12_000)
+        self.assertEqual(probe.kwargs['max_retries'], 0)
+        self.assertNotIn('timeout', probe.kwargs)
+
+    def test_openai_family_probe_still_uses_a_short_ping(self):
+        agent = JarvisAgent(
+            api_key='sk-test', base_url='', model='gpt-test', provider='openai')
+        with mock.patch.dict(
+                'jarvis.agent.PROVIDER_REGISTRY',
+                {'openai': self.FakeProvider}):
+            ok, message = agent.test_connection(
+                api_key='sk-test', model='gpt-test', provider='openai')
+        self.assertTrue(ok)
+        self.assertEqual(message, 'Connection OK (gpt-test).')
+        probe = self.FakeProvider.instances[-1]
+        self.assertTrue(probe.completed)
+        self.assertFalse(probe.probed)
+        self.assertEqual(probe.kwargs['timeout'], 12.0)
+        self.assertEqual(probe.kwargs['max_retries'], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

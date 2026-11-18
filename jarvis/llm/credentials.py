@@ -21,7 +21,6 @@ SERVICE_NAME = 'J.A.R.V.I.S.'
 OFFICIAL_ENDPOINTS = {
     'openai': 'https://api.openai.com/v1',
     'gemini': 'https://generativelanguage.googleapis.com',
-    'anthropic': 'https://api.anthropic.com',
     'groq': 'https://api.groq.com/openai/v1',
     'openrouter': 'https://openrouter.ai/api/v1',
 }

@@ -118,9 +118,10 @@ class MigrationTest(unittest.TestCase):
         with open(config_module.CONFIG_FILE, encoding='utf-8') as f:
             return json.load(f)
 
-    def test_official_endpoint_map_covers_five_providers(self):
-        for provider in ('openai', 'gemini', 'anthropic', 'groq', 'openrouter'):
+    def test_official_endpoint_map_covers_four_providers(self):
+        for provider in ('openai', 'gemini', 'groq', 'openrouter'):
             self.assertIn(provider, OFFICIAL_ENDPOINTS)
+        self.assertNotIn('anthropic', OFFICIAL_ENDPOINTS)
 
     def test_no_key_means_no_migration(self):
         self._config('', 'https://api.openai.com/v1')

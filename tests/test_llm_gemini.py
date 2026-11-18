@@ -5,12 +5,13 @@ TestCase. Every test builds its own provider and fake client.
 """
 import json
 import unittest
+from unittest import mock
 
 from google.genai import errors as genai_errors, types as genai_types
 import httpx2
 
 from jarvis.llm.base import LLMResponse, ProviderError, ToolCall, Usage
-from jarvis.llm.providers.gemini import GeminiProvider
+from jarvis.llm.providers.gemini import DEFAULT_TIMEOUT_MS, GeminiProvider
 
 TOOLS_SCHEMA = [
     {"type": "function", "function": {"name": "open_application",
@@ -249,9 +250,222 @@ class ErrorClassificationTest:
         self.assertEqual(ctx.exception.kind, "connection")
 
 
+class _FakePager:
+    """Iterates pages the way the SDK Pager transparently fetches them."""
+
+    def __init__(self, pages):
+        self._pages = pages
+
+    def __iter__(self):
+        for page in self._pages:
+            for model in page:
+                yield model
+
+
+class DiscoveryClient:
+    """Fake genai client exposing models.list() and a tripwire generate."""
+
+    def __init__(self, pages=None, error=None):
+        self.list_configs = []
+        self.generated = []
+        self._pages = list(pages or [])
+        self._error = error
+        outer = self
+
+        class _Models:
+            def list(self, *, config=None):
+                outer.list_configs.append(config)
+                if outer._error is not None:
+                    raise outer._error
+                return _FakePager(outer._pages)
+
+            def generate_content(self, **kwargs):
+                outer.generated.append(kwargs)
+                raise AssertionError('a connection test must not generate content')
+
+        self.models = _Models()
+
+
+def listed_model(name, display_name=None, actions=("generateContent",)):
+    return genai_types.Model.model_construct(
+        name=name,
+        display_name=display_name,
+        supported_actions=None if actions is None else list(actions),
+    )
+
+
+class TimeoutAndRetryTest:
+    """HttpOptions.timeout is milliseconds and retries use SDK semantics."""
+
+    def _options(self, **overrides):
+        with mock.patch('jarvis.llm.providers.gemini.genai.Client') as client_cls:
+            make_provider(**overrides).client
+        return client_cls.call_args.kwargs['http_options']
+
+    def test_default_timeout_is_sixty_seconds_in_milliseconds(self):
+        self.assertEqual(DEFAULT_TIMEOUT_MS, 60_000)
+        self.assertEqual(self._options().timeout, 60_000)
+
+    def test_custom_timeout_is_passed_through_unchanged(self):
+        self.assertEqual(self._options(timeout_ms=12_345).timeout, 12_345)
+
+    def test_retry_attempts_count_the_original_request(self):
+        self.assertEqual(self._options().retry_options.attempts, 2)
+        self.assertEqual(self._options(max_retries=0).retry_options.attempts, 1)
+        self.assertEqual(self._options(max_retries=2).retry_options.attempts, 3)
+
+    def test_retry_policy_retries_only_transient_status_codes(self):
+        retry = self._options().retry_options
+        self.assertEqual(sorted(retry.http_status_codes),
+                         [408, 429, 500, 502, 503, 504])
+        self.assertGreaterEqual(retry.initial_delay, 1.0)
+        self.assertGreater(retry.max_delay, retry.initial_delay)
+        self.assertEqual(retry.exp_base, 2.0)
+
+    def test_base_url_override_is_kept(self):
+        self.assertEqual(
+            self._options(base_url='https://proxy.local').base_url,
+            'https://proxy.local')
+
+
+class ModelDiscoveryTest:
+    def _ids(self, models):
+        return [model['id'] for model in models]
+
+    def test_generate_content_models_are_returned_with_readable_names(self):
+        client = DiscoveryClient(pages=[[
+            listed_model('models/gemini-3-pro', 'Gemini 3 Pro'),
+            listed_model('models/gemini-3-flash', None),
+        ]])
+        self.assertEqual(
+            make_provider(client=client).list_models(),
+            [{'id': 'gemini-3-pro', 'name': 'Gemini 3 Pro'},
+             {'id': 'gemini-3-flash', 'name': 'gemini-3-flash'}],
+        )
+
+    def test_publisher_model_paths_are_normalized(self):
+        client = DiscoveryClient(pages=[[
+            listed_model('publishers/google/models/gemini-3-pro')]])
+        self.assertEqual(self._ids(make_provider(client=client).list_models()),
+                         ['gemini-3-pro'])
+
+    def test_models_without_generate_content_are_excluded(self):
+        client = DiscoveryClient(pages=[[
+            listed_model('models/text-embedding-004', actions=('embedContent',)),
+            listed_model('models/gemini-embedding-001', actions=None),
+            listed_model('models/gemini-3-pro'),
+        ]])
+        self.assertEqual(self._ids(make_provider(client=client).list_models()),
+                         ['gemini-3-pro'])
+
+    def test_non_text_generation_models_are_excluded(self):
+        client = DiscoveryClient(pages=[[
+            listed_model('models/gemini-2.5-flash-image'),
+            listed_model('models/gemini-2.5-flash-preview-tts'),
+            listed_model('models/gemini-2.5-flash'),
+        ]])
+        self.assertEqual(self._ids(make_provider(client=client).list_models()),
+                         ['gemini-2.5-flash'])
+
+    def test_pagination_collects_every_page(self):
+        client = DiscoveryClient(pages=[
+            [listed_model('models/gemini-3-pro')],
+            [listed_model('models/gemini-3-flash')],
+        ])
+        self.assertEqual(
+            self._ids(make_provider(client=client).list_models()),
+            ['gemini-3-pro', 'gemini-3-flash'])
+        self.assertEqual(client.list_configs, [{'page_size': 100}])
+
+    def test_missing_name_and_missing_metadata_are_skipped(self):
+        client = DiscoveryClient(pages=[[
+            genai_types.Model.model_construct(
+                name=None, supported_actions=['generateContent']),
+            listed_model('models/gemini-3-pro'),
+        ]])
+        self.assertEqual(self._ids(make_provider(client=client).list_models()),
+                         ['gemini-3-pro'])
+
+    def test_empty_catalogue_is_empty(self):
+        client = DiscoveryClient(pages=[[]])
+        self.assertEqual(make_provider(client=client).list_models(), [])
+
+    def test_api_errors_are_classified(self):
+        error = genai_errors.ServerError(503, {'error': {'message': 'down'}})
+        provider = make_provider(client=DiscoveryClient(error=error))
+        with self.assertRaises(ProviderError) as ctx:
+            provider.list_models()
+        self.assertEqual(ctx.exception.kind, 'server')
+
+
+class ConnectionTestTest:
+    def _client(self, pages=None, error=None):
+        return DiscoveryClient(pages=pages, error=error)
+
+    def test_success_uses_model_discovery_without_generating(self):
+        client = self._client(pages=[[listed_model('models/gemini-3-pro')]])
+        ok, message = make_provider(client=client).test_connection()
+        self.assertTrue(ok)
+        self.assertIn('1', message)
+        self.assertEqual(client.generated, [])
+        self.assertEqual(len(client.list_configs), 1)
+
+    def test_auth_failure_is_explained_and_redacted(self):
+        error = genai_errors.ClientError(
+            401, {'error': {'message': 'bad key g-key-123'}})
+        ok, message = make_provider(
+            client=self._client(error=error)).test_connection()
+        self.assertFalse(ok)
+        self.assertIn('api key', message.lower())
+        self.assertNotIn('g-key-123', message)
+
+    def test_timeout_is_reported_as_a_network_error(self):
+        request = httpx2.Request(
+            'GET', 'https://generativelanguage.googleapis.com/v1beta/models')
+        error = httpx2.ReadTimeout('timed out', request=request)
+        ok, message = make_provider(
+            client=self._client(error=error)).test_connection()
+        self.assertFalse(ok)
+        self.assertIn('network', message.lower())
+
+    def test_rate_limit_is_reported(self):
+        error = genai_errors.ClientError(429, {'error': {'message': 'quota'}})
+        ok, message = make_provider(
+            client=self._client(error=error)).test_connection()
+        self.assertFalse(ok)
+        self.assertIn('rate limit', message.lower())
+
+    def test_server_error_is_reported(self):
+        error = genai_errors.ServerError(503, {'error': {'message': 'down'}})
+        ok, message = make_provider(
+            client=self._client(error=error)).test_connection()
+        self.assertFalse(ok)
+        self.assertIn('server error', message.lower())
+
+    def test_invalid_request_points_at_the_configuration(self):
+        error = genai_errors.ClientError(400, {'error': {'message': 'bad field'}})
+        ok, message = make_provider(
+            client=self._client(error=error)).test_connection()
+        self.assertFalse(ok)
+        self.assertIn('model', message.lower())
+
+    def test_no_text_models_is_not_a_successful_configuration(self):
+        ok, message = make_provider(
+            client=self._client(pages=[[]])).test_connection()
+        self.assertFalse(ok)
+        self.assertIn('no text-generation models', message.lower())
+
+    def test_unknown_failures_do_not_leak_details(self):
+        ok, message = make_provider(
+            client=self._client(error=ValueError('socket blew up'))).test_connection()
+        self.assertFalse(ok)
+        self.assertNotIn('socket blew up', message)
+
+
 class GeminiAdapterTest(SerializationTest, RequestBuildingTest,
                         ResponseParsingTest, ErrorClassificationTest,
-                        unittest.TestCase):
+                        TimeoutAndRetryTest, ModelDiscoveryTest,
+                        ConnectionTestTest, unittest.TestCase):
     pass
 
 

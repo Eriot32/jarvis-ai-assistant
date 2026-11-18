@@ -7,7 +7,6 @@ explicit setup state (ProviderNotConfigured), never silently filled in.
 
 from jarvis.config import save_config
 from jarvis.llm.credentials import CredentialStore, CredentialStoreError, SERVICE_NAME
-from jarvis.llm.providers.anthropic import AnthropicProvider
 from jarvis.llm.providers.gemini import GeminiProvider
 from jarvis.llm.providers.groq import GroqProvider
 from jarvis.llm.providers.openai import OpenAIProvider
@@ -16,7 +15,6 @@ from jarvis.llm.providers.openrouter import OpenRouterProvider
 PROVIDER_REGISTRY = {
     'openai': OpenAIProvider,
     'gemini': GeminiProvider,
-    'anthropic': AnthropicProvider,
     'groq': GroqProvider,
     'openrouter': OpenRouterProvider,
 }
@@ -79,10 +77,17 @@ def create_provider(config, credential_store=None):
     provider_id = _clean(config.get('provider')).lower()
     model = _clean(config.get('model'))
 
-    if not provider_id or provider_id not in PROVIDER_REGISTRY:
+    if not provider_id:
         raise ProviderNotConfigured(
             "No AI provider is configured yet. Open Settings and pick one of: "
             + ", ".join(sorted(PROVIDER_REGISTRY)) + "."
+        )
+    if provider_id not in PROVIDER_REGISTRY:
+        # Stored configs may name a provider this build no longer supports;
+        # say so instead of silently switching to a different one.
+        raise ProviderNotConfigured(
+            f"'{provider_id}' is not a supported AI provider. Open Settings "
+            "and pick one of: " + ", ".join(sorted(PROVIDER_REGISTRY)) + "."
         )
     if not model:
         raise ProviderNotConfigured(

@@ -6,7 +6,7 @@ Covers the optional streaming path end to end:
   order, tool-call deltas accumulate by index into canonical ToolCalls,
   cancel mid-stream keeps partial text but carries no tool calls, stream
   errors classify into ProviderError, and an empty stream reports 'empty'.
-- Agent gateway: providers without a streaming method (Anthropic, Gemini)
+- Agent gateway: providers without a streaming method (Gemini)
   keep the non-streaming fallback; streaming providers get the deltas and
   the cancel event forwarded; a stream failure falls back to complete()
   (the reply then arrives whole, never re-chunked).

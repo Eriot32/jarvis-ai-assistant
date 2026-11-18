@@ -13,6 +13,9 @@ Notes:
 - Gemini does not require client-generated call IDs; when the model omits
   them the parser synthesizes stable per-turn IDs (``call_0``, ``call_1``...)
   so tool results can still be matched.
+- ``HttpOptions.timeout`` is in MILLISECONDS, so every timeout in this module
+  carries an ``_ms`` suffix.  ``HttpRetryOptions.attempts`` counts the
+  original request, so ``max_retries`` becomes ``attempts = max_retries + 1``.
 """
 
 import json
@@ -24,6 +27,30 @@ import httpx2
 
 from jarvis.llm.base import LLMResponse, ProviderError, ToolCall, Usage
 from jarvis.llm.providers.openai_compat import _CONTEXT_MARKERS, OUTPUT_CAP
+
+# google-genai's HttpOptions.timeout is milliseconds (SDK field description).
+DEFAULT_TIMEOUT_MS = 60_000
+DEFAULT_MAX_RETRIES = 1
+
+# SDK retry defaults: exponential backoff with jitter, transient codes only.
+_RETRY_INITIAL_DELAY_S = 1.0
+_RETRY_MAX_DELAY_S = 8.0
+_RETRY_EXP_BASE = 2.0
+_RETRY_HTTP_STATUS_CODES = [408, 429, 500, 502, 503, 504]
+
+# Models that advertise generateContent but return non-text payloads.
+_NON_TEXT_MODEL_MARKERS = ("embedding", "-image", "-tts", "-audio",
+                           "imagen", "veo")
+
+# Sanitized connection-test messages keyed by ProviderError.kind.
+_CONNECTION_MESSAGES = {
+    "auth": "Authentication failed: check the Gemini API key.",
+    "rate_limit": "Gemini is rate limiting this key. Try again shortly.",
+    "connection": "Network error: could not reach the Gemini API.",
+    "server": "Gemini returned a server error. Try again later.",
+    "invalid_request": ("Gemini rejected the request. Check the model ID "
+                        "and base URL."),
+}
 
 # REST API documents only 'user' and 'model' roles; function responses ride
 # in a user-role content part.  (SDK README shows role='tool'; pending
@@ -50,19 +77,31 @@ class GeminiProvider:
     provider = "gemini"
     DEFAULT_ENDPOINT = "https://generativelanguage.googleapis.com"
 
-    def __init__(self, api_key, model, base_url=None, timeout=60,
-                 max_retries=1, client=None):
+    def __init__(self, api_key, model, base_url=None,
+                 timeout_ms=DEFAULT_TIMEOUT_MS,
+                 max_retries=DEFAULT_MAX_RETRIES, client=None):
         self.api_key = (api_key or "").strip()
         self.model = model
         self.base_url = (base_url or "").strip() or None
-        self.timeout = timeout
-        self.max_retries = max_retries
+        self.timeout_ms = int(timeout_ms)
+        self.max_retries = max(0, int(max_retries))
         self._client = client
 
     @property
     def client(self):
         if self._client is None:
-            options = genai_types.HttpOptions(timeout=self.timeout)
+            # attempts counts the original request: 0 retries means 1 attempt.
+            retry_options = genai_types.HttpRetryOptions(
+                attempts=self.max_retries + 1,
+                initial_delay=_RETRY_INITIAL_DELAY_S,
+                max_delay=_RETRY_MAX_DELAY_S,
+                exp_base=_RETRY_EXP_BASE,
+                http_status_codes=list(_RETRY_HTTP_STATUS_CODES),
+            )
+            options = genai_types.HttpOptions(
+                timeout=self.timeout_ms,
+                retry_options=retry_options,
+            )
             if self.base_url:
                 options.base_url = self.base_url
             self._client = genai.Client(api_key=self.api_key, http_options=options)
@@ -71,6 +110,65 @@ class GeminiProvider:
     def capabilities(self):
         from jarvis.llm.capabilities import ProviderCapabilities
         return ProviderCapabilities(provider=self.provider, tool_calling_default=True)
+
+    def list_models(self):
+        """Return text-generation models as ``[{'id': ..., 'name': ...}]``.
+
+        Iterating the SDK Pager transparently fetches every page.  The ``id``
+        is the bare model name (e.g. ``gemini-3-pro``) that
+        ``generate_content`` expects; ``name`` is a readable display name.
+        Models without ``generateContent`` and non-text generators are
+        skipped, and a missing ``name`` is never fatal.
+        """
+        try:
+            listed = self.client.models.list(config={'page_size': 100})
+            models = []
+            for model in listed:
+                info = self._model_info(model)
+                if info is not None:
+                    models.append(info)
+            return models
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise self.classify_exception(exc) from exc
+
+    @staticmethod
+    def _model_info(model):
+        name = str(getattr(model, 'name', '') or '').strip()
+        if not name:
+            return None
+        actions = getattr(model, 'supported_actions', None) or ()
+        if 'generateContent' not in actions:
+            return None
+        # Public API uses 'models/x', Vertex uses '.../models/x'.
+        if '/models/' in name:
+            model_id = name.rsplit('/models/', 1)[-1]
+        elif name.startswith('models/'):
+            model_id = name[len('models/'):]
+        else:
+            model_id = name
+        lowered = model_id.lower()
+        if any(marker in lowered for marker in _NON_TEXT_MODEL_MARKERS):
+            return None
+        display = str(getattr(model, 'display_name', '') or '').strip()
+        return {'id': model_id, 'name': display or model_id}
+
+    def test_connection(self):
+        """Verify connectivity and auth via model discovery (no tokens).
+
+        Returns ``(ok, message)`` with a sanitized message; the API key is
+        never included.  This fails unless the API actually answered.
+        """
+        try:
+            models = self.list_models()
+        except ProviderError as exc:
+            return False, _CONNECTION_MESSAGES.get(
+                exc.kind, 'Could not verify the Gemini connection.')
+        if not models:
+            return False, ('Connected, but no text-generation models are '
+                           'available for this key.')
+        return True, f'Connection OK ({len(models)} text models available).'
 
     # ------------------------------------------------------------------
     # Serialization: canonical messages -> Gemini contents

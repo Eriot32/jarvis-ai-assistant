@@ -28,7 +28,6 @@ from jarvis.ui.theme import (
 PROVIDER_LABELS = {
     'openai': 'OpenAI',
     'gemini': 'Google Gemini',
-    'anthropic': 'Anthropic Claude',
     'groq': 'Groq',
     'openrouter': 'OpenRouter',
 }
