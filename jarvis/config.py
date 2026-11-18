@@ -48,6 +48,11 @@ DEFAULT_CONFIG = {
     # Reply language for typed and voice input. 'auto' follows the language
     # of the user's message; 'id' or 'en' force Indonesian or English.
     'language': 'auto',
+    # Speech engine: 'edge' (natural neural voices, needs internet) or
+    # 'pyttsx3' (offline Windows voice). Neural voices are per language.
+    'tts_engine': 'edge',
+    'tts_voice_id': 'id-ID-GadisNeural',
+    'tts_voice_en': 'en-US-JennyNeural',
     'max_history': 50,
     # Maximum autonomous steps (LLM rounds) per request before the
     # controller stops and reports. Raise in config.json for longer tasks.

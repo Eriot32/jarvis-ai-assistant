@@ -23,7 +23,14 @@ import sounddevice as sd
 import speech_recognition as sr
 import pyttsx3
 
-from jarvis.translation import VOICE_FALLBACK_NOTICE, pick_voice
+from jarvis.translation import VOICE_FALLBACK_NOTICE, detect_language, pick_voice
+from jarvis.tts import (
+    DEFAULT_VOICE_EN,
+    DEFAULT_VOICE_ID,
+    EDGE_FALLBACK_NOTICE,
+    EdgeTTSEngine,
+    clean_for_speech,
+)
 
 
 # ============================================================
@@ -137,7 +144,8 @@ class ButlerSpeaker:
     AUTO_ALL_LABEL = "Auto (Speakers + Headphones)"
 
     def __init__(self, rate=1, volume=100, on_speech_state=None, output_device_index=None,
-                 output_device_name=None, on_voice_fallback=None):
+                 output_device_name=None, on_voice_fallback=None, tts_engine='edge',
+                 tts_voice_id=DEFAULT_VOICE_ID, tts_voice_en=DEFAULT_VOICE_EN):
         # SAPI runs 0..100; clamp rather than paper over bad values. (A previous
         # version silently reset volume values <= 1 to 100, which overrode a
         # deliberate low volume; config now ships the correct 0-100 default.)
@@ -151,6 +159,25 @@ class ButlerSpeaker:
         self._on_voice_fallback = on_voice_fallback
         self._voice_fallback_notified = False
         self._voice_lock = threading.Lock()
+        # Neural engine is the default; 'pyttsx3' selects the offline SAPI
+        # voice directly. The neural path itself falls back to SAPI.
+        self.tts_engine = 'edge' if str(tts_engine).lower() == 'edge' else 'pyttsx3'
+        self._edge_engine = None
+        if self.tts_engine == 'edge':
+            try:
+                self._edge_engine = EdgeTTSEngine(tts_voice_id, tts_voice_en)
+            except Exception as exc:
+                logging.getLogger('jarvis.voice').warning(
+                    f'Neural voice unavailable, using offline voice: {exc}')
+                self.tts_engine = 'pyttsx3'
+        self._edge_fallback_notified = False
+        self._edge_fallback_lock = threading.Lock()
+        # Speaking stop support: a stop invalidates queued utterances and
+        # resets active WinMM playback handles.
+        self._generation = 0
+        self._generation_lock = threading.Lock()
+        self._active_wave_handles = []
+        self._wave_lock = threading.Lock()
         self.output_device_index = output_device_index
         self.output_device_name = output_device_name
         self._queue = queue.Queue()
@@ -300,6 +327,8 @@ class ButlerSpeaker:
                 return False
 
         # Step 2: Trigger waveOutWrite across all prepared handles at the exact same instant
+        with self._wave_lock:
+            self._active_wave_handles = list(active_handles)
         started_handles = []
         for hwave, hdr, buf in active_handles:
             res = _winmm.waveOutWrite(hwave, ctypes.byref(hdr), ctypes.sizeof(hdr))
@@ -315,8 +344,16 @@ class ButlerSpeaker:
         for hwave, hdr, buf in started_handles:
             while not (hdr.dwFlags & _WHDR_DONE) and time.time() < deadline:
                 time.sleep(0.015)
-            _winmm.waveOutUnprepareHeader(hwave, ctypes.byref(hdr), ctypes.sizeof(hdr))
-            _winmm.waveOutClose(hwave)
+            try:
+                _winmm.waveOutUnprepareHeader(hwave, ctypes.byref(hdr), ctypes.sizeof(hdr))
+            except Exception:
+                pass
+            try:
+                _winmm.waveOutClose(hwave)
+            except Exception:
+                pass
+        with self._wave_lock:
+            self._active_wave_handles = []
 
         return len(started_handles) > 0
 
@@ -369,70 +406,13 @@ class ButlerSpeaker:
             item = self._queue.get()
             if item is None:
                 break
-            cleaned_text, done_evt, on_complete_cb, language = item
-            if cleaned_text:
-                self._apply_voice(speaker, language, default_voice, indonesian_voice)
+            cleaned_text, done_evt, on_complete_cb, language, generation = item
+            if cleaned_text and generation == self._generation:
                 self.is_speaking = True
                 self._notify_speech_state(True)
                 try:
-                    spoken = False
-                    # 1. Primary path: synthesize in-memory 44.1kHz PCM via SAPI.SpMemoryStream
-                    # and play directly through WinMM waveOutWrite
-                    if speaker:
-                        try:
-                            import win32com.client
-                            mem_stream = win32com.client.dynamic.Dispatch("SAPI.SpMemoryStream")
-                            mem_stream.Format.Type = 34  # SAFT44kHz16BitMono
-                            speaker.AudioOutputStream = mem_stream
-                            speaker.Speak(cleaned_text, 0)
-                            raw_pcm = bytes(mem_stream.GetData())
-                            speaker.AudioOutputStream = None
-                            if raw_pcm:
-                                spoken = self._play_pcm_buffer(raw_pcm, sample_rate=44100, channels=1, bits=16)
-                        except Exception as mem_err:
-                            logging.getLogger('jarvis.voice').info(f'Speaker SAPI MemoryStream note: {mem_err}')
-                            try:
-                                speaker.AudioOutputStream = None
-                            except Exception:
-                                pass
-
-                    # 2. Fallback path: synthesize WAV in memory via .NET SpeechSynthesizer
-                    # and play through the same WinMM waveOutWrite engine
-                    if not spoken:
-                        try:
-                            safe_txt = cleaned_text.replace("'", " ").replace('"', " ")
-                            ps_cmd = (
-                                "Add-Type -AssemblyName System.Speech; "
-                                "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-                                "$s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Female); "
-                                "$s.Volume = 100; $s.Rate = 0; "
-                                "$ms = New-Object System.IO.MemoryStream; "
-                                "$s.SetOutputToWaveStream($ms); "
-                                f"$s.Speak('{safe_txt}'); "
-                                "[Convert]::ToBase64String($ms.ToArray())"
-                            )
-                            si = subprocess.STARTUPINFO()
-                            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                            si.wShowWindow = subprocess.SW_HIDE
-                            proc = subprocess.run(
-                                ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd],
-                                capture_output=True,
-                                text=True,
-                                startupinfo=si,
-                                timeout=20,
-                            )
-                            b64_out = (proc.stdout or "").strip()
-                            if b64_out:
-                                import base64
-                                wav_bytes = base64.b64decode(b64_out)
-                                with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
-                                    sr = wf.getframerate()
-                                    ch = wf.getnchannels()
-                                    sw = wf.getsampwidth() * 8
-                                    pcm_data = wf.readframes(wf.getnframes())
-                                spoken = self._play_pcm_buffer(pcm_data, sample_rate=sr, channels=ch, bits=sw)
-                        except Exception as ps_err:
-                            logging.getLogger('jarvis.voice').info(f'Speaker .NET fallback note: {ps_err}')
+                    self._speak_utterance(
+                        speaker, cleaned_text, language, default_voice, indonesian_voice)
                 finally:
                     time.sleep(0.10)
                     self.is_speaking = False
@@ -451,6 +431,104 @@ class ButlerSpeaker:
             pythoncom.CoUninitialize()
         except Exception:
             pass
+
+    def _speak_utterance(self, speaker, cleaned_text, language, default_voice, indonesian_voice):
+        """Speak through the neural engine, falling back to the offline voice.
+
+        A failure after some sentences were already heard hands only the
+        unspoken remainder to the offline engine, so nothing repeats.
+        """
+        language = (language or detect_language(cleaned_text) or 'en').lower()
+        if self._edge_engine is not None:
+            try:
+                self._edge_engine.speak(cleaned_text, language)
+                return
+            except Exception as exc:
+                remaining = getattr(exc, 'remaining_text', '') or cleaned_text
+                logging.getLogger('jarvis.voice').warning(
+                    f'Neural speech failed, using offline voice: {exc}')
+                self._notify_edge_fallback()
+                self._speak_local(
+                    speaker, remaining, language, default_voice, indonesian_voice)
+                return
+        self._speak_local(speaker, cleaned_text, language, default_voice, indonesian_voice)
+
+    def _speak_local(self, speaker, cleaned_text, language, default_voice, indonesian_voice):
+        """The offline Windows SAPI path, unchanged from the pre-neural engine."""
+        self._apply_voice(speaker, language, default_voice, indonesian_voice)
+        spoken = False
+        try:
+            # 1. Primary path: synthesize in-memory 44.1kHz PCM via SAPI.SpMemoryStream
+            # and play directly through WinMM waveOutWrite
+            if speaker:
+                try:
+                    import win32com.client
+                    mem_stream = win32com.client.dynamic.Dispatch("SAPI.SpMemoryStream")
+                    mem_stream.Format.Type = 34  # SAFT44kHz16BitMono
+                    speaker.AudioOutputStream = mem_stream
+                    speaker.Speak(cleaned_text, 0)
+                    raw_pcm = bytes(mem_stream.GetData())
+                    speaker.AudioOutputStream = None
+                    if raw_pcm:
+                        spoken = self._play_pcm_buffer(raw_pcm, sample_rate=44100, channels=1, bits=16)
+                except Exception as mem_err:
+                    logging.getLogger('jarvis.voice').info(f'Speaker SAPI MemoryStream note: {mem_err}')
+                    try:
+                        speaker.AudioOutputStream = None
+                    except Exception:
+                        pass
+
+            # 2. Fallback path: synthesize WAV in memory via .NET SpeechSynthesizer
+            # and play through the same WinMM waveOutWrite engine
+            if not spoken:
+                try:
+                    safe_txt = cleaned_text.replace("'", " ").replace('"', " ")
+                    ps_cmd = (
+                        "Add-Type -AssemblyName System.Speech; "
+                        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                        "$s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Female); "
+                        "$s.Volume = 100; $s.Rate = 0; "
+                        "$ms = New-Object System.IO.MemoryStream; "
+                        "$s.SetOutputToWaveStream($ms); "
+                        f"$s.Speak('{safe_txt}'); "
+                        "[Convert]::ToBase64String($ms.ToArray())"
+                    )
+                    si = subprocess.STARTUPINFO()
+                    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                    si.wShowWindow = subprocess.SW_HIDE
+                    proc = subprocess.run(
+                        ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd],
+                        capture_output=True,
+                        text=True,
+                        startupinfo=si,
+                        timeout=20,
+                    )
+                    b64_out = (proc.stdout or "").strip()
+                    if b64_out:
+                        import base64
+                        wav_bytes = base64.b64decode(b64_out)
+                        with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+                            wav_rate = wf.getframerate()
+                            wav_channels = wf.getnchannels()
+                            wav_bits = wf.getsampwidth() * 8
+                            pcm_data = wf.readframes(wf.getnframes())
+                        spoken = self._play_pcm_buffer(
+                            pcm_data, sample_rate=wav_rate, channels=wav_channels, bits=wav_bits)
+                except Exception as ps_err:
+                    logging.getLogger('jarvis.voice').info(f'Speaker .NET fallback note: {ps_err}')
+        finally:
+            with self._wave_lock:
+                self._active_wave_handles = []
+        return spoken
+
+    def _stop_local_playback(self):
+        with self._wave_lock:
+            handles = list(self._active_wave_handles)
+        for hwave, _hdr, _buf in handles:
+            try:
+                _winmm.waveOutReset(hwave)
+            except Exception:
+                pass
 
     def _notify_speech_state(self, is_speaking):
         if self._on_speech_state:
@@ -491,39 +569,71 @@ class ButlerSpeaker:
             except Exception as exc:
                 logging.getLogger('jarvis.voice').info(f'Voice-fallback callback note: {exc}')
 
-    def _clean_text(self, text):
-        if not text:
-            return ""
-        # Remove code blocks
-        cleaned = re.sub(r'```[\s\S]*?```', 'code execution completed.', text)
-        cleaned = re.sub(r'`([^`]+)`', r'\1', cleaned)
-        # Remove markdown symbols
-        cleaned = re.sub(r'[*_#\[\]<>]', ' ', cleaned)
-        cleaned = re.sub(r'https?://\S+', 'link', cleaned)
-        # Remove emojis and non-ascii characters that confuse SAPI5
-        cleaned = re.sub(r'[^\x00-\x7F]+', ' ', cleaned)
-        cleaned = re.sub(r'\s+', ' ', cleaned).strip()
-        return cleaned
+    def _notify_edge_fallback(self):
+        with self._edge_fallback_lock:
+            if self._edge_fallback_notified:
+                return
+            self._edge_fallback_notified = True
+        if self._on_voice_fallback:
+            try:
+                self._on_voice_fallback(EDGE_FALLBACK_NOTICE)
+            except Exception as exc:
+                logging.getLogger('jarvis.voice').info(f'Voice-fallback callback note: {exc}')
+
+    def _clean_text(self, text, language=None):
+        return clean_for_speech(text, language)
+
+    def stop(self):
+        """Immediately silence speech and drop anything queued.
+
+        Safe from the GUI thread: the playing loop polls, so it returns as
+        soon as its alias or WinMM handle is reset.
+        """
+        with self._generation_lock:
+            self._generation += 1
+        if self._edge_engine is not None:
+            try:
+                self._edge_engine.stop()
+            except Exception:
+                pass
+        self._stop_local_playback()
+        while True:
+            try:
+                item = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            if item is None:
+                continue
+            done_evt = item[1]
+            if done_evt:
+                done_evt.set()
+            self._queue.task_done()
+        self.is_speaking = False
+        self._notify_speech_state(False)
 
     def speak(self, text, timeout=15.0, language=None):
         """Synchronously speaks, waiting until the utterance is complete."""
-        cleaned = self._clean_text(text)
+        self.stop()
+        language = (language or detect_language(text) or 'en').lower()
+        cleaned = self._clean_text(text, language)
         if not cleaned:
             return
         self.is_speaking = True
         done_evt = threading.Event()
-        self._queue.put((cleaned, done_evt, None, language))
+        self._queue.put((cleaned, done_evt, None, language, self._generation))
         done_evt.wait(timeout=timeout)
 
     def speak_async(self, text, on_complete_cb=None, language=None):
-        """Asynchronously enqueues speech without blocking the caller or GUI."""
-        cleaned = self._clean_text(text)
+        """Asynchronously enqueues speech, cancelling any older utterance."""
+        self.stop()
+        language = (language or detect_language(text) or 'en').lower()
+        cleaned = self._clean_text(text, language)
         if not cleaned:
             if on_complete_cb:
                 on_complete_cb()
             return
         self.is_speaking = True
-        self._queue.put((cleaned, None, on_complete_cb, language))
+        self._queue.put((cleaned, None, on_complete_cb, language, self._generation))
 
 
 # ============================================================

@@ -82,9 +82,9 @@ The controller (`jarvis/agent_controller.py`) is the single execution path: it s
 
 While a request runs, the status badge shows what is happening (Thinking, Waiting for model, Executing: tool, Task completed/failed/stopped, Iteration limit), a **Stop** button appears in the command bar, and execution stays off the GUI thread. Stop is cooperative: it prevents any new model request or tool execution, but one already-running call (e.g. a 45 s `run_command`) finishes on its own and its late result is discarded. The controller also skips repeated identical tool calls and ends the request with an explanation if the model stops making progress; stopped requests are never reported as completed.
 
-Speech runs through the Google Web Speech endpoint with configurable language preference (`stt_languages`, Indonesian first by default, best confidence wins). Replies speak through Windows SAPI5 with pyttsx3 fallback. The mic pauses while Jarvis talks so she never hears herself.
+Speech runs through the Google Web Speech endpoint with configurable language preference (`stt_languages`, Indonesian first by default, best confidence wins). Replies speak through **edge-tts** neural voices by default — Indonesian `id-ID-GadisNeural`, English `en-US-JennyNeural`, both configurable in `config.json` — with the offline Windows SAPI5 voice as automatic fallback. edge-tts is an **unofficial client of Microsoft's online speech service**: it needs internet, the spoken text goes to Microsoft, and it can stop working if that service changes. The mic pauses while Jarvis talks so she never hears herself.
 
-STT, translation, and connection failures degrade gracefully: the voice loop tells you aloud (max once per 60 s) when the speech service is unreachable, and typed commands keep working.
+STT and connection failures degrade gracefully: the voice loop tells you aloud (max once per 60 s) when the speech service is unreachable, and typed commands keep working.
 
 ## Application launching (6-tier resolver)
 
@@ -152,6 +152,10 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
   "mic_muted": false,
   "mic_device_index": null,
   "stt_languages": ["id-ID", "en-US"],
+  "language": "auto",
+  "tts_engine": "edge",
+  "tts_voice_id": "id-ID-GadisNeural",
+  "tts_voice_en": "en-US-JennyNeural",
   "max_history": 50,
   "agent_max_iterations": 20,
   "whatsapp_contacts": {},
@@ -168,9 +172,12 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 | `model` | Model identifier passed to the provider |
 | `tools_supported` | Optional `true`/`false` override for the model's tool-calling capability; `null` asks the provider's documented capability source |
 | `wake_words` | Wake words the voice daemon listens for |
-| `voice_rate`, `voice_volume` | SAPI rate (-10..10) and volume (0-100), clamped at use |
+| `voice_rate`, `voice_volume` | Offline SAPI rate (-10..10) and volume (0-100), clamped at use |
 | `mic_device_index` | `null` = auto-detect the system default input; set an index only if needed |
 | `stt_languages` | Recognition languages in preference order; trim for lower latency |
+| `language` | Reply language: `auto` follows your message, or `id` / `en` forces one |
+| `tts_engine` | `edge` (default, neural, needs internet) or `pyttsx3` (offline Windows SAPI voice) |
+| `tts_voice_id`, `tts_voice_en` | edge-tts voice for Indonesian and English replies |
 | `max_history` | Conversation messages retained in memory/history |
 | `agent_max_iterations` | Max autonomous LLM rounds per request (default 20) |
 | `whatsapp_contacts` / `discord_channels` | Name → number / channel-URL maps for the voice shortcuts |
@@ -200,7 +207,7 @@ If Inno Setup 6 is not installed the script stops after step 2 (exit code 2) and
 python -m PyInstaller --noconfirm Jarvis.spec
 ```
 
-Output: `dist/Jarvis/Jarvis.exe` (one-folder bundle). Spec highlights: hidden imports for pywin32/pyttsx3 drivers, `collect_all` for customtkinter and imageio-ffmpeg, Pocketsphinx models and non-Windows FLAC binaries stripped. The FLAC `get_flac_data` monkey-patch in `voice.py` is required for packaged builds (`[WinError 50]`) — do not remove it. Add `app_index.py` (and any new native-importing module) to both the `datas` list and `hiddenimports` when extending.
+Output: `dist/Jarvis/Jarvis.exe` (one-folder bundle). Spec highlights: hidden imports for pywin32/pyttsx3 drivers, `collect_all` for customtkinter, imageio-ffmpeg and edge-tts, Pocketsphinx models and non-Windows FLAC binaries stripped. The FLAC `get_flac_data` monkey-patch in `voice.py` is required for packaged builds (`[WinError 50]`) — do not remove it. Add `app_index.py` (and any new native-importing module) to both the `datas` list and `hiddenimports` when extending.
 
 ## Troubleshooting
 
@@ -208,7 +215,8 @@ Output: `dist/Jarvis/Jarvis.exe` (one-folder bundle). Spec highlights: hidden im
 |---|---|
 | "not connected" replies | Open Settings (gear button) and enter endpoint + key; check the connection with the Test button |
 | No sound | Check the Windows Volume Mixer (`Win + Ctrl + V`); Windows remembers per-executable mute state |
-| Flat or male voice | Install a Windows English SAPI5 voice (Microsoft Zira, Aria, or Jenny) |
+| Flat or male voice | Set `tts_voice_en` / `tts_voice_id` to another edge-tts neural voice; the offline fallback depends on installed Windows SAPI5 voices |
+| Jarvis goes offline mid-sentence | edge-tts needs internet. Jarvis switches that utterance to the offline Windows voice and says so once per session; set `tts_engine` to `pyttsx3` to stay fully offline |
 | Jarvis hears herself | Handled automatically: mic capture pauses during speech, and identical transcripts within 12 s are ignored |
 | App "opened" but nothing appeared | The launcher brings windows forward before and after launching; some tray-starting apps may still need one click |
 | "open my app" fails for a niche app | Run a deep scan from Settings; or hand-add it to `data/app_catalog.json` |
@@ -245,8 +253,9 @@ jarvis-ai-assistant/
 │   │   ├── components/     Header, controls, command bar, chat, avatar
 │   │   └── dialogs/        Settings, app-scan, mic-calibration modals
 │   ├── memory.py           SQLite conversation and note storage
-│   ├── translation.py      Indonesian/English translation bridge
-│   ├── voice.py            Mic capture, STT, SAPI TTS, voice daemon
+│   ├── translation.py      Language detection and reply-language policy
+│   ├── tts.py              Neural TTS (edge-tts), speech cleanup, MCI playback
+│   ├── voice.py            Mic capture, STT, speech output, voice daemon
 │   └── tools/              Tool registry and implementations (26 tools)
 │       ├── registry.py
 │       ├── apps.py
@@ -260,7 +269,7 @@ jarvis-ai-assistant/
 ## Notes and limitations
 
 - Windows only: `winreg`, `win32gui`, SAPI COM, WinMM are called directly.
-- STT and translation call Google services over HTTP; offline, voice transcription and Indonesian translation degrade while non-network tools still run.
+- STT calls the Google Web Speech endpoint and replies use Microsoft's online neural TTS by default; offline, transcription degrades and speech falls back to the installed Windows voice, while non-network tools still run.
 - The STT endpoint uses SpeechRecognition's shared demo key (rate-limited at busy times; a personal Google Cloud Speech key is the formal fix).
 - Startup task registration is intentionally left disabled.
 - Unit tests use the standard library: `python -m unittest discover -s tests -v`. `tests/test_step2b.py` mocks Windows-only boundaries, so passing on Linux is not Windows verification.

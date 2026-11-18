@@ -71,6 +71,9 @@ class JarvisExecutiveDeck(ctk.CTk):
             output_device_index=self.config.get('speaker_device_index'),
             output_device_name=self.config.get('speaker_device_name'),
             on_voice_fallback=self._on_voice_fallback,
+            tts_engine=self.config.get('tts_engine', 'edge'),
+            tts_voice_id=self.config.get('tts_voice_id'),
+            tts_voice_en=self.config.get('tts_voice_en'),
         )
         self.mic_manager = MicrophoneManager(
             device_index=self.config.get('mic_device_index'),
@@ -249,6 +252,8 @@ class JarvisExecutiveDeck(ctk.CTk):
     def _dispatch_instruction(self, text, is_voice_command=False):
         if self._is_busy:
             return
+        # A new request replaces whatever Jarvis is still saying.
+        self.speaker.stop()
         self._is_busy = True
         seq = self.task_sequence.next()
         self._agent_cancel = threading.Event()
@@ -312,6 +317,7 @@ class JarvisExecutiveDeck(ctk.CTk):
         """
         if not self._is_busy:
             return
+        self.speaker.stop()
         if self._agent_cancel:
             self._agent_cancel.set()
         self._on_status_change("AGENT_STOPPING")
@@ -384,6 +390,10 @@ class JarvisExecutiveDeck(ctk.CTk):
     # ============================================================
 
     def on_app_exit(self):
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
         self.avatar.stop()
         if self._agent_cancel:
             self._agent_cancel.set()

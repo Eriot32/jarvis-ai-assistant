@@ -55,6 +55,9 @@ class FakeSpeaker:
     def speak(self, text, *args, **kwargs):
         self.spoken.append(text)
 
+    def stop(self):
+        pass
+
     @staticmethod
     def get_output_devices():
         return []
