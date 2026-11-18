@@ -9,6 +9,7 @@ the SAPI speaker is a recording stub.
 """
 import threading
 import unittest
+from datetime import datetime
 from unittest import mock
 
 import jarvis.agent as agent_module
@@ -73,6 +74,33 @@ class ResolveLanguageTests(unittest.TestCase):
         self.assertIn('English', reply_directive('en'))
         self.assertIn('Master', build_system_prompt('id'))
         self.assertIn('Indonesian', build_system_prompt('id'))
+
+
+class CurrentDatePromptTests(unittest.TestCase):
+    def test_prompt_contains_the_current_date_and_timezone(self):
+        with mock.patch.object(agent_module, 'datetime') as fake:
+            fake.now.return_value = datetime(2026, 11, 18, 9, 30)
+            prompt = build_system_prompt('id')
+        self.assertIn(
+            'Current date and time: Wednesday, 18 November 2026, 09:30', prompt
+        )
+        self.assertIn('UTC', prompt)
+
+    def test_date_is_rebuilt_for_every_request(self):
+        with mock.patch.object(agent_module, 'datetime') as fake:
+            fake.now.return_value = datetime(2026, 11, 18, 9, 30)
+            first = build_system_prompt('en')
+            fake.now.return_value = datetime(2027, 1, 2, 10, 15)
+            second = build_system_prompt('en')
+        self.assertIn('18 November 2026', first)
+        self.assertIn('02 January 2027', second)
+
+    def test_prompt_requires_answers_from_search_results(self):
+        prompt = build_system_prompt('en')
+        self.assertIn('Answering from search results', prompt)
+        self.assertIn('According to <site> (<date>)', prompt)
+        self.assertIn('Never call the results fake', prompt)
+        self.assertIn('Never replace or contradict them', prompt)
 
 
 class LanguagePolicyDispatchTests(unittest.TestCase):

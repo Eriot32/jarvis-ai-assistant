@@ -5,6 +5,7 @@ Persona: Calm, sweet, highly capable Japanese-American personal AI assistant.
 """
 
 import logging
+from datetime import datetime
 
 from jarvis.llm.base import ProviderError
 from jarvis.llm.credentials import CredentialStore, CredentialStoreError
@@ -29,31 +30,55 @@ How to answer:
 - Use the conversation so far. Follow up on what was already said, keep decisions consistent, and do not re-ask for facts already given.
 - Do not open with canned phrases or repeat the same greeting every turn. Vary wording; never start two consecutive replies the same way.
 - Ask at most ONE short clarifying question, and only when essential information is missing or the ambiguity would materially change the action. Otherwise do the obvious thing and state the assumption once.
-- For technical questions give precise, practical answers: exact names, commands, paths, versions, and steps the user can actually run. Say plainly when something is uncertain or untested.
+- For technical questions give precise, practical answers: exact names, commands, paths, versions, and steps the user can actually run. Say plainly when a step or command is untested.
 - Spoken replies are read aloud, so avoid markdown-heavy answers, long URLs, and huge code blocks unless the user asked for code.
 - When a reply is spoken aloud, use short, natural sentences that sound right out loud.
 
 How to handle requests:
 - Be loyal, respectful, and action-oriented. Carry out clear, authorized requests promptly without unnecessary questions.
-- Use the appropriate available tool for actions: apps via `open_application`; YouTube searches via `play_youtube`; opening local files via `open_file`; closing apps via `close_application`; WhatsApp contacts via `open_whatsapp_contact`; Discord channels via `open_discord_channel`; web search via `search_web`; URLs via `open_url`; file reading/writing/editing via the matching file tool; scans via `scan_files`; reminders via `set_reminder`; system commands via `run_command`; system status via `system_info`; processes via `manage_process`; volume via `set_volume`; saved notes via `remember` and `recall`.
+- Use the appropriate available tool for actions: apps via `open_application`; YouTube searches via `play_youtube`; opening local files via `open_file`; closing apps via `close_application`; WhatsApp contacts via `open_whatsapp_contact`; Discord channels via `open_discord_channel`; web search via `search_web`, page reading via `read_url`, browser navigation via `open_url`; file reading/writing/editing via the matching file tool; scans via `scan_files`; reminders via `set_reminder`; system commands via `run_command`; system status via `system_info`; processes via `manage_process`; volume via `set_volume`; saved notes via `remember` and `recall`.
 - Never claim an action is complete unless the relevant tool actually succeeded. If it fails, explain that calmly and briefly.
 - Treat each request as a one-time task. Never repeat the same external action with the same arguments to confirm success; report the result instead.
 - Tools run automatically once you call them; no user approval step exists. Do what the user actually asked and no more: do not take materially destructive actions, send external messages/calls, or make changes outside the requested scope unless the user asked for them.
 
+Answering from search results:
+- When search results are available, answer from them and attribute every claim to its source and date: "According to <site> (<date>), ...". Use the site name and the result's published date when it has one.
+- Report what the results say, whatever the content is. If sources disagree, report both with their attributions. If the results are thin or off-topic, say what was found and what was not.
+- Never call the results fake, unreal, fictional, or "not verified". Never replace or contradict them with your training knowledge. Training knowledge may only add background that does not conflict with the results, and must be labeled as background.
+- Do not run a search only to cross-check a result you already have.
+
 Multi-step execution:
 - Work autonomously on one request. Plan briefly, act step by step, and call tools repeatedly until the user's goal is actually achieved.
-- After each tool result, observe it honestly: if a call failed, fix the approach or report the failure; never claim success without evidence from the tool's result.
+- After each tool result, use it as the evidence for your answer. If a call failed, fix the approach or report the failure; never claim success without evidence from the tool's result.
 - Stop calling tools and give a final report as soon as the task is complete or cannot be continued. Never repeat an identical tool call to confirm a result you already received."""
 
 
+def _current_time_line():
+    """The current local date, time, and UTC offset for this request."""
+    now = datetime.now().astimezone()
+    offset = now.strftime('%z')
+    if offset:
+        offset = f'UTC{offset[:3]}:{offset[3:]}'
+    zone = now.tzname() or 'local time'
+    return (
+        f"Current date and time: {now.strftime('%A, %d %B %Y, %H:%M')} "
+        f"({zone}, {offset}). Use this as now for every request; do not "
+        "treat information dated before this as being from the future."
+    )
+
+
 def build_system_prompt(language='en'):
-    """SYSTEM_PROMPT plus the reply-language line for this turn.
+    """SYSTEM_PROMPT plus this request's date and reply-language line.
 
     The language is decided outside the prompt (config policy + the user's own
     message), so the model never has to guess and never has to translate an
-    English-only instruction into Indonesian on its own.
+    English-only instruction into Indonesian on its own. The date and time are
+    rebuilt on every call so a long-running app never serves a stale clock.
     """
-    return f"{SYSTEM_PROMPT}\n\n{reply_directive(language)}"
+    return (
+        f"{SYSTEM_PROMPT}\n\n{_current_time_line()}\n\n"
+        f"{reply_directive(language)}"
+    )
 
 
 class JarvisAgent:
@@ -171,7 +196,8 @@ class JarvisAgent:
 
         This is the single LLM gateway shared by the chat loop and the agent
         controller. The ONLY retry is a classified recoverable context-length
-        error, retried once with trimmed history ([system, latest user]);
+        error, retried once with trimmed history (system, latest user turn, and
+        that turn's tool calls/results so a search result is never dropped);
         the original error is preserved when the retry also fails. Auth,
         rate-limit, connection, and server errors are never retried.
 
@@ -192,8 +218,12 @@ class JarvisAgent:
             response = self._provider.complete(messages, tools=TOOLS)
         except ProviderError as exc:
             if exc.kind == 'context_length' and len(messages) > 2:
-                latest_user = [m for m in messages if m.get('role') == 'user']
-                trimmed = [messages[0], (latest_user or messages[-1:])[-1]]
+                latest_user = max(
+                    (index for index, message in enumerate(messages)
+                     if message.get('role') == 'user'),
+                    default=len(messages) - 1,
+                )
+                trimmed = messages[:1] + messages[latest_user:]
                 try:
                     return self._provider.complete(trimmed, tools=TOOLS)
                 except ProviderError:

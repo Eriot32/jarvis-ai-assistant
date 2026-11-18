@@ -168,6 +168,37 @@ class RetryClassificationTest(unittest.TestCase):
         )
         self.assertEqual(retry_messages[1]['content'], 'new question')
 
+    def test_context_retry_keeps_the_tool_result_for_the_current_turn(self):
+        messages = [
+            {'role': 'system', 'content': 'sys'},
+            {'role': 'user', 'content': 'old question'},
+            {'role': 'assistant', 'content': 'old answer'},
+            {'role': 'user', 'content': 'search this'},
+            {'role': 'assistant', 'content': None, 'tool_calls': [{
+                'id': 'c1', 'type': 'function',
+                'function': {'name': 'search_web', 'arguments': '{}'},
+            }]},
+            {'role': 'tool', 'tool_call_id': 'c1',
+             'content': 'Web search result text'},
+        ]
+        provider = FakeProvider(
+            script=[llm_response('answer from results')],
+            errors=[ProviderError(
+                'prompt is too long', provider='openai', kind='context_length')],
+        )
+        self._wire(provider)
+
+        response = self.agent._create_chat_completion(messages)
+
+        self.assertEqual(response.text, 'answer from results')
+        self.assertEqual(len(provider.calls), 2)
+        retry_messages = provider.calls[1]
+        self.assertEqual(
+            [m['role'] for m in retry_messages],
+            ['system', 'user', 'assistant', 'tool'],
+        )
+        self.assertEqual(retry_messages[-1]['content'], 'Web search result text')
+
     def test_retry_failure_preserves_original_error(self):
         original = ProviderError('too long', provider='openai', kind='context_length')
         provider = FakeProvider(

@@ -14,3 +14,4 @@ release/
 build_app_version.txt
 *.zip
 *.7z
+.opencode/*
