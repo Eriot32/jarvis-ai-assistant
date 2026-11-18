@@ -118,9 +118,17 @@ export class RadialVisualizer {
     const target = this.palette[this.state];
     for (let c = 0; c < 3; c++) this.color[c] += (target[c] - this.color[c]) * 0.12;
 
-    const live = this.state === 'speaking' || this.state === 'listening';
+    const live =
+      this.state === 'speaking' ||
+      this.state === 'listening' ||
+      this.state === 'idle';
     const frame = live ? this.feed.read() : null;
-    const bands = frame ? frame.bands : null;
+    const validSource =
+      frame &&
+      ((this.state === 'speaking' && frame.source === 'tts') ||
+        ((this.state === 'listening' || this.state === 'idle') && frame.source === 'mic'));
+    const bands = validSource ? frame.bands : null;
+    const hasSignal = !!bands && bands.some((b) => b > 0.01);
 
     const cx = size / 2;
     const cy = size / 2;
@@ -150,7 +158,7 @@ export class RadialVisualizer {
     // Bars.
     ctx.lineCap = 'round';
     ctx.lineWidth = barW;
-    if (live && !this.reduced) {
+    if ((this.state === 'speaking' || this.state === 'listening' || hasSignal) && !this.reduced) {
       ctx.shadowColor = rgba(this.color, 0.55);
       ctx.shadowBlur = size * 0.02;
     } else {

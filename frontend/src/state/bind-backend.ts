@@ -10,10 +10,13 @@ export function bindBackend(store: Store, backend: Backend): () => void {
         store.set({ status: e.status });
         break;
       case 'generating':
-        store.set({ isGenerating: e.active });
+        store.set({ isGenerating: e.active, ...(e.active ? { view: 'chat' } : {}) });
         break;
       case 'message':
-        store.set({ messages: [...s.messages, e.message] });
+        store.set({
+          messages: [...s.messages, e.message],
+          ...(e.message.role === 'master' ? { view: 'chat' } : {}),
+        });
         break;
       case 'message_delta':
         store.set({ messages: patch(s.messages, e.id, { text: e.text, pending: true }) });

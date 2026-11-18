@@ -16,6 +16,7 @@ import time
 from jarvis import app_index
 from jarvis.agent import JarvisAgent
 from jarvis.agent_controller import AgentController, TaskSequence
+from jarvis.audio_visualizer import AudioVisualizerTap
 from jarvis.config import DATA_DIR, load_config, save_config
 from jarvis.llm.credentials import CredentialStore, CredentialStoreError
 from jarvis.llm.manager import PROVIDER_REGISTRY, apply_settings
@@ -115,12 +116,14 @@ class JarvisWebviewApp:
             model=self.config.get('model'),
             credential_store=credential_store,
         )
+        self.audio_tap = AudioVisualizerTap(on_frame=self._emit_audio_frame)
         self.speaker = speaker_cls(
             rate=self.config.get('voice_rate', 1),
             volume=self.config.get('voice_volume', 100),
             on_speech_state=self._on_speech_state_change,
             output_device_index=self.config.get('speaker_device_index'),
             output_device_name=self.config.get('speaker_device_name'),
+            on_pcm_buffer=self._on_tts_pcm_buffer,
         )
         self.mic_manager = mic_cls(
             device_index=self.config.get('mic_device_index'),
@@ -135,6 +138,7 @@ class JarvisWebviewApp:
             on_meter=self._on_audio_meter,
             muted=self.config.get('mic_muted', False),
             wake_words=self.config.get('wake_words'),
+            on_chunk=self._on_mic_chunk,
         )
 
         self.agent_controller = AgentController(self.agent)
@@ -394,6 +398,7 @@ class JarvisWebviewApp:
                 max_seconds=8.0,
                 silence_timeout=1.4,
                 meter_callback=self._on_audio_meter,
+                chunk_callback=self._on_mic_chunk,
             )
             transcript = self.mic_manager.transcribe(audio)
         finally:
@@ -646,19 +651,45 @@ class JarvisWebviewApp:
     # Callbacks from ButlerSpeaker / JarvisVoiceDaemon
     # ------------------------------------------------------------------
 
+    def _emit_audio_frame(self, frame):
+        if self._closed:
+            return
+        for sub in list(self._subscribers):
+            try:
+                sub({'type': 'audio_frame', 'frame': frame})
+            except Exception:
+                pass
+        payload = json.dumps(frame, ensure_ascii=False)
+        script = f'window.__jarvisAudio && window.__jarvisAudio({payload});'
+        for win in (self._main_window, self._floating_window):
+            if win is None:
+                continue
+            try:
+                win.evaluate_js(script)
+            except Exception:
+                pass
+
     def _on_status_change(self, status):
         self._set_status(status)
 
     def _on_audio_meter(self, _rms):
-        # Phase 2 keeps the radial visualizer on the frontend mock producer.
-        # Phase 3 wires real RMS/FFT frames through window.__jarvisAudio.
         pass
+
+    def _on_mic_chunk(self, chunk, sample_rate=44100):
+        if self.voice_daemon.is_muted or getattr(self.speaker, 'is_speaking', False):
+            return
+        self.audio_tap.push_mic_chunk(chunk, sample_rate=sample_rate)
+
+    def _on_tts_pcm_buffer(self, pcm_bytes, sample_rate=44100, channels=1, bits=16):
+        self.audio_tap.stream_tts_pcm(pcm_bytes, sample_rate=sample_rate, channels=channels, bits=bits)
 
     def _on_speech_state_change(self, is_speaking):
         if is_speaking:
             self._set_status('SPEAKING')
-        elif not self._is_busy:
-            self._set_status('MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING')
+        else:
+            self.audio_tap.stop_tts_stream()
+            if not self._is_busy:
+                self._set_status('MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING')
 
     def _on_wake_invoked(self):
         self._set_status('WAKE_TRIGGERED')
@@ -694,6 +725,7 @@ class JarvisWebviewApp:
             cancel = self._agent_cancel
         if cancel is not None:
             cancel.set()
+        self.audio_tap.stop_tts_stream()
         self._close_floating_window()
         try:
             self.voice_daemon.stop()

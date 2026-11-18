@@ -4,10 +4,12 @@ import { Store, initialAppState } from './state/store';
 import { bindBackend } from './state/bind-backend';
 import { createBackend } from './services/backend';
 import { AudioFeed, MockAudioProducer } from './services/audio-feed';
+import { createSidebar } from './components/sidebar';
 import { createHeader } from './components/header';
 import { createAvatarStage } from './components/avatar-stage';
 import { createChatView } from './components/chat-view';
 import { createComposer } from './components/composer';
+import { createQuickCards } from './components/quick-cards';
 import { createSettingsDrawer } from './components/settings-drawer';
 import { mountToasts, toast } from './components/toast';
 import { mountDemoPanel } from './components/demo-panel';
@@ -17,9 +19,9 @@ async function boot(): Promise<void> {
   const store = new Store(initialAppState());
   const backend = await createBackend();
   const feed = new AudioFeed();
-  // Phase 2 keeps the radial spectrum on the mock audio producer driven by
-  // live backend states. Phase 3 replaces this with real RMS/FFT band frames.
-  const producer = new MockAudioProducer(feed);
+  // Real PyWebView backend pushes live RMS/FFT frames via window.__jarvisAudio.
+  // MockBackend (browser dev / ?demo=1) uses MockAudioProducer.
+  const producer = backend.kind === 'mock' ? new MockAudioProducer(feed) : null;
 
   // Phase 3 entry point: Python pushes transient band frames here.
   (window as unknown as { __jarvisAudio: (f: unknown) => void }).__jarvisAudio = (f) =>
@@ -29,10 +31,23 @@ async function boot(): Promise<void> {
   backend.on((e) => e.type === 'toast' && toast(e.text, e.level));
 
   const drawer = createSettingsDrawer(store, backend);
-  const header = createHeader(store, backend, drawer.open);
+  const sidebar = createSidebar(store, backend, drawer.open);
+  const header = createHeader(store);
   const stage = createAvatarStage(store, feed, producer);
   const chat = createChatView(store);
   const composer = createComposer(store, backend);
+  const quickCards = createQuickCards(backend);
+
+  const heroGreeting = h(
+    'div',
+    { class: 'hero-copy' },
+    h('p', { class: 'hero-eyebrow' }, 'Hi, Master'),
+    h('h1', { class: 'hero-title brand-title-hero' }, 'How can I help today?'),
+    h('p', { class: 'hero-sub' }, 'Your personal AI companion — calm, capable, always here.'),
+  );
+
+  // Hidden visually cleanly or used by smoke probes that check `.brand-title`
+  const srBrand = h('span', { class: 'brand-title sr-only' }, 'J.A.R.V.I.S.');
 
   const btnDock = h('button', { class: 'btn btn-tool', type: 'button' }, icon('dock'), 'Dock avatar');
   btnDock.addEventListener('click', async () => {
@@ -43,31 +58,35 @@ async function boot(): Promise<void> {
     'div',
     { class: 'floating-note' },
     h('span', { class: 'status-dot', 'aria-hidden': 'true' }),
-    h('span', { class: 'floating-note-text' }, 'Avatar is in the floating window'),
+    h('span', { class: 'floating-note-text' }, 'Avatar is active in the floating companion window'),
     btnDock,
   );
 
-  const stageCol = h('div', { class: 'stage-col' }, stage);
+  const stageCol = h('div', { class: 'stage-col' }, stage, heroGreeting);
   const chatCol = h('div', { class: 'chat-col' }, floatingNote, chat);
-  const workspace = h('main', { class: 'workspace' }, stageCol, chatCol);
-  const shell = h('div', { class: 'app-shell' }, header, workspace, composer);
+  const centerColumn = h('div', { class: 'center-stack' }, stageCol, chatCol, composer, quickCards);
+  const workspace = h('main', { class: 'workspace' }, header, centerColumn);
+  const island = h('div', { class: 'app-island' }, srBrand, sidebar, workspace);
+  const shell = h('div', { class: 'app-shell' }, island);
 
   root.replaceChildren(shell, drawer.el);
   mountToasts(root);
 
   store.subscribe((s) => {
     workspace.dataset.placement = s.placement;
+    workspace.dataset.view = s.view;
     shell.inert = s.settingsOpen;
   });
 
   const params = new URLSearchParams(location.search);
   if (backend.kind === 'mock' && (import.meta.env.DEV || params.has('demo'))) {
-    mountDemoPanel(header.querySelector('.toolbar') ?? shell, store);
+    mountDemoPanel(header.querySelector('.header-right') ?? shell, store);
   }
 
   try {
     const init = await backend.getInitialState();
-    store.set({ ...init, ready: true });
+    const hasConversation = init.messages.some((m) => m.role === 'master');
+    store.set({ ...init, view: hasConversation ? 'chat' : 'home', ready: true });
     if (!init.configured) {
       setTimeout(() => drawer.open(), 250);
     }

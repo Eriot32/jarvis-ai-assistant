@@ -3,13 +3,15 @@ import type { Backend, Mode } from '../types';
 import type { Store } from '../state/store';
 import { toast, withBusy } from './toast';
 
-const PLACEHOLDER = "Enter instruction for JARVIS (e.g. 'open terminal', 'system status', 'search web')…";
+const PLACEHOLDER = 'Ask J.A.R.V.I.S. anything…';
 
-/** Bottom composer: PTT, Chat/Agent mode, multi-line input, Send <-> Stop. */
+/**
+ * Floating rounded glass composer card.
+ * Top row: sparkle icon + auto-growing textarea.
+ * Bottom bar: Chat/Agent mode pills + keyboard hint on left, PTT Speak + Send/Stop on right.
+ * (No duplicate Settings button inside the composer.)
+ */
 export function createComposer(store: Store, backend: Backend): HTMLElement {
-  const btnPtt = h('button', { class: 'btn btn-ptt', type: 'button', 'aria-label': 'Speak to Jarvis' }, icon('mic'), h('span', { class: 'hide-sm' }, 'Speak'));
-  btnPtt.addEventListener('click', () => void withBusy(btnPtt, () => backend.pushToTalk(), { silentOk: true }));
-
   const modeBtns = (['Chat', 'Agent'] as Mode[]).map((m) => {
     const b = h('button', { class: 'seg-btn', type: 'button', role: 'radio', 'aria-checked': 'false' }, m);
     b.addEventListener('click', async () => {
@@ -22,20 +24,33 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   });
   const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Operating mode' }, ...modeBtns);
 
-  const input = h('textarea', { class: 'composer-input', rows: 1, placeholder: PLACEHOLDER, 'aria-label': 'Instruction for Jarvis' });
+  const input = h('textarea', {
+    class: 'composer-input',
+    rows: 1,
+    placeholder: PLACEHOLDER,
+    'aria-label': 'Instruction for Jarvis',
+  });
   const grow = () => {
     input.style.height = 'auto';
     if (!input.value) {
       input.style.removeProperty('height');
       return;
     }
-    input.style.height = `${Math.min(input.scrollHeight, 148)}px`;
+    input.style.height = `${Math.min(input.scrollHeight, 136)}px`;
   };
   input.addEventListener('input', () => {
     if (input.value === '\n') input.value = '';
     grow();
     sync();
   });
+
+  const btnPtt = h(
+    'button',
+    { class: 'btn btn-ptt', type: 'button', 'aria-label': 'Speak to Jarvis' },
+    icon('mic', 'size-4'),
+    h('span', { class: 'ptt-label hide-sm' }, 'Speak'),
+  );
+  btnPtt.addEventListener('click', () => void withBusy(btnPtt, () => backend.pushToTalk(), { silentOk: true }));
 
   const btnAction = h('button', { class: 'btn btn-send', type: 'button' });
 
@@ -76,12 +91,12 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   function sync(): void {
     const s = store.get();
     if (s.isGenerating) {
-      btnAction.replaceChildren(icon('stop'), h('span', { class: 'hide-sm' }, 'Stop'));
+      btnAction.replaceChildren(icon('stop', 'size-4'), h('span', {}, 'Stop'));
       btnAction.className = 'btn btn-stop';
       btnAction.setAttribute('aria-label', 'Stop response');
       btnAction.disabled = false;
     } else {
-      btnAction.replaceChildren(icon('send'), h('span', { class: 'hide-sm' }, 'Send'));
+      btnAction.replaceChildren(icon('arrowUp', 'size-4'), h('span', { class: 'send-label' }, 'Send'));
       btnAction.className = 'btn btn-send';
       btnAction.setAttribute('aria-label', 'Send instruction');
       btnAction.disabled = !input.value.trim();
@@ -98,11 +113,20 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
     sync();
   });
 
-  const field = h('div', { class: 'composer-field' }, input, btnAction);
-  return h(
-    'footer',
-    { class: 'composer' },
-    h('div', { class: 'composer-row' }, btnPtt, field),
-    h('div', { class: 'composer-meta' }, seg, h('span', { class: 'composer-hint hide-sm' }, 'Enter to send · Shift+Enter for a new line')),
+  const topRow = h(
+    'div',
+    { class: 'composer-top' },
+    h('span', { class: 'composer-spark', 'aria-hidden': 'true' }, icon('spark', 'size-4')),
+    input,
   );
+
+  const bottomRow = h(
+    'div',
+    { class: 'composer-bottom' },
+    h('div', { class: 'composer-left-tools' }, seg, h('span', { class: 'composer-hint hide-md' }, 'Enter to send · Shift+Enter for new line')),
+    h('div', { class: 'composer-right-tools' }, btnPtt, btnAction),
+  );
+
+  const card = h('div', { class: 'composer-card composer-field' }, topRow, bottomRow);
+  return h('footer', { class: 'composer' }, card);
 }

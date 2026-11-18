@@ -417,7 +417,7 @@ class AvatarController:
                     bits_per_pixel=32,
                     output_params=[
                         "-vf",
-                        "fps=12,colorkey=black:0.10:0.03,scale=360:640:flags=fast_bilinear,format=rgba",
+                        "fps=12,colorkey=white:0.08:0.04,colorkey=black:0.10:0.03,scale=360:640:flags=fast_bilinear,format=rgba",
                     ],
                 )
                 metadata = next(reader)

@@ -1,9 +1,11 @@
 import type { ChatMessage, Mode, Placement, StatusKey } from '../types';
 
 export type ConnectionStatus = 'unknown' | 'testing' | 'connected' | 'error';
+export type ViewTab = 'home' | 'chat';
 
 export interface AppState {
   ready: boolean;
+  view: ViewTab;
   status: StatusKey;
   micMuted: boolean;
   micBusy: boolean;
@@ -49,6 +51,7 @@ export class Store {
 export function initialAppState(): AppState {
   return {
     ready: false,
+    view: 'home',
     status: 'IDLE_LISTENING',
     micMuted: false,
     micBusy: false,

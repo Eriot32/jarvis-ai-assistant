@@ -40,6 +40,10 @@ const ICONS: Record<string, string> = {
   apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
   dock: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
+  home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2h-4a1 1 0 0 1-1-1v-5h-4v5a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V10Z"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-6.5A8 8 0 1 1 21 12Z"/>',
+  arrowUp: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  floatWin: '<rect x="3" y="5" width="13" height="11" rx="2"/><path d="M10 19h8a3 3 0 0 0 3-3V9"/>',
 };
 
 export function icon(name: keyof typeof ICONS | string, cls = 'size-4'): SVGSVGElement {

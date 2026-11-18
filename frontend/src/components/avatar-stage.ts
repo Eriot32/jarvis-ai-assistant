@@ -25,8 +25,8 @@ export function createAvatarStage(
   const badge = h('div', { class: 'status-pill', role: 'status', 'aria-live': 'polite' }, dot, label);
 
   const canvas = h('canvas', { class: 'stage-canvas', 'aria-hidden': 'true' });
-  const vIdle = h('video', { class: 'portrait-video is-on', src: CLIPS.idle, autoplay: true, loop: true, muted: true, playsinline: true });
-  const vTalk = h('video', { class: 'portrait-video', src: CLIPS.talking, autoplay: true, loop: true, muted: true, playsinline: true });
+  const vIdle = h('video', { class: 'portrait-video portrait-video-idle is-on', src: CLIPS.idle, autoplay: true, loop: true, muted: true, playsinline: true });
+  const vTalk = h('video', { class: 'portrait-video portrait-video-talk', src: CLIPS.talking, autoplay: true, loop: true, muted: true, playsinline: true });
   const fallback = h('div', { class: 'portrait-fallback', 'aria-hidden': 'true' }, 'J');
   for (const v of [vIdle, vTalk]) {
     v.muted = true;
