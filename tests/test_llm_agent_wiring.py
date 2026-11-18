@@ -47,7 +47,7 @@ class FakeProvider:
         self.errors = list(errors or [])
         self.calls = []
 
-    def complete(self, messages, tools=None):
+    def complete(self, messages, tools=None, tool_choice='auto'):
         self.calls.append([dict(m) for m in messages])
         if self.errors:
             raise self.errors.pop(0)
@@ -290,7 +290,6 @@ class CanonicalFlowTest(unittest.TestCase):
             api_key='sk-test', base_url='', model='test-model', provider='openai'
         )
         self.agent._save_message = lambda *a, **k: None
-        self.agent._try_safety_net = lambda *a, **k: None
         self.controller = AgentController(self.agent)
 
     def test_text_reply_flows_to_chat(self):

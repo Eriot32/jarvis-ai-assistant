@@ -16,7 +16,7 @@ def set_memory(mem):
         'type': 'function',
         'function': {
             'name': 'remember',
-            'description': 'Save a note or key-value memory that persists across reboots',
+            'description': "Use when asked to save a durable note or fact for later. Don't use when asked for a reminder, transient chat memory, or file write. EN: 'Remember my Wi-Fi password is X.' ID: 'Ingat nama proyek saya X.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -40,7 +40,7 @@ def _remember(key, value):
         'type': 'function',
         'function': {
             'name': 'recall',
-            'description': 'Retrieve a saved note or list all persistent memories',
+            'description': "Use when asked to retrieve a saved note or list notes. Don't use when asked for conversation history, files, or reminders. EN: 'What is my Wi-Fi password?' ID: 'Apa catatan proyek saya?'",
             'parameters': {
                 'type': 'object',
                 'properties': {

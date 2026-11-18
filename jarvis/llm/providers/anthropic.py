@@ -125,9 +125,23 @@ class AnthropicProvider:
             })
         return out
 
+    def serialize_tool_choice(self, tool_choice):
+        """Canonical auto/required/forced choice -> Anthropic wire format."""
+        if isinstance(tool_choice, dict):
+            name = tool_choice.get('name') or tool_choice.get('tool')
+            if name:
+                return {'type': 'tool', 'name': str(name)}
+            return {'type': 'auto'}
+        mode = str(tool_choice or 'auto').lower()
+        if mode in ('required', 'any'):
+            return {'type': 'any'}
+        if mode == 'none':
+            return {'type': 'none'}
+        return {'type': 'auto'}
+
     # -- completion ----------------------------------------------------------
 
-    def complete(self, messages, tools):
+    def complete(self, messages, tools, tool_choice='auto'):
         serialized = self.serialize_messages(messages)
         kwargs = {
             'model': self.model,
@@ -137,7 +151,7 @@ class AnthropicProvider:
         }
         if tools:
             kwargs['tools'] = self.serialize_tools(tools)
-            kwargs['tool_choice'] = {'type': 'auto'}
+            kwargs['tool_choice'] = self.serialize_tool_choice(tool_choice)
         # temperature/top_p are no longer create() parameters in SDK 2.x;
         # extra_body merges them into the JSON request body.
         kwargs['extra_body'] = {'temperature': TEMPERATURE}

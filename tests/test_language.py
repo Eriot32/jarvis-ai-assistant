@@ -109,11 +109,8 @@ class LanguagePolicyDispatchTests(unittest.TestCase):
     def setUp(self):
         self.tools = RecordingTools()
         patcher = mock.patch.object(agent_controller_module, 'execute_tool', self.tools)
-        patcher2 = mock.patch.object(agent_module, 'execute_tool', self.tools)
         patcher.start()
-        patcher2.start()
         self.addCleanup(patcher.stop)
-        self.addCleanup(patcher2.stop)
         self.controller = AgentController(FakeAgent())
 
     def run_agent(self, agent, task, is_voice_command=False):

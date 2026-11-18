@@ -10,7 +10,7 @@ from datetime import datetime
 from jarvis.llm.base import ProviderError
 from jarvis.llm.credentials import CredentialStore, CredentialStoreError
 from jarvis.llm.manager import PROVIDER_REGISTRY, ProviderNotConfigured
-from jarvis.tools import TOOLS, execute_tool, set_memory
+from jarvis.tools import TOOLS, set_memory
 from jarvis.memory import Memory
 from jarvis.translation import reply_directive
 
@@ -86,7 +86,8 @@ class JarvisAgent:
     """Cognitive executive engine managing conversations, memory, and tool orchestrations."""
 
     def __init__(self, api_key=None, base_url=None, model=None, max_history=50,
-                 provider=None, credential_store=None, language='auto'):
+                 provider=None, credential_store=None, language='auto',
+                 tool_router_fallback=False):
         # Credentials are never shipped in source or the built exe. The agent
         # starts "not configured" until the user has picked a provider, a
         # model, and stored an API key (settings modal or data/config.json +
@@ -103,6 +104,7 @@ class JarvisAgent:
         self.memory = Memory()
         # 'auto' follows the user's message; 'id'/'en' force the reply language.
         self.language = language if language in ('id', 'en') else 'auto'
+        self.tool_router_fallback = bool(tool_router_fallback)
         self.last_reply_language = ''
         self.last_spoken_response = ''
         self.conversation_history = []
@@ -193,7 +195,7 @@ class JarvisAgent:
             return False, f'Connection failed: {text}'
 
     def _create_chat_completion(self, messages, on_delta=None, cancel_event=None,
-                                tools=_DEFAULT_TOOLS):
+                                tools=_DEFAULT_TOOLS, tool_choice='auto'):
         """Call the configured provider and return a canonical LLMResponse.
 
         This is the single LLM gateway shared by the chat loop and the agent
@@ -218,11 +220,13 @@ class JarvisAgent:
             (m.get('content') for m in messages if m.get('role') == 'system'), '')
         logger.info('LLM system prompt:\n%s', system_prompt)
         streamed = self._try_stream(
-            messages, on_delta, cancel_event, tools=tools)
+            messages, on_delta, cancel_event, tools=tools,
+            tool_choice=tool_choice)
         if streamed is not None:
             return streamed
         try:
-            response = self._provider.complete(messages, tools=tools)
+            response = self._provider.complete(
+                messages, tools=tools, tool_choice=tool_choice)
         except ProviderError as exc:
             if exc.kind == 'context_length' and len(messages) > 2:
                 latest_user = max(
@@ -232,7 +236,8 @@ class JarvisAgent:
                 )
                 trimmed = messages[:1] + messages[latest_user:]
                 try:
-                    return self._provider.complete(trimmed, tools=tools)
+                    return self._provider.complete(
+                        trimmed, tools=tools, tool_choice=tool_choice)
                 except ProviderError:
                     raise exc  # the original error, not the retry's
             raise
@@ -245,13 +250,15 @@ class JarvisAgent:
             )
         return response
 
-    def _try_stream(self, messages, on_delta, cancel_event, tools=TOOLS):
+    def _try_stream(self, messages, on_delta, cancel_event, tools=TOOLS,
+                    tool_choice='auto'):
         """Attempt a streaming completion; None means "use non-streaming"."""
         if on_delta is None or not hasattr(self._provider, 'stream_complete'):
             return None
         try:
             response = self._provider.stream_complete(
-                messages, tools=tools, on_delta=on_delta, cancel_event=cancel_event)
+                messages, tools=tools, on_delta=on_delta,
+                cancel_event=cancel_event, tool_choice=tool_choice)
         except Exception:
             # Any streaming failure falls back to complete(); the reply then
             # arrives whole instead of re-chunked.
@@ -275,76 +282,14 @@ class JarvisAgent:
             except Exception:
                 pass
 
-    def _try_safety_net(self, user_lower, on_tool_callback=None):
-        """Offline or deterministic command execution when tools are bypassed or server is unreachable."""
-        # 1. Volume command safety net
-        if 'volume' in user_lower and any(w in user_lower for w in ['down', 'up', 'make', 'turn', 'lower', 'raise', 'mute']):
-            if on_tool_callback:
-                on_tool_callback('set_volume', {'level': user_lower})
-            res = execute_tool('set_volume', {'level': user_lower})
-            return res
-
-        # 2. YouTube play safety net
-        if 'youtube' in user_lower and any(w in user_lower for w in ['play', 'open', 'watch']):
-            if on_tool_callback:
-                on_tool_callback('open_application', {'app_name': user_lower})
-            res = execute_tool('open_application', {'app_name': user_lower})
-            return res or f"YouTube is open, Master."
-
-        # 3. File scan safety net
-        if any(w in user_lower for w in ['find any', 'find python', 'search for file', 'scan']):
-            if on_tool_callback:
-                on_tool_callback('scan_files', {'directory': '~', 'extension': 'py'})
-            res = execute_tool('scan_files', {'directory': '~', 'extension': 'py'})
-            return f"{res}"
-
-        # 4. App open safety net — speaks the tool's real outcome, never a
-        # fabricated success.
-        for kw in ['open ', 'launch ', 'run ', 'start ']:
-            if kw in user_lower:
-                cand = user_lower.split(kw, 1)[1].replace('for me', '').replace('app', '').replace('please', '').strip(' .,!')
-                if cand:
-                    if on_tool_callback:
-                        on_tool_callback('open_application', {'app_name': cand})
-                    res = execute_tool('open_application', {'app_name': cand})
-                    return res
-
-        # 5. App close safety net
-        for kw in ['close ', 'kill ', 'quit ', 'terminate ']:
-            if kw in user_lower:
-                cand = user_lower.split(kw, 1)[1].replace('for me', '').replace('app', '').replace('please', '').strip(' .,!')
-                if cand:
-                    if on_tool_callback:
-                        on_tool_callback('close_application', {'app_name': cand})
-                    res = execute_tool('close_application', {'app_name': cand})
-                    return res
-
-        # 6. Date/Time safety net
-        if any(q in user_lower for q in ['what time', 'current time', 'what date', 'what day', "what's the time", "what's today"]):
-            if on_tool_callback:
-                on_tool_callback('get_datetime', {})
-            res = execute_tool('get_datetime', {})
-            return f"It is {res}, Master."
-
-        # 7. System info safety net
-        if any(q in user_lower for q in ['system info', 'system status', 'battery', 'cpu usage', 'ram usage', 'system overview']):
-            if on_tool_callback:
-                on_tool_callback('system_info', {})
-            res = execute_tool('system_info', {})
-            return f"Here is the system status, Master:\n{res}"
-
-        # 8. Screenshot safety net
-        if any(q in user_lower for q in ['take screenshot', 'take a screenshot', 'capture screen']):
-            if on_tool_callback:
-                on_tool_callback('take_screenshot', {})
-            res = execute_tool('take_screenshot', {})
-            return f"{res}, Master."
-
-        return None
-
     def _trim_history(self):
         if len(self.conversation_history) > self.max_history:
             self.conversation_history = self.conversation_history[-self.max_history:]
+        # A provider rejects a tool result whose assistant call was trimmed
+        # away, so never let history begin with an orphaned tool message.
+        while (self.conversation_history
+               and self.conversation_history[0].get('role') == 'tool'):
+            self.conversation_history.pop(0)
 
     def clear_history(self):
         self.conversation_history = []

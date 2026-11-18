@@ -9,7 +9,7 @@ from jarvis.tools.registry import register
         'type': 'function',
         'function': {
             'name': 'read_file',
-            'description': 'Read the contents of a file on the local filesystem',
+            'description': "Use when asked to read or inspect a file's contents. Don't use when asked to open it in an app, list a folder, or edit it. EN: 'Read notes.txt.' ID: 'Baca isi notes.txt.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -39,7 +39,7 @@ def _read_file(path):
         'type': 'function',
         'function': {
             'name': 'open_file',
-            'description': 'Open an existing local file with its Windows default application. Does not read or modify the file.',
+            'description': "Use when asked to open an existing file in its default app. Don't use when asked to read its contents, create a file, or open a folder. EN: 'Open report.pdf.' ID: 'Buka laporan.pdf.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -87,7 +87,7 @@ def _open_file(path):
         'type': 'function',
         'function': {
             'name': 'write_file',
-            'description': 'Write or overwrite content to a file',
+            'description': "Use when asked to create or overwrite a file, including saving code to a path. Don't use when asked to answer code in chat or edit existing text. EN: 'Save this as rename.py.' ID: 'Simpan kode ke main.py.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -115,7 +115,7 @@ def _write_file(path, content):
         'type': 'function',
         'function': {
             'name': 'edit_file',
-            'description': 'Find specific text within an existing file and replace it with new content',
+            'description': "Use when asked to change specific existing text in a file. Don't use when asked to create a new file, read it, or rewrite the whole file. EN: 'Change port 8000 to 9000.' ID: 'Ganti teks di config.py.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -151,7 +151,7 @@ def _edit_file(path, find_text, replace_text):
         'type': 'function',
         'function': {
             'name': 'append_file',
-            'description': 'Append text to the end of a file (creates it if missing)',
+            'description': "Use when asked to add text to the end of a file. Don't use when asked to create a file with content or modify text in the middle. EN: 'Append this line to log.txt.' ID: 'Tambahkan baris ke log.txt.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -180,7 +180,7 @@ def _append_file(path, content):
         'type': 'function',
         'function': {
             'name': 'scan_files',
-            'description': 'Scan and search for files and folders by keyword, extension, or directory (e.g. search downloads for pdfs)',
+            'description': "Use when asked to find files by name, extension, or folder. Don't use when asked to read a known file, open it, or scan installed apps. EN: 'Find PDFs in Downloads.' ID: 'Cari file PDF di Downloads.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -251,7 +251,7 @@ def _scan_files(directory='.', query='', extension='', max_results=30):
         'type': 'function',
         'function': {
             'name': 'list_directory',
-            'description': 'List all files and subdirectories in a directory',
+            'description': "Use when asked what is inside a folder. Don't use when asked to search by filename across folders or read a file. EN: 'List my Downloads folder.' ID: 'Lihat isi folder Downloads.'",
             'parameters': {
                 'type': 'object',
                 'properties': {

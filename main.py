@@ -84,6 +84,7 @@ def run_cli_mode():
         provider=config.get('provider'),
         base_url=config.get('base_url'),
         model=config.get('model'),
+        tool_router_fallback=config.get('tool_router_fallback', False),
     )
     
     print("\n=======================================================")

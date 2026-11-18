@@ -170,7 +170,7 @@ app_index.on_catalogs_changed = _reset_catalog_caches
         'type': 'function',
         'function': {
             'name': 'open_application',
-            'description': 'Open or launch any Windows application or game (e.g. steam, spotify, discord, chrome, edge, code, notepad, calc, etc.)',
+            'description': "Use when asked to open or launch a desktop app or game. Don't use when asked to open a URL or play a song. EN: 'Open Notepad.' ID: 'Buka Notepad.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -380,7 +380,7 @@ def _open_application(app_name):
         'type': 'function',
         'function': {
             'name': 'play_youtube',
-            'description': 'Search YouTube for a video or song and open the results in the default browser. The user selects a result to start playback.',
+            'description': "Use when asked to play a song or video on YouTube. Don't use when asked to open YouTube itself or a web page. EN: 'Play lo-fi jazz.' ID: 'Putar lagu jazz.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -426,7 +426,7 @@ def _configured_target(section, requested_name):
         'type': 'function',
         'function': {
             'name': 'open_whatsapp_contact',
-            'description': 'Open a saved WhatsApp contact chat by its configured name. Use when the user asks to call or message a named WhatsApp contact; opening the chat lets the user choose the call button.',
+            'description': "Use when asked to open a saved WhatsApp contact chat. Don't use when the contact is not saved or for other messaging apps. EN: 'Message Sarah on WhatsApp.' ID: 'Buka chat Sarah.'",
             'parameters': {
                 'type': 'object',
                 'properties': {'contact_name': {'type': 'string', 'description': 'Saved WhatsApp contact name'}},
@@ -452,7 +452,7 @@ def _open_whatsapp_contact(contact_name):
         'type': 'function',
         'function': {
             'name': 'open_discord_channel',
-            'description': 'Open a saved Discord channel or server invite by its configured name.',
+            'description': "Use when asked to open a saved Discord channel or invite. Don't use when the channel is not configured or for other apps. EN: 'Open Discord gaming.' ID: 'Buka kanal Discord gaming.'",
             'parameters': {
                 'type': 'object',
                 'properties': {'channel_name': {'type': 'string', 'description': 'Saved Discord channel or invite name'}},
@@ -478,7 +478,7 @@ def _open_discord_channel(channel_name):
         'type': 'function',
         'function': {
             'name': 'close_application',
-            'description': 'Close or terminate a running application or process by name (e.g. steam, chrome, notepad, spotify, discord)',
+            'description': "Use when asked to close or terminate a running app. Don't use when asked how to close an app or to close a browser tab. EN: 'Close Chrome.' ID: 'Tutup Chrome.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -520,11 +520,7 @@ def _close_application(app_name):
         'type': 'function',
         'function': {
             'name': 'update_app_catalog',
-            'description': ('Scan the installed applications on this machine so '
-                            '"open <name>" works for apps on the user\'s system. '
-                            'Fast scan (~few seconds, Start Menu + registry + '
-                            'program roots) by default; set deep=true for a '
-                            'slower bounded disk-wide pass.'),
+            'description': "Use when asked to rescan installed apps so names resolve. Don't use when asked to launch an app or scan user files. EN: 'Scan my installed apps.' ID: 'Pindai aplikasi terpasang.'",
             'parameters': {
                 'type': 'object',
                 'properties': {

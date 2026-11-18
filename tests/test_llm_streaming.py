@@ -51,7 +51,7 @@ class FakeStreamingProvider:
         self.stream_calls = []
         self._stream = stream
 
-    def complete(self, messages, tools=None):
+    def complete(self, messages, tools=None, tool_choice='auto'):
         self.complete_calls.append(messages)
         return LLMResponse(
             text='recovered full reply', tool_calls=(),
@@ -59,7 +59,8 @@ class FakeStreamingProvider:
             usage=None, provider='fake', model='fake-model',
         )
 
-    def stream_complete(self, messages, tools=None, on_delta=None, cancel_event=None):
+    def stream_complete(self, messages, tools=None, on_delta=None, cancel_event=None,
+                        tool_choice='auto'):
         if not self._stream:
             raise ProviderError('streaming unsupported', provider='fake',
                                 kind='connection')
@@ -76,7 +77,7 @@ class FakeStreamingProvider:
 class LegacyProvider:
     """Duck-typed provider without any streaming method."""
 
-    def complete(self, messages, tools=None):
+    def complete(self, messages, tools=None, tool_choice='auto'):
         return LLMResponse(
             text='full reply', tool_calls=(),
             finish_reason='stop', raw_finish_reason='stop', status='ok',
@@ -248,7 +249,7 @@ class AgentStreamingGatewayTest(unittest.TestCase):
     def test_stream_exception_falls_back_to_complete(self):
         class BrokenStream(FakeStreamingProvider):
             def stream_complete(self, messages, tools=None, on_delta=None,
-                                cancel_event=None):
+                                cancel_event=None, tool_choice='auto'):
                 if on_delta:
                     on_delta('partial')
                 raise RuntimeError('socket exploded')

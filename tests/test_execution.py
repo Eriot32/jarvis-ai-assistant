@@ -87,19 +87,5 @@ class NoApprovalMechanismTests(unittest.TestCase):
         self.assertFalse(hasattr(tool, "risk"))
 
 
-class SafetyNetTests(unittest.TestCase):
-    """The offline safety net must go through the same execution boundary."""
-
-    def test_close_application_via_safety_net_executes(self):
-        from jarvis.agent import JarvisAgent
-        calls = []
-        fake = _tool("close_application", calls)
-        with patch.dict(registry._REGISTRY, {"close_application": fake}):
-            result = JarvisAgent._try_safety_net(object(), "close notepad")
-        self.assertEqual(result, "done")
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]["app_name"], "notepad")
-
-
 if __name__ == "__main__":
     unittest.main()

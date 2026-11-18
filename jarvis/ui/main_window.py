@@ -63,6 +63,7 @@ class JarvisExecutiveDeck(ctk.CTk):
             base_url=self.config.get('base_url'),
             model=self.config.get('model'),
             language=self.config.get('language', 'auto'),
+            tool_router_fallback=self.config.get('tool_router_fallback', False),
         )
         self.speaker = ButlerSpeaker(
             rate=self.config.get('voice_rate', 1),

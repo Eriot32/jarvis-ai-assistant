@@ -11,12 +11,12 @@ GUI drives it from a worker thread and must never block the tkinter main
 thread.
 
 Each request builds its own message list seeded from a snapshot of the shared
-conversation history. Tool traffic therefore never lands in the chat history,
-and a stopped request's straggler cannot interleave tool messages with a newer
-request that is already running. Only the input and the final report are
-merged back into the shared history, and only when the request reaches a
-natural end (completed, iteration limit, loop stop, or failure) — not when
-cancelled.
+conversation history. Tool calls and their results are recorded in that shared
+history after a turn ends, so a follow-up such as "save that as reverse.py" can
+see what the assistant just did. A stopped request's straggler cannot
+interleave tool messages with a newer request that is already running. Only
+messages from a request that reaches a natural end (completed, iteration limit,
+loop stop, or failure) are merged back, not from a cancelled request.
 """
 import json
 import logging
@@ -25,7 +25,7 @@ from datetime import datetime
 
 from jarvis import search_answer
 from jarvis.agent import build_system_prompt
-from jarvis.tools import execute_tool
+from jarvis.tools import TOOLS, execute_tool
 from jarvis.translation import resolve_language
 
 logger = logging.getLogger('jarvis.agent_controller')
@@ -35,6 +35,7 @@ DEFAULT_MAX_ITERATIONS = 20
 # already-completed calls; otherwise a looping model would spin until the
 # iteration limit while nothing new happens.
 MAX_CONSECUTIVE_DUPLICATES = 3
+TOOL_NAMES = {tool['function']['name'] for tool in TOOLS}
 
 
 class TaskSequence:
@@ -123,10 +124,14 @@ class AgentController:
             search_sources = []
             seen_urls = set()
             stream_delta = on_delta
+            history_messages = []
+            fallback_used = False
+            forced_tool = None
 
             def report(status_key, text):
                 self._emit(on_status, status_key)
-                return self._finish(agent, model_input, text)
+                return self._finish(
+                    agent, model_input, text, history_messages)
 
             while True:
                 if cancelled.is_set():
@@ -144,7 +149,9 @@ class AgentController:
                 iteration += 1
                 self._emit(on_status, 'AGENT_WAITING_MODEL')
                 response = agent._create_chat_completion(
-                    task_messages, on_delta=stream_delta, cancel_event=cancelled)
+                    task_messages, on_delta=stream_delta,
+                    cancel_event=cancelled, tool_choice=forced_tool or 'auto')
+                forced_tool = None
 
                 # A cancel that landed mid-stream discards the partial reply
                 # here, before any tool call it carried could execute.
@@ -164,23 +171,17 @@ class AgentController:
                             voice=is_voice_command,
                         )
                         return report('AGENT_COMPLETE', composed)
-                    # Deterministic safety net: if Master issued an action
-                    # command and the model answered without tool calls, the
-                    # offline handler still runs it.
-                    safety_reply = self._safety_net(agent, model_input, on_tool_callback)
-                    if safety_reply:
-                        found = search_answer.sources_from_tool_output(
-                            'search_web', safety_reply,
-                            datetime.now().astimezone())
-                        if found:
-                            self._emit(on_status, 'AGENT_WAITING_MODEL')
-                            composed = search_answer.compose(
-                                agent, model_input, reply_language, found,
-                                datetime.now().astimezone(),
-                                voice=is_voice_command,
-                            )
-                            return report('AGENT_COMPLETE', composed)
-                        return report('AGENT_COMPLETE', safety_reply)
+                    # Optional one-shot router: the model saw the tool list
+                    # but answered without a call. Ask it once, in a small
+                    # structured turn, whether exactly one tool is needed;
+                    # if so, rerun this turn with that tool forced.
+                    if (not fallback_used
+                            and getattr(agent, 'tool_router_fallback', False)):
+                        fallback_used = True
+                        chosen = self._route_tool(agent, task_messages)
+                        if chosen:
+                            forced_tool = chosen
+                            continue
                     # No further actions wanted: the reply itself is the report.
                     return report(
                         'AGENT_COMPLETE',
@@ -189,7 +190,7 @@ class AgentController:
 
                 # Mirror the model turn into the task history so tool results
                 # stay attached to the calls that requested them.
-                task_messages.append({
+                assistant_message = {
                     'role': 'assistant',
                     'content': response.text or '',
                     'tool_calls': [
@@ -202,7 +203,9 @@ class AgentController:
                             }
                         } for tc in tool_calls
                     ]
-                })
+                }
+                task_messages.append(assistant_message)
+                history_messages.append(assistant_message)
 
                 for tc in tool_calls:
                     if cancelled.is_set():
@@ -223,11 +226,13 @@ class AgentController:
                     if call_key in executed_calls:
                         # Same action requested again: observe, don't redo it.
                         consecutive_duplicates += 1
-                        task_messages.append({
+                        duplicate_message = {
                             'role': 'tool',
                             'tool_call_id': tc.id,
                             'content': 'Observation: this exact action was already completed earlier in this task. Do not repeat it; use the earlier result or finish the task.'
-                        })
+                        }
+                        task_messages.append(duplicate_message)
+                        history_messages.append(duplicate_message)
                         if consecutive_duplicates >= MAX_CONSECUTIVE_DUPLICATES:
                             return report(
                                 'AGENT_LOOP_DETECTED',
@@ -248,11 +253,13 @@ class AgentController:
                             logger.exception('on_tool_callback failed for %s', fn_name)
 
                     result = execute_tool(fn_name, fn_args)
-                    task_messages.append({
+                    tool_message = {
                         'role': 'tool',
                         'tool_call_id': tc.id,
                         'content': str(result)
-                    })
+                    }
+                    task_messages.append(tool_message)
+                    history_messages.append(tool_message)
                     if fn_name in ('search_web', 'read_url'):
                         found = search_answer.sources_from_tool_output(
                             fn_name, result, datetime.now().astimezone())
@@ -268,14 +275,12 @@ class AgentController:
                     self._emit(on_status, 'AGENT_PROCESSING_RESULTS')
 
         except Exception as exc:
-            # Offline fallback first: the deterministic safety net may still
-            # be able to handle the request even though the model call failed.
-            safety_reply = self._safety_net(agent, model_input, on_tool_callback)
-            if safety_reply:
-                return report('AGENT_COMPLETE', safety_reply)
             logger.exception('Agent request failed')
             self._emit(on_status, 'AGENT_FAILED')
-            return self._finish(agent, model_input, self._friendly_error(agent, exc))
+            # A failure can strike between a tool call and its result; keep
+            # that partial exchange out of history so the next turn is valid.
+            return self._finish(
+                agent, model_input, self._friendly_error(agent, exc))
 
     @staticmethod
     def _emit(callback, status):
@@ -286,13 +291,55 @@ class AgentController:
                 logger.exception('on_status callback failed')
 
     @staticmethod
-    def _safety_net(agent, model_input, on_tool_callback):
-        """Run JarvisAgent's deterministic offline fallback, if one matches."""
+    def _route_tool(agent, task_messages):
+        """One structured routing attempt; None means no action.
+
+        The router sees the current request and recent context, plus one-line
+        tool summaries. It must return strict JSON. Invalid JSON, an unknown
+        tool, or tool_needed=false all produce no action and never loop.
+        """
+        tool_lines = []
+        for tool in TOOLS:
+            fn = tool.get('function') or {}
+            summary = ' '.join((fn.get('description') or '').split())
+            if len(summary) > 110:
+                summary = summary[:109] + '…'
+            tool_lines.append(f"- {fn.get('name')}: {summary}")
+        recent = []
+        for message in task_messages[-7:]:
+            role = message.get('role') or ''
+            text = (message.get('content') or '').strip()
+            if role == 'assistant' and message.get('tool_calls'):
+                names = ', '.join(
+                    (tc.get('function') or {}).get('name', '')
+                    for tc in message['tool_calls'])
+                text = f"[called {names}] {text}".strip()
+            if role and text:
+                recent.append(f"{role}: {text}")
+        prompt = (
+            "Decide whether the current request needs exactly one tool.\n"
+            "Tools:\n" + '\n'.join(tool_lines) + "\n\n"
+            "Recent conversation:\n" + ('\n'.join(recent) or '(none)') + "\n\n"
+            'Reply with ONLY JSON: {"tool_needed": true|false, '
+            '"tool": "<name>"|null}. Use false for questions, explanations, '
+            "or when no tool is required."
+        )
+        messages = [
+            {'role': 'system', 'content': 'You route requests to tools. Return JSON only.'},
+            {'role': 'user', 'content': prompt},
+        ]
         try:
-            return agent._try_safety_net((model_input or '').lower().strip(), on_tool_callback)
+            response = agent._create_chat_completion(
+                messages, tools=None, on_delta=None)
+            data = json.loads((response.text or '').strip())
         except Exception:
-            logger.exception('Safety net failed')
             return None
+        if not isinstance(data, dict) or data.get('tool_needed') is not True:
+            return None
+        name = data.get('tool')
+        if isinstance(name, str) and name in TOOL_NAMES:
+            return {'name': name}
+        return None
 
     @staticmethod
     def _friendly_error(agent, exc):
@@ -305,11 +352,13 @@ class AgentController:
         return f"Task failed, Master: {err_msg}"
 
     @staticmethod
-    def _finish(agent, model_input, report):
-        """Record the task input and its final report in the shared history."""
+    def _finish(agent, model_input, report, extra_messages=None):
+        """Record the task input, tool traffic, and final report in history."""
         try:
             agent.conversation_history.append({'role': 'user', 'content': model_input})
             agent._save_message('user', model_input)
+            for message in extra_messages or ():
+                agent.conversation_history.append(dict(message))
             agent.conversation_history.append({'role': 'assistant', 'content': report})
             agent._save_message('assistant', report)
             agent._trim_history()

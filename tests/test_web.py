@@ -417,7 +417,7 @@ class RegistrationTests(unittest.TestCase):
         read = get_tool('read_url')
         self.assertIsNotNone(search)
         self.assertIsNotNone(read)
-        self.assertIn('results', search.schema['function']['description'])
+        self.assertIn('Use when', search.schema['function']['description'])
         self.assertIn('short keyword',
                       search.schema['function']['description'])
 

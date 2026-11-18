@@ -24,6 +24,17 @@ class ToolRegistryTests(unittest.TestCase):
             self.assertIn("function", tool.schema, tool.name)
             self.assertTrue(callable(tool.fn), tool.name)
 
+    def test_every_tool_has_a_short_bilingual_contract(self):
+        for schema in TOOLS:
+            fn = schema["function"]
+            name = fn["name"]
+            description = fn.get("description") or ""
+            self.assertTrue(description.startswith("Use when "), name)
+            self.assertIn("Don't use when ", description, name)
+            self.assertIn("EN:", description, name)
+            self.assertIn("ID:", description, name)
+            self.assertLessEqual(len(description.split()), 40, name)
+
 
 if __name__ == "__main__":
     unittest.main()

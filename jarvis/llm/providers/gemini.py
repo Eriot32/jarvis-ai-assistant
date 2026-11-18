@@ -133,7 +133,7 @@ class GeminiProvider:
     # Request
     # ------------------------------------------------------------------
 
-    def _build_config(self, system, tools):
+    def _build_config(self, system, tools, tool_choice='auto'):
         config = genai_types.GenerateContentConfig(
             temperature=0.35,
             max_output_tokens=OUTPUT_CAP,
@@ -145,18 +145,31 @@ class GeminiProvider:
             config.system_instruction = system
         if tools:
             config.tools = self.serialize_tools(tools)
+            mode = "AUTO"
+            allowed = None
+            if isinstance(tool_choice, dict):
+                name = tool_choice.get('name') or tool_choice.get('tool')
+                if name:
+                    mode = "ANY"
+                    allowed = [str(name)]
+            else:
+                choice = str(tool_choice or 'auto').lower()
+                if choice in ('required', 'any'):
+                    mode = "ANY"
+                elif choice == 'none':
+                    mode = "NONE"
             config.tool_config = genai_types.ToolConfig(
                 function_calling_config=genai_types.FunctionCallingConfig(
-                    mode="AUTO"))
+                    mode=mode, allowed_function_names=allowed))
         return config
 
-    def complete(self, messages, tools):
+    def complete(self, messages, tools, tool_choice='auto'):
         system, contents = self.serialize_messages(messages)
         try:
             raw = self.client.models.generate_content(
                 model=self.model,
                 contents=contents,
-                config=self._build_config(system, tools),
+                config=self._build_config(system, tools, tool_choice),
             )
         except Exception as exc:
             raise self.classify_exception(exc) from exc

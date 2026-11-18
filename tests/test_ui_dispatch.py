@@ -636,9 +636,11 @@ class AgentWaitingForModelStatusTest(unittest.TestCase):
     def test_forwards_streaming_kwargs_to_llm_gateway(self):
         received = {}
 
-        def fake_completion(messages, on_delta=None, cancel_event=None):
+        def fake_completion(messages, on_delta=None, cancel_event=None,
+                            tool_choice='auto'):
             received["on_delta"] = on_delta
             received["cancel_event"] = cancel_event
+            received["tool_choice"] = tool_choice
             return self._response(None, "ok master")
 
         self.agent._create_chat_completion = fake_completion

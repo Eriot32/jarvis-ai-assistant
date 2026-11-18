@@ -55,9 +55,23 @@ class OpenAICompatProvider:
     def serialize_tools(self, tools):
         return list(tools)
 
+    def serialize_tool_choice(self, tool_choice):
+        """Canonical auto/required/forced choice -> OpenAI wire format."""
+        if isinstance(tool_choice, dict):
+            name = tool_choice.get('name') or tool_choice.get('tool')
+            if name:
+                return {'type': 'function', 'function': {'name': str(name)}}
+            return 'auto'
+        mode = str(tool_choice or 'auto').lower()
+        if mode in ('required', 'any'):
+            return 'required'
+        if mode == 'none':
+            return 'none'
+        return 'auto'
+
     # -- completion -------------------------------------------------------
 
-    def complete(self, messages, tools):
+    def complete(self, messages, tools, tool_choice='auto'):
         kwargs = {
             'model': self.model,
             'messages': self.serialize_messages(messages),
@@ -66,14 +80,15 @@ class OpenAICompatProvider:
         kwargs[self.CAP_PARAM] = OUTPUT_CAP
         if tools:
             kwargs['tools'] = self.serialize_tools(tools)
-            kwargs['tool_choice'] = 'auto'
+            kwargs['tool_choice'] = self.serialize_tool_choice(tool_choice)
         try:
             raw = self._client.chat.completions.create(**kwargs)
         except Exception as exc:
             self.classify_exception(exc)
         return self.parse_response(raw)
 
-    def stream_complete(self, messages, tools, on_delta=None, cancel_event=None):
+    def stream_complete(self, messages, tools, on_delta=None, cancel_event=None,
+                        tool_choice='auto'):
         """Stream content deltas while preserving complete()'s semantics.
 
         Tool-call deltas accumulate by index; the returned LLMResponse is
@@ -91,7 +106,7 @@ class OpenAICompatProvider:
         kwargs[self.CAP_PARAM] = OUTPUT_CAP
         if tools:
             kwargs['tools'] = self.serialize_tools(tools)
-            kwargs['tool_choice'] = 'auto'
+            kwargs['tool_choice'] = self.serialize_tool_choice(tool_choice)
 
         text_parts = []
         calls = {}

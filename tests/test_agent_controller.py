@@ -11,7 +11,6 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-import jarvis.agent as agent_module
 import jarvis.agent_controller as agent_controller_module
 from jarvis.llm.base import LLMResponse, ProviderError, ToolCall
 from jarvis.agent_controller import AgentController, TaskSequence
@@ -70,12 +69,13 @@ class FakeAgent:
         self.saved = []
 
     def _create_chat_completion(self, messages, on_delta=None, cancel_event=None,
-                                tools=None):
+                                tools=None, tool_choice='auto'):
         self.llm_calls.append([dict(m) for m in messages])
         self.llm_kwargs.append({
             'on_delta': on_delta,
             'cancel_event': cancel_event,
             'tools': tools,
+            'tool_choice': tool_choice,
         })
         try:
             item = self.script.pop(0)
@@ -91,9 +91,6 @@ class FakeAgent:
     def _trim_history(self):
         if len(self.conversation_history) > self.max_history:
             self.conversation_history = self.conversation_history[-self.max_history:]
-
-    def _try_safety_net(self, user_lower, on_tool_callback=None):
-        return None
 
     def _merge_history(self, model_input, reply):
         self.conversation_history.append({'role': 'user', 'content': model_input})
@@ -147,14 +144,9 @@ def distinct_call_factory(name='get_datetime'):
 class AgentControllerTestBase(unittest.TestCase):
     def setUp(self):
         self.tools = RecordingTools()
-        # Both module-level bindings must point at the fake: the safety net
-        # (jarvis.agent) and the controller (agent_controller) dispatch tools.
         patcher = mock.patch.object(agent_controller_module, 'execute_tool', self.tools)
-        patcher2 = mock.patch.object(agent_module, 'execute_tool', self.tools)
         patcher.start()
-        patcher2.start()
         self.addCleanup(patcher.stop)
-        self.addCleanup(patcher2.stop)
         self.statuses = []
         self.tool_status = []
         self.controller = AgentController(FakeAgent())
@@ -188,26 +180,27 @@ class UnifiedFlowTests(AgentControllerTestBase):
              ('assistant', 'It is 22 degrees, Master.')],
         )
 
-    def test_safety_net_answers_when_model_skips_tools(self):
+    def test_model_reply_without_tools_is_final(self):
         agent = FakeAgent(script=[plain_msg('Consider it done, Master.')])
-        agent._try_safety_net = lambda user_lower, cb=None: 'Playing Steam, Master.'
         reply = self.run_agent(agent, 'open steam')
-        self.assertEqual(reply, 'Playing Steam, Master.')
+        self.assertEqual(reply, 'Consider it done, Master.')
         self.assertEqual(agent.last_spoken_response, reply)
+        self.assertEqual(self.tools.calls, [])
         self.assertIn('AGENT_COMPLETE', self.statuses)
         self.assertNotIn('AGENT_FAILED', self.statuses)
 
-    def test_safety_net_answers_when_model_fails(self):
+    def test_model_failure_reports_cannot_reach_server(self):
         agent = FakeAgent()
+        agent.base_url = 'http://127.0.0.1:9999'
 
         def _boom(messages, **kwargs):
-            raise RuntimeError('model exploded')
+            raise RuntimeError('Connection error: actively refused')
 
         agent._create_chat_completion = _boom
-        agent._try_safety_net = lambda user_lower, cb=None: 'It is Friday, Master.'
         reply = self.run_agent(agent, "what's the date")
-        self.assertEqual(reply, 'It is Friday, Master.')
-        self.assertNotIn('AGENT_FAILED', self.statuses)
+        self.assertIn('cannot reach the AI model server', reply)
+        self.assertIn('AGENT_FAILED', self.statuses)
+        self.assertEqual(self.tools.calls, [])
 
     def test_connection_failure_maps_to_friendly_message(self):
         agent = FakeAgent()
@@ -252,6 +245,53 @@ class AgentLoopTests(AgentControllerTestBase):
         self.assertEqual(tool_messages[0]['content'], 'get_datetime ok')
         assistant_turns = [m for m in second_call if m['role'] == 'assistant']
         self.assertTrue(assistant_turns and assistant_turns[0]['tool_calls'])
+
+    def test_tool_exchange_is_persisted_for_next_turn(self):
+        agent = FakeAgent(script=[
+            msg_with_calls(tool_call('c1', 'get_datetime', '{}')),
+            plain_msg('It is noon, Master.'),
+        ])
+        self.run_agent(agent, 'what time is it')
+        self.assertEqual(
+            [m['role'] for m in agent.conversation_history],
+            ['user', 'assistant', 'tool', 'assistant'],
+        )
+        self.assertTrue(agent.conversation_history[1]['tool_calls'])
+        self.assertEqual(agent.conversation_history[2]['tool_call_id'], 'c1')
+
+        follow = FakeAgent(script=[plain_msg('Yes, Master.')])
+        follow.conversation_history = [dict(m) for m in agent.conversation_history]
+        self.run_agent(follow, 'was that correct?')
+        sent = follow.llm_calls[0]
+        self.assertTrue(any(m.get('role') == 'tool' for m in sent))
+        self.assertTrue(any(m.get('tool_calls') for m in sent))
+
+    def test_fallback_router_forces_one_tool_call(self):
+        agent = FakeAgent(script=[
+            plain_msg('I can help with that.'),
+            plain_msg('{"tool_needed": true, "tool": "open_application"}'),
+            msg_with_calls(tool_call('c1', 'open_application',
+                                     '{"app_name": "notepad"}')),
+            plain_msg('Notepad is open, Master.'),
+        ])
+        agent.tool_router_fallback = True
+        reply = self.run_agent(agent, 'open notepad')
+        self.assertEqual(reply, 'Notepad is open, Master.')
+        self.assertEqual(self.tools.names(), ['open_application'])
+        self.assertIsNone(agent.llm_kwargs[1]['tools'])
+        self.assertEqual(agent.llm_kwargs[2]['tool_choice'],
+                         {'name': 'open_application'})
+
+    def test_fallback_router_invalid_json_does_nothing(self):
+        agent = FakeAgent(script=[
+            plain_msg('No action needed.'),
+            plain_msg('not json'),
+        ])
+        agent.tool_router_fallback = True
+        reply = self.run_agent(agent, 'open notepad')
+        self.assertEqual(reply, 'No action needed.')
+        self.assertEqual(self.tools.calls, [])
+        self.assertEqual(len(agent.llm_calls), 2)
 
     def test_agent_result_merged_into_shared_history(self):
         agent = FakeAgent(script=[plain_msg('All finished, Master.')])
@@ -486,7 +526,8 @@ class StreamingControllerTests(AgentControllerTestBase):
         cancel = threading.Event()
         agent = FakeAgent()
 
-        def _stream_and_cancel(messages, on_delta=None, cancel_event=None):
+        def _stream_and_cancel(messages, on_delta=None, cancel_event=None,
+                               **kwargs):
             if on_delta:
                 on_delta('partial te')
             cancel_event.set()

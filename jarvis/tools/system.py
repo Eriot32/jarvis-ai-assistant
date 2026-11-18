@@ -17,7 +17,7 @@ from jarvis.tools.files import _format_size
         'type': 'function',
         'function': {
             'name': 'run_command',
-            'description': 'Execute a shell command in PowerShell and return the output. Use for any advanced system or CLI operation.',
+            'description': "Use when the user explicitly asks to run a shell command. Don't use when asked for normal app, file, or web tasks. EN: 'Run ipconfig.' ID: 'Jalankan ipconfig.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -53,7 +53,7 @@ def _run_command(command):
         'type': 'function',
         'function': {
             'name': 'system_info',
-            'description': 'Retrieve live system metrics (CPU load, RAM consumption, disk space, battery status, OS version)',
+            'description': "Use when asked for live CPU, RAM, disk, battery, or OS status. Don't use when asked for general tech explanations or past metrics. EN: 'Check my RAM usage.' ID: 'Cek penggunaan RAM.'",
             'parameters': {
                 'type': 'object',
                 'properties': {},
@@ -97,7 +97,7 @@ def _system_info():
         'type': 'function',
         'function': {
             'name': 'manage_process',
-            'description': 'List active processes or kill a process by PID or name',
+            'description': "Use when asked to list running processes or kill one by name or PID. Don't use when asked to close an app window or explain processes. EN: 'Kill process chrome.exe.' ID: 'Matikan proses chrome.exe.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -150,7 +150,7 @@ def _manage_process(action, target=None):
         'type': 'function',
         'function': {
             'name': 'clipboard',
-            'description': 'Inspect or copy text to the Windows system clipboard',
+            'description': "Use when asked to read or copy clipboard text. Don't use when asked for files, notes, or typed text. EN: 'Copy this to my clipboard.' ID: 'Salin ini ke clipboard.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -181,7 +181,7 @@ def _clipboard(action, content=None):
         'type': 'function',
         'function': {
             'name': 'set_volume',
-            'description': 'Set the Windows master audio volume level (0 to 100)',
+            'description': "Use when asked to set, raise, lower, or mute system volume. Don't use when asked for app-specific volume or media playback. EN: 'Set volume to 40.' ID: 'Kecilkan volume.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -254,7 +254,7 @@ $v.SetMasterVolumeLevelScalar({val/100}, [Guid]::Empty)
         'type': 'function',
         'function': {
             'name': 'set_reminder',
-            'description': 'Set a timer or reminder. When time expires, Jarvis will speak aloud and display a notification alert.',
+            'description': "Use when asked for a timer or reminder after a delay. Don't use when asked to save durable notes or calendar events. EN: 'Remind me in 10 minutes.' ID: 'Ingatkan saya 10 menit lagi.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -310,7 +310,7 @@ def _set_reminder(message, seconds):
         'type': 'function',
         'function': {
             'name': 'get_datetime',
-            'description': 'Get the current local date, day of week, and time',
+            'description': "Use when asked for the current date, day, or time. Don't use when asked for time zones, durations, or historical dates. EN: 'What time is it?' ID: 'Jam berapa sekarang?'",
             'parameters': {
                 'type': 'object',
                 'properties': {},
@@ -329,7 +329,7 @@ def _get_datetime():
         'type': 'function',
         'function': {
             'name': 'shutdown_system',
-            'description': 'Shutdown, restart, sleep, or lock the computer',
+            'description': "Use when asked to shut down, restart, sleep, or lock the computer. Don't use when asked to close an app or explain these actions. EN: 'Lock my PC.' ID: 'Kunci komputer.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -359,7 +359,7 @@ def _shutdown_system(action):
         'type': 'function',
         'function': {
             'name': 'take_screenshot',
-            'description': 'Capture a desktop screenshot and save it to disk',
+            'description': "Use when asked to capture a screenshot. Don't use when asked to open the screenshot folder or describe the screen. EN: 'Take a screenshot.' ID: 'Ambil tangkapan layar.'",
             'parameters': {
                 'type': 'object',
                 'properties': {

@@ -57,6 +57,10 @@ DEFAULT_CONFIG = {
     # Maximum autonomous steps (LLM rounds) per request before the
     # controller stops and reports. Raise in config.json for longer tasks.
     'agent_max_iterations': 20,
+    # Off by default. When True and the model answers without a tool call,
+    # AgentController makes one small structured routing call; if it names a
+    # tool, that same turn is rerun with the tool forced. Never loops.
+    'tool_router_fallback': False,
     # Add entries here (or in data/config.json inside the app folder) to
     # enable voice commands such as "open WhatsApp Sarah" and
     # "open Discord gaming".
