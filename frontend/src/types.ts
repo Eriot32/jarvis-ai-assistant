@@ -20,7 +20,8 @@ export type StatusKey =
   | 'AGENT_FAILED'
   | 'AGENT_ITERATION_LIMIT'
   | 'AGENT_LOOP_DETECTED'
-  | 'OFFLINE';
+  | 'OFFLINE'
+  | `EXECUTING: ${string}`;
 
 /** Visual family a status maps to; drives ring colour and motion. */
 export type VisualState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'muted' | 'error';
@@ -39,6 +40,7 @@ export interface ChatMessage {
 export interface ProviderOption {
   id: string;
   label: string;
+  hasKey?: boolean;
 }
 
 /** Non-secret settings. The stored API key is never sent to the UI. */

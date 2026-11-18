@@ -6,7 +6,7 @@ export interface StatusInfo {
 }
 
 /** Labels match the legacy avatar badge so the voice/wording stays familiar. */
-export const STATUS: Record<StatusKey, StatusInfo> = {
+export const STATUS: Record<string, StatusInfo> = {
   IDLE_LISTENING: { label: 'Here with you', visual: 'idle' },
   PROCESSING_AUDIO: { label: 'Processing', visual: 'thinking' },
   WAKE_TRIGGERED: { label: 'Ready', visual: 'listening' },
@@ -25,5 +25,10 @@ export const STATUS: Record<StatusKey, StatusInfo> = {
 };
 
 export function statusInfo(key: StatusKey): StatusInfo {
-  return STATUS[key] ?? { label: String(key).replace(/_/g, ' ').toLowerCase(), visual: 'idle' };
+  if (key in STATUS) return STATUS[key];
+  const raw = String(key);
+  if (raw.startsWith('EXECUTING:')) {
+    return { label: `Executing ${raw.slice(10).trim().replace(/_/g, ' ')}`, visual: 'thinking' };
+  }
+  return { label: raw.replace(/_/g, ' ').toLowerCase(), visual: 'idle' };
 }

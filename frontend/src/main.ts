@@ -17,7 +17,9 @@ async function boot(): Promise<void> {
   const store = new Store(initialAppState());
   const backend = await createBackend();
   const feed = new AudioFeed();
-  const producer = backend.kind === 'mock' ? new MockAudioProducer(feed) : null;
+  // Phase 2 keeps the radial spectrum on the mock audio producer driven by
+  // live backend states. Phase 3 replaces this with real RMS/FFT band frames.
+  const producer = new MockAudioProducer(feed);
 
   // Phase 3 entry point: Python pushes transient band frames here.
   (window as unknown as { __jarvisAudio: (f: unknown) => void }).__jarvisAudio = (f) =>
@@ -66,6 +68,9 @@ async function boot(): Promise<void> {
   try {
     const init = await backend.getInitialState();
     store.set({ ...init, ready: true });
+    if (!init.configured) {
+      setTimeout(() => drawer.open(), 250);
+    }
   } catch {
     store.set({ ready: true, status: 'OFFLINE' });
     toast('Could not reach the Jarvis backend.', 'error');

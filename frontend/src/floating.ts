@@ -13,7 +13,7 @@ async function boot(): Promise<void> {
   const store = new Store(initialAppState());
   const backend = await createBackend();
   const feed = new AudioFeed();
-  const producer = backend.kind === 'mock' ? new MockAudioProducer(feed, 24) : null;
+  const producer = new MockAudioProducer(feed, 24);
   (window as unknown as { __jarvisAudio: (f: unknown) => void }).__jarvisAudio = (f) =>
     feed.push(f as Parameters<AudioFeed['push']>[0]);
   bindBackend(store, backend);

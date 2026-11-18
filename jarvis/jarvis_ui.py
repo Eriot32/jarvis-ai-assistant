@@ -9,9 +9,17 @@ This module is the stable public entry point; the implementation lives in the
 """
 
 from jarvis.ui.main_window import JarvisExecutiveDeck, launch_app, run_executive_deck
+from jarvis.ui.webview_app import JarvisBridgeAPI, JarvisWebviewApp, run_webview_app
 
-__all__ = ["JarvisExecutiveDeck", "run_executive_deck", "launch_app"]
+__all__ = [
+    "JarvisExecutiveDeck",
+    "JarvisWebviewApp",
+    "JarvisBridgeAPI",
+    "run_executive_deck",
+    "run_webview_app",
+    "launch_app",
+]
 
 
 if __name__ == "__main__":
-    run_executive_deck()
+    run_webview_app()

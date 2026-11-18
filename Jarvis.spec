@@ -51,7 +51,7 @@ datas = [
 ]
 binaries = []
 hiddenimports = [
-    'jarvis.jarvis_ui', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation',
+    'jarvis.jarvis_ui', 'jarvis.ui.webview_app', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation',
     'jarvis.llm', 'jarvis.llm.base', 'jarvis.llm.manager', 'jarvis.llm.credentials', 'jarvis.llm.capabilities',
     'jarvis.llm.providers.openai', 'jarvis.llm.providers.groq', 'jarvis.llm.providers.openrouter',
     'jarvis.llm.providers.anthropic', 'jarvis.llm.providers.gemini',

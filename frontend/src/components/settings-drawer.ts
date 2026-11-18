@@ -90,7 +90,13 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
     model.value = s.model;
     endpoint.value = s.endpoint;
     key.value = '';
-    key.placeholder = s.hasApiKey ? '•••••••• stored — type to replace' : 'Paste your API key';
+    const updateKeyHint = () => {
+      const sel = s.providers.find((p) => p.id === provider.value);
+      const stored = sel ? !!sel.hasKey : s.hasApiKey;
+      key.placeholder = stored ? '•••••••• stored — type to replace' : 'Paste your API key';
+    };
+    updateKeyHint();
+    provider.onchange = updateKeyHint;
     keyHelp.textContent = 'Stored in Windows Credential Manager — never in config.json.';
     dataDir.textContent = s.dataDir;
   };
