@@ -61,6 +61,8 @@ class FakeAgent:
         self.conversation_history = []
         self.max_history = 50
         self.last_spoken_response = ''
+        self.language = 'auto'
+        self.last_reply_language = ''
         self.script = list(script or [])
         self.default_response = default_response
         self.llm_calls = []
@@ -274,11 +276,9 @@ class AgentLoopTests(AgentControllerTestBase):
         self.assertIn('AGENT_FAILED', self.statuses)
         self.assertEqual(self.tools.calls, [])
 
-    def test_voice_command_translated_before_model(self):
+    def test_voice_command_reaches_model_untranslated(self):
+        """Spoken input is sent verbatim; there is no translation round-trip."""
         agent = FakeAgent(script=[plain_msg('Done, Master.')])
-        agent.translator = SimpleNamespace(
-            prepare_voice_input=lambda text: (text.upper(), 'en')
-        )
         self.controller.agent = agent
         reply = self.controller.run(
             'open steam',
@@ -287,7 +287,7 @@ class AgentLoopTests(AgentControllerTestBase):
         )
         self.assertEqual(reply, 'Done, Master.')
         first_user = [m for m in agent.llm_calls[0] if m['role'] == 'user'][0]
-        self.assertEqual(first_user['content'], 'OPEN STEAM')
+        self.assertEqual(first_user['content'], 'open steam')
 
 
 class LimitAndLoopTests(AgentControllerTestBase):

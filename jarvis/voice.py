@@ -23,6 +23,8 @@ import sounddevice as sd
 import speech_recognition as sr
 import pyttsx3
 
+from jarvis.translation import VOICE_FALLBACK_NOTICE, pick_voice
+
 
 # ============================================================
 # ROBUST FLAC CONVERSION PATCH FOR WINDOWS PACKAGED BINARIES
@@ -134,7 +136,8 @@ class ButlerSpeaker:
     """
     AUTO_ALL_LABEL = "Auto (Speakers + Headphones)"
 
-    def __init__(self, rate=1, volume=100, on_speech_state=None, output_device_index=None, output_device_name=None):
+    def __init__(self, rate=1, volume=100, on_speech_state=None, output_device_index=None,
+                 output_device_name=None, on_voice_fallback=None):
         # SAPI runs 0..100; clamp rather than paper over bad values. (A previous
         # version silently reset volume values <= 1 to 100, which overrode a
         # deliberate low volume; config now ships the correct 0-100 default.)
@@ -143,6 +146,11 @@ class ButlerSpeaker:
         self._rate = rate
         self._volume = volume
         self._on_speech_state = on_speech_state
+        # Called at most once per session when Indonesian was requested but no
+        # Indonesian voice is installed.
+        self._on_voice_fallback = on_voice_fallback
+        self._voice_fallback_notified = False
+        self._voice_lock = threading.Lock()
         self.output_device_index = output_device_index
         self.output_device_name = output_device_name
         self._queue = queue.Queue()
@@ -320,6 +328,8 @@ class ButlerSpeaker:
             pass
 
         speaker = None
+        default_voice = None
+        indonesian_voice = None
         try:
             import win32com.client
             speaker = win32com.client.dynamic.Dispatch("SAPI.SpVoice")
@@ -346,7 +356,12 @@ class ButlerSpeaker:
                         name in description for name in ("zira", "aria", "jenny", "ava")
                     ) else 1, voice))
             if candidates:
-                speaker.Voice = sorted(candidates, key=lambda item: item[0])[0][1]
+                default_voice = sorted(candidates, key=lambda item: item[0])[0][1]
+                speaker.Voice = default_voice
+            # Indonesian is only needed when a reply asks for it; the lookup is
+            # a pure function over the installed voice list so a missing voice
+            # never raises.
+            indonesian_voice = pick_voice(voices, 'id')
         except Exception as e:
             logging.getLogger('jarvis.voice').info(f'Speaker SAPI initialization note: {e}')
 
@@ -354,8 +369,9 @@ class ButlerSpeaker:
             item = self._queue.get()
             if item is None:
                 break
-            cleaned_text, done_evt, on_complete_cb = item
+            cleaned_text, done_evt, on_complete_cb, language = item
             if cleaned_text:
+                self._apply_voice(speaker, language, default_voice, indonesian_voice)
                 self.is_speaking = True
                 self._notify_speech_state(True)
                 try:
@@ -443,6 +459,38 @@ class ButlerSpeaker:
             except Exception as exc:
                 logging.getLogger('jarvis.voice').info(f'Speech-state callback note: {exc}')
 
+    def _apply_voice(self, speaker, language, default_voice, indonesian_voice):
+        """Switch the SAPI voice for one utterance; never raise.
+
+        A missing Indonesian voice falls back to the default voice and tells
+        the user once per session instead of failing the utterance.
+        """
+        if speaker is None:
+            return
+        wanted_indonesian = (language or '').strip().lower() == 'id'
+        try:
+            if wanted_indonesian and indonesian_voice is not None:
+                speaker.Voice = indonesian_voice
+            elif wanted_indonesian:
+                if default_voice is not None:
+                    speaker.Voice = default_voice
+                self._notify_voice_fallback()
+            elif default_voice is not None:
+                speaker.Voice = default_voice
+        except Exception as exc:
+            logging.getLogger('jarvis.voice').info(f'Speaker voice switch note: {exc}')
+
+    def _notify_voice_fallback(self):
+        with self._voice_lock:
+            if self._voice_fallback_notified:
+                return
+            self._voice_fallback_notified = True
+        if self._on_voice_fallback:
+            try:
+                self._on_voice_fallback(VOICE_FALLBACK_NOTICE)
+            except Exception as exc:
+                logging.getLogger('jarvis.voice').info(f'Voice-fallback callback note: {exc}')
+
     def _clean_text(self, text):
         if not text:
             return ""
@@ -457,17 +505,17 @@ class ButlerSpeaker:
         cleaned = re.sub(r'\s+', ' ', cleaned).strip()
         return cleaned
 
-    def speak(self, text, timeout=15.0):
+    def speak(self, text, timeout=15.0, language=None):
         """Synchronously speaks, waiting until the utterance is complete."""
         cleaned = self._clean_text(text)
         if not cleaned:
             return
         self.is_speaking = True
         done_evt = threading.Event()
-        self._queue.put((cleaned, done_evt, None))
+        self._queue.put((cleaned, done_evt, None, language))
         done_evt.wait(timeout=timeout)
 
-    def speak_async(self, text, on_complete_cb=None):
+    def speak_async(self, text, on_complete_cb=None, language=None):
         """Asynchronously enqueues speech without blocking the caller or GUI."""
         cleaned = self._clean_text(text)
         if not cleaned:
@@ -475,7 +523,7 @@ class ButlerSpeaker:
                 on_complete_cb()
             return
         self.is_speaking = True
-        self._queue.put((cleaned, None, on_complete_cb))
+        self._queue.put((cleaned, None, on_complete_cb, language))
 
 
 # ============================================================

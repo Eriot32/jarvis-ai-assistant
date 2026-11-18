@@ -12,9 +12,10 @@ import threading
 
 import customtkinter as ctk
 
-from jarvis.config import DATA_DIR
+from jarvis.config import DATA_DIR, save_config
 from jarvis.llm.credentials import CredentialStore, CredentialStoreError
 from jarvis.llm.manager import apply_settings
+from jarvis.translation import LANGUAGE_LABELS
 from jarvis.ui.theme import (
     COLOR_CANVAS,
     COLOR_CRIMSON,
@@ -108,10 +109,24 @@ def open_settings_modal(deck, initial=False):
     entry_key = _make_entry('', show='•')
     entry_url = _make_entry('Optional — leave blank for the provider default')
 
+    saved_language = deck.config.get('language', 'auto')
+    language_menu = ctk.CTkOptionMenu(
+        modal,
+        width=310,
+        values=list(LANGUAGE_LABELS.values()),
+        font=ctk.CTkFont(family="Segoe UI", size=12),
+        fg_color="#292E38",
+        button_color="#343B48",
+        button_hover_color="#3E4654",
+        text_color=COLOR_TEXT_PRIMARY,
+    )
+    language_menu.set(LANGUAGE_LABELS.get(saved_language, LANGUAGE_LABELS['auto']))
+
     _field("Provider", provider_menu)
     _field("Model", entry_model)
     _field("API key", entry_key)
     _field("Endpoint", entry_url)
+    _field("Language", language_menu)
 
     if deck.config.get('base_url'):
         entry_url.insert(0, deck.config['base_url'])
@@ -213,6 +228,12 @@ def open_settings_modal(deck, initial=False):
         test_state['busy'] = True
         threading.Thread(target=_run_test, args=(values,), daemon=True).start()
 
+    def _selected_language():
+        return next(
+            (key for key, label in LANGUAGE_LABELS.items() if label == language_menu.get()),
+            'auto',
+        )
+
     def _on_save():
         values = _collect()
         ok, message = apply_settings(
@@ -223,6 +244,12 @@ def open_settings_modal(deck, initial=False):
         if not ok:
             lbl_status.configure(text=message, text_color=COLOR_CRIMSON)
             return
+        deck.config['language'] = _selected_language()
+        deck.agent.language = deck.config['language']
+        try:
+            save_config(deck.config)
+        except Exception:
+            pass
         deck.agent.reconfigure(
             base_url=values['base_url'],
             model=values['model'],

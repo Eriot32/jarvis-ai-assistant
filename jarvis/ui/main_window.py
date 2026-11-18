@@ -13,6 +13,7 @@ import customtkinter as ctk
 from jarvis.config import load_config
 from jarvis.agent import JarvisAgent
 from jarvis.agent_controller import AgentController, TaskSequence
+from jarvis.translation import detect_language
 from jarvis.voice import ButlerSpeaker, MicrophoneManager, JarvisVoiceDaemon
 from jarvis.ui.theme import COLOR_CANVAS
 from jarvis.ui.components.avatar import AvatarController
@@ -61,6 +62,7 @@ class JarvisExecutiveDeck(ctk.CTk):
             api_key=self.config.get('api_key') or None,
             base_url=self.config.get('base_url'),
             model=self.config.get('model'),
+            language=self.config.get('language', 'auto'),
         )
         self.speaker = ButlerSpeaker(
             rate=self.config.get('voice_rate', 1),
@@ -68,6 +70,7 @@ class JarvisExecutiveDeck(ctk.CTk):
             on_speech_state=self._on_speech_state_change,
             output_device_index=self.config.get('speaker_device_index'),
             output_device_name=self.config.get('speaker_device_name'),
+            on_voice_fallback=self._on_voice_fallback,
         )
         self.mic_manager = MicrophoneManager(
             device_index=self.config.get('mic_device_index'),
@@ -199,6 +202,13 @@ class JarvisExecutiveDeck(ctk.CTk):
     def _on_speech_state_change(self, is_speaking):
         self.avatar.on_speech_state_change(is_speaking)
 
+    def _on_voice_fallback(self, notice):
+        """No Indonesian voice installed: say so once, in the chat log."""
+        try:
+            self.after(0, lambda: self._append_entry("JARVIS", notice, is_assistant=True))
+        except Exception:
+            pass
+
     def _set_avatar_placement(self, placement):
         self.avatar.set_placement(placement)
 
@@ -329,8 +339,14 @@ class JarvisExecutiveDeck(ctk.CTk):
             self._append_entry("JARVIS", final_text, is_assistant=True)
         self._release_ui()
 
-        # Synchronous audio answer delivered with identical speed and poise
-        self.speaker.speak_async(spoken_response or response)
+        # Speak in the language the text is actually written in, so canned
+        # English reports keep the English voice while Indonesian replies get
+        # the Indonesian one.
+        spoken = spoken_response or response
+        self.speaker.speak_async(
+            spoken,
+            language=detect_language(spoken) or self.agent.last_reply_language,
+        )
 
     # ============================================================
     # VOICE CALLBACKS

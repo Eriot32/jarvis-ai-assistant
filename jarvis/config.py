@@ -45,6 +45,9 @@ DEFAULT_CONFIG = {
     # Google Web Speech languages, tried in order with the best confidence
     # winning. Trim to just one code (e.g. ["en-US"]) for lower latency.
     'stt_languages': ['id-ID', 'en-US'],
+    # Reply language for typed and voice input. 'auto' follows the language
+    # of the user's message; 'id' or 'en' force Indonesian or English.
+    'language': 'auto',
     'max_history': 50,
     # Maximum autonomous steps (LLM rounds) per request before the
     # controller stops and reports. Raise in config.json for longer tasks.

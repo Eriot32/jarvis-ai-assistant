@@ -22,8 +22,9 @@ import json
 import logging
 import threading
 
-from jarvis.agent import SYSTEM_PROMPT
+from jarvis.agent import build_system_prompt
 from jarvis.tools import execute_tool
+from jarvis.translation import resolve_language
 
 logger = logging.getLogger('jarvis.agent_controller')
 
@@ -79,6 +80,10 @@ class AgentController:
 
         on_delta: optional callback invoked with each streamed text fragment;
         the controller only forwards it to the agent's LLM gateway.
+
+        is_voice_command marks the request as spoken and is otherwise inert:
+        both paths send the user's words to the model unchanged, and the reply
+        language comes from the config policy (see jarvis.translation).
         """
         agent = self.agent
         if not task or not task.strip():
@@ -93,11 +98,19 @@ class AgentController:
         self._emit(on_status, 'AGENT_THINKING')
 
         model_input = task
+        # Typed and spoken input take the same path: the reply language is
+        # resolved here (config policy + the user's own words) instead of
+        # translating the request to English and the answer back.
+        reply_language = resolve_language(
+            getattr(agent, 'language', 'auto'),
+            task,
+            getattr(agent, 'last_reply_language', '') or None,
+        )
+        agent.last_reply_language = reply_language
         try:
-            if is_voice_command:
-                model_input, reply_language = agent.translator.prepare_voice_input(task)
-
-            task_messages = [{'role': 'system', 'content': SYSTEM_PROMPT}]
+            task_messages = [
+                {'role': 'system', 'content': build_system_prompt(reply_language)}
+            ]
             task_messages += list(agent.conversation_history)
             task_messages.append({'role': 'user', 'content': model_input})
 
