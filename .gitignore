@@ -9,6 +9,7 @@ data/
 *.tmp
 *.log
 dist/
+node_modules/
 build_stage/
 release/
 build_app_version.txt

@@ -64,6 +64,19 @@ datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('imageio_ffmpeg')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
+# PyWebView UI: WebView2 loader DLLs + bundled JS (webview), .NET bridge
+# (pythonnet/clr_loader). The compiled frontend (npm run build in frontend/)
+# ships as static files; Node is never needed on the user's machine.
+for _pkg in ('webview', 'clr_loader', 'pythonnet'):
+    tmp_ret = collect_all(_pkg)
+    datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+hiddenimports += ['clr', 'webview.platforms.winforms', 'webview.platforms.edgechromium']
+_FRONTEND_DIST = os.path.join(SPECPATH, 'frontend', 'dist')
+if os.path.isfile(os.path.join(_FRONTEND_DIST, 'index.html')):
+    datas.append((_FRONTEND_DIST, os.path.join('frontend', 'dist')))
+else:
+    print('WARNING: frontend/dist missing - run "npm ci && npm run build" in frontend/ first.')
+
 
 a = Analysis(
     ['main.py'],
