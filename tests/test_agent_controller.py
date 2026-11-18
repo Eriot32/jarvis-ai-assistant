@@ -69,9 +69,14 @@ class FakeAgent:
         self.llm_kwargs = []
         self.saved = []
 
-    def _create_chat_completion(self, messages, on_delta=None, cancel_event=None):
+    def _create_chat_completion(self, messages, on_delta=None, cancel_event=None,
+                                tools=None):
         self.llm_calls.append([dict(m) for m in messages])
-        self.llm_kwargs.append({'on_delta': on_delta, 'cancel_event': cancel_event})
+        self.llm_kwargs.append({
+            'on_delta': on_delta,
+            'cancel_event': cancel_event,
+            'tools': tools,
+        })
         try:
             item = self.script.pop(0)
         except IndexError:

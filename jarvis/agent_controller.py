@@ -21,7 +21,9 @@ cancelled.
 import json
 import logging
 import threading
+from datetime import datetime
 
+from jarvis import search_answer
 from jarvis.agent import build_system_prompt
 from jarvis.tools import execute_tool
 from jarvis.translation import resolve_language
@@ -113,10 +115,14 @@ class AgentController:
             ]
             task_messages += list(agent.conversation_history)
             task_messages.append({'role': 'user', 'content': model_input})
+            logger.info('agent system prompt:\n%s', task_messages[0]['content'])
 
             executed_calls = set()
             consecutive_duplicates = 0
             iteration = 0
+            search_sources = []
+            seen_urls = set()
+            stream_delta = on_delta
 
             def report(status_key, text):
                 self._emit(on_status, status_key)
@@ -138,7 +144,7 @@ class AgentController:
                 iteration += 1
                 self._emit(on_status, 'AGENT_WAITING_MODEL')
                 response = agent._create_chat_completion(
-                    task_messages, on_delta=on_delta, cancel_event=cancelled)
+                    task_messages, on_delta=stream_delta, cancel_event=cancelled)
 
                 # A cancel that landed mid-stream discards the partial reply
                 # here, before any tool call it carried could execute.
@@ -148,11 +154,32 @@ class AgentController:
 
                 tool_calls = response.tool_calls
                 if not tool_calls:
+                    # Search results always get the dedicated grounded
+                    # composer, whatever the model wanted to say about them.
+                    if search_sources:
+                        self._emit(on_status, 'AGENT_WAITING_MODEL')
+                        composed = search_answer.compose(
+                            agent, model_input, reply_language, search_sources,
+                            datetime.now().astimezone(),
+                            voice=is_voice_command,
+                        )
+                        return report('AGENT_COMPLETE', composed)
                     # Deterministic safety net: if Master issued an action
                     # command and the model answered without tool calls, the
                     # offline handler still runs it.
                     safety_reply = self._safety_net(agent, model_input, on_tool_callback)
                     if safety_reply:
+                        found = search_answer.sources_from_tool_output(
+                            'search_web', safety_reply,
+                            datetime.now().astimezone())
+                        if found:
+                            self._emit(on_status, 'AGENT_WAITING_MODEL')
+                            composed = search_answer.compose(
+                                agent, model_input, reply_language, found,
+                                datetime.now().astimezone(),
+                                voice=is_voice_command,
+                            )
+                            return report('AGENT_COMPLETE', composed)
                         return report('AGENT_COMPLETE', safety_reply)
                     # No further actions wanted: the reply itself is the report.
                     return report(
@@ -226,6 +253,18 @@ class AgentController:
                         'tool_call_id': tc.id,
                         'content': str(result)
                     })
+                    if fn_name in ('search_web', 'read_url'):
+                        found = search_answer.sources_from_tool_output(
+                            fn_name, result, datetime.now().astimezone())
+                        for source in found:
+                            url = source.get('url')
+                            if url and url not in seen_urls:
+                                seen_urls.add(url)
+                                search_sources.append(source)
+                        if search_sources:
+                            # The final answer is composed and validated in
+                            # code, so stop streaming partial model text.
+                            stream_delta = None
                     self._emit(on_status, 'AGENT_PROCESSING_RESULTS')
 
         except Exception as exc:

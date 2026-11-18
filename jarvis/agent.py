@@ -15,6 +15,7 @@ from jarvis.memory import Memory
 from jarvis.translation import reply_directive
 
 logger = logging.getLogger('jarvis.agent')
+_DEFAULT_TOOLS = object()
 
 
 SYSTEM_PROMPT = """You are J.A.R.V.I.S., the user's Japanese-American female personal AI assistant. You are highly capable and thoughtful, but never boastful.
@@ -191,7 +192,8 @@ class JarvisAgent:
                 text = text[:180] + '...'
             return False, f'Connection failed: {text}'
 
-    def _create_chat_completion(self, messages, on_delta=None, cancel_event=None):
+    def _create_chat_completion(self, messages, on_delta=None, cancel_event=None,
+                                tools=_DEFAULT_TOOLS):
         """Call the configured provider and return a canonical LLMResponse.
 
         This is the single LLM gateway shared by the chat loop and the agent
@@ -211,11 +213,16 @@ class JarvisAgent:
                 "I'm not connected to an AI service yet. Open Settings, pick "
                 "a provider, and save your API key and model first."
             )
-        streamed = self._try_stream(messages, on_delta, cancel_event)
+        tools = TOOLS if tools is _DEFAULT_TOOLS else tools
+        system_prompt = next(
+            (m.get('content') for m in messages if m.get('role') == 'system'), '')
+        logger.info('LLM system prompt:\n%s', system_prompt)
+        streamed = self._try_stream(
+            messages, on_delta, cancel_event, tools=tools)
         if streamed is not None:
             return streamed
         try:
-            response = self._provider.complete(messages, tools=TOOLS)
+            response = self._provider.complete(messages, tools=tools)
         except ProviderError as exc:
             if exc.kind == 'context_length' and len(messages) > 2:
                 latest_user = max(
@@ -225,7 +232,7 @@ class JarvisAgent:
                 )
                 trimmed = messages[:1] + messages[latest_user:]
                 try:
-                    return self._provider.complete(trimmed, tools=TOOLS)
+                    return self._provider.complete(trimmed, tools=tools)
                 except ProviderError:
                     raise exc  # the original error, not the retry's
             raise
@@ -238,13 +245,13 @@ class JarvisAgent:
             )
         return response
 
-    def _try_stream(self, messages, on_delta, cancel_event):
+    def _try_stream(self, messages, on_delta, cancel_event, tools=TOOLS):
         """Attempt a streaming completion; None means "use non-streaming"."""
         if on_delta is None or not hasattr(self._provider, 'stream_complete'):
             return None
         try:
             response = self._provider.stream_complete(
-                messages, tools=TOOLS, on_delta=on_delta, cancel_event=cancel_event)
+                messages, tools=tools, on_delta=on_delta, cancel_event=cancel_event)
         except Exception:
             # Any streaming failure falls back to complete(); the reply then
             # arrives whole instead of re-chunked.

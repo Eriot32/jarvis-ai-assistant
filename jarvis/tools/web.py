@@ -511,9 +511,12 @@ def _format_results(query, results):
             continue
         kept += 1
         title = _clip(item.get('title'), 160) or '(untitled)'
+        source = _clip(item.get('source'), 80)
         published = _clip(item.get('published'), 80)
         snippet = _clip(item.get('snippet'), 200)
         lines.append(f'[{kept}] {title}\nURL: {_clip(url, 1000)}')
+        if source:
+            lines.append(f'Source: {source}')
         if published:
             lines.append(f'Published: {published}')
         if snippet:
@@ -625,6 +628,7 @@ def _parse_rss(data):
         results.append({
             'title': title,
             'url': url,
+            'source': source,
             'snippet': snippet or source,
             'published': _published_label(node.findtext('pubDate')),
         })
