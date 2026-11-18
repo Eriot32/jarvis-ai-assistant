@@ -64,10 +64,12 @@ class FakeAgent:
         self.script = list(script or [])
         self.default_response = default_response
         self.llm_calls = []
+        self.llm_kwargs = []
         self.saved = []
 
-    def _create_chat_completion(self, messages):
+    def _create_chat_completion(self, messages, on_delta=None, cancel_event=None):
         self.llm_calls.append([dict(m) for m in messages])
+        self.llm_kwargs.append({'on_delta': on_delta, 'cancel_event': cancel_event})
         try:
             item = self.script.pop(0)
         except IndexError:
@@ -191,7 +193,7 @@ class UnifiedFlowTests(AgentControllerTestBase):
     def test_safety_net_answers_when_model_fails(self):
         agent = FakeAgent()
 
-        def _boom(messages):
+        def _boom(messages, **kwargs):
             raise RuntimeError('model exploded')
 
         agent._create_chat_completion = _boom
@@ -203,7 +205,7 @@ class UnifiedFlowTests(AgentControllerTestBase):
     def test_connection_failure_maps_to_friendly_message(self):
         agent = FakeAgent()
 
-        def _down(messages):
+        def _down(messages, **kwargs):
             raise RuntimeError('Connection error: actively refused')
 
         agent._create_chat_completion = _down
@@ -373,7 +375,7 @@ class ErrorHandlingTests(AgentControllerTestBase):
         self.assertEqual(tool_message['content'], 'Error executing broken_tool: kaboom')
 
     def test_llm_failure_reported_not_crashing(self):
-        def boom(messages):
+        def boom(messages, **kwargs):
             raise RuntimeError('connection lost')
 
         agent = FakeAgent()
@@ -440,9 +442,10 @@ class StatusFlowTests(AgentControllerTestBase):
         self.run_agent(agent)
         self.assertEqual(
             self.statuses,
-            # Thinking once, waiting before each of the two LLM calls, complete.
-            ['AGENT_THINKING', 'AGENT_WAITING_MODEL', 'AGENT_WAITING_MODEL',
-             'AGENT_COMPLETE'],
+            # Thinking once, waiting before each of the two LLM calls,
+            # processing results after the executed tool, complete.
+            ['AGENT_THINKING', 'AGENT_WAITING_MODEL', 'AGENT_PROCESSING_RESULTS',
+             'AGENT_WAITING_MODEL', 'AGENT_COMPLETE'],
         )
         # Tool execution surfaced through the tool callback, as in direct replies.
         self.assertEqual(self.tool_status, ['get_datetime'])
@@ -460,6 +463,43 @@ class StatusFlowTests(AgentControllerTestBase):
         self.assertEqual(reply, 'Task stopped before completion, Master.')
         self.assertEqual(self.statuses[-1], 'AGENT_STOPPED')
         self.assertNotIn('AGENT_COMPLETE', self.statuses)
+
+
+class StreamingControllerTests(AgentControllerTestBase):
+    def test_on_delta_and_cancel_event_forwarded_to_llm(self):
+        agent = FakeAgent(script=[plain_msg('Done, Master.')])
+        deltas = []
+        sink = deltas.append
+        cancel = threading.Event()
+        self.controller.agent = agent
+        self.controller.run('hi', on_status=self.statuses.append,
+                            on_delta=sink, cancel_event=cancel)
+        self.assertIs(agent.llm_kwargs[0]['on_delta'], sink)
+        self.assertIs(agent.llm_kwargs[0]['cancel_event'], cancel)
+
+    def test_cancel_mid_stream_discards_partial_reply(self):
+        cancel = threading.Event()
+        agent = FakeAgent()
+
+        def _stream_and_cancel(messages, on_delta=None, cancel_event=None):
+            if on_delta:
+                on_delta('partial te')
+            cancel_event.set()
+            return fake_llm_response(plain_msg('partial reply'))
+
+        agent._create_chat_completion = _stream_and_cancel
+        self.controller.agent = agent
+        reply = self.controller.run('hi', on_status=self.statuses.append,
+                                    on_delta=lambda piece: None,
+                                    cancel_event=cancel)
+        # The cancel that landed mid-stream discards the partial reply: it
+        # is neither reported as complete nor written into the history.
+        self.assertEqual(reply, 'Task stopped before completion, Master.')
+        self.assertEqual(self.statuses[-1], 'AGENT_STOPPED')
+        self.assertNotIn('AGENT_COMPLETE', self.statuses)
+        self.assertEqual(self.tools.calls, [])
+        self.assertEqual(agent.saved, [])
+        self.assertEqual(agent.conversation_history, [])
 
 
 if __name__ == '__main__':

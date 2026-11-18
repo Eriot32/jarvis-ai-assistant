@@ -91,6 +91,7 @@ class JarvisExecutiveDeck(ctk.CTk):
         self.agent_controller = AgentController(self.agent)
         self.task_sequence = TaskSequence()
         self._agent_cancel = None
+        self._active_placeholder = None
 
         # Build Console Sections
         self.header_bar = HeaderBar(self)
@@ -113,7 +114,6 @@ class JarvisExecutiveDeck(ctk.CTk):
         self.btn_ptt = self.command_bar.btn_ptt
         self.txt_command = self.command_bar.txt_command
         self.btn_submit = self.command_bar.btn_submit
-        self.btn_stop = self.command_bar.btn_stop
 
         self.workspace_panel = ctk.CTkFrame(self, fg_color="transparent")
         self.workspace_panel.pack(fill="both", expand=True, padx=26, pady=(2, 6))
@@ -166,6 +166,32 @@ class JarvisExecutiveDeck(ctk.CTk):
 
     def _on_status_change(self, status):
         self.avatar.set_status(status)
+        self._show_activity(status)
+
+    def _activity_text(self, status):
+        if isinstance(status, str) and status.startswith("EXECUTING: "):
+            return f"Running {status[len('EXECUTING: '):]}…"
+        return {
+            "AGENT_THINKING": "Thinking…",
+            "AGENT_WAITING_MODEL": "Preparing response…",
+            "AGENT_PROCESSING_RESULTS": "Processing results…",
+            "AGENT_COMPLETE": "Finished",
+            "AGENT_STOPPED": "Stopped",
+            "AGENT_FAILED": "Error",
+        }.get(status)
+
+    def _show_activity(self, status):
+        handle = self._active_placeholder
+        if handle is None:
+            return
+        text = self._activity_text(status)
+        if text:
+            self.chat_viewport.set_activity(handle, text)
+
+    def _show_streamed_text(self, text):
+        handle = self._active_placeholder
+        if handle is not None:
+            self.chat_viewport.update_placeholder(handle, text)
 
     def _on_audio_meter(self, rms):
         self.avatar.on_audio_meter(rms)
@@ -190,10 +216,10 @@ class JarvisExecutiveDeck(ctk.CTk):
     # ============================================================
 
     def _submit_command(self):
-        text = self.txt_command.get().strip()
+        text = self.command_bar.get_input()
         if not text or self._is_busy:
             return
-        self.txt_command.delete(0, "end")
+        self.command_bar.clear_input()
         self._dispatch_instruction(text)
 
     def _post_if_current(self, seq, update):
@@ -216,9 +242,20 @@ class JarvisExecutiveDeck(ctk.CTk):
         self._is_busy = True
         seq = self.task_sequence.next()
         self._agent_cancel = threading.Event()
-        self.btn_submit.configure(state="disabled", text="Advising...")
-        self.btn_stop.pack(side="right", padx=(0, 6), pady=10, before=self.btn_submit)
+        self.command_bar.set_running(True)
         self._append_entry("Master", text, is_assistant=False)
+        self._active_placeholder = self.chat_viewport.add_placeholder()
+
+        streamed_parts = []
+
+        def _on_delta(fragment):
+            if not self.task_sequence.is_current(seq):
+                return
+            streamed_parts.append(fragment)
+            self._post_if_current(
+                seq,
+                lambda: self._show_streamed_text("".join(streamed_parts))
+            )
 
         def _on_tool(tool_name, args):
             self._post_if_current(seq, lambda: self._on_status_change(f"EXECUTING: {tool_name}"))
@@ -233,6 +270,7 @@ class JarvisExecutiveDeck(ctk.CTk):
                     text,
                     on_status=_on_status,
                     on_tool_callback=_on_tool,
+                    on_delta=_on_delta,
                     cancel_event=self._agent_cancel,
                     max_iterations=int(self.config.get('agent_max_iterations', 20)),
                     is_voice_command=is_voice_command,
@@ -268,19 +306,27 @@ class JarvisExecutiveDeck(ctk.CTk):
             self._agent_cancel.set()
         self._on_status_change("AGENT_STOPPING")
         self.task_sequence.next()  # invalidate the stopped task's callbacks
+        handle = self._active_placeholder
+        if handle is not None:
+            self.chat_viewport.remove_placeholder(handle)
         self._append_entry("JARVIS", "Task stopped, Master.", is_assistant=True)
         self._release_ui()
 
     def _release_ui(self):
         self._is_busy = False
-        self.btn_submit.configure(state="normal", text="Execute ➢")
-        self.btn_stop.pack_forget()
+        self._active_placeholder = None
+        self.command_bar.set_running(False)
         self._on_status_change("IDLE_LISTENING")
 
     def _render_resolution(self, seq, response, duration, spoken_response=None):
         if not self.task_sequence.is_current(seq):
             return  # stale result from a stopped or superseded task
-        self._append_entry("JARVIS", f"{response}  ({duration:.1f}s)", is_assistant=True)
+        handle = self._active_placeholder
+        final_text = f"{response}  ({duration:.1f}s)"
+        if handle is not None:
+            self.chat_viewport.replace_placeholder(handle, final_text)
+        else:
+            self._append_entry("JARVIS", final_text, is_assistant=True)
         self._release_ui()
 
         # Synchronous audio answer delivered with identical speed and poise

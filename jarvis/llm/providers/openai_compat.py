@@ -73,6 +73,89 @@ class OpenAICompatProvider:
             self.classify_exception(exc)
         return self.parse_response(raw)
 
+    def stream_complete(self, messages, tools, on_delta=None, cancel_event=None):
+        """Stream content deltas while preserving complete()'s semantics.
+
+        Tool-call deltas accumulate by index; the returned LLMResponse is
+        canonical like complete()'s, with usage=None (never invented). When
+        cancel_event fires mid-stream the partial response keeps the text
+        that arrived but carries NO tool calls: their JSON may be partial
+        and executing it would be wrong.
+        """
+        kwargs = {
+            'model': self.model,
+            'messages': self.serialize_messages(messages),
+            'temperature': TEMPERATURE,
+            'stream': True,
+        }
+        kwargs[self.CAP_PARAM] = OUTPUT_CAP
+        if tools:
+            kwargs['tools'] = self.serialize_tools(tools)
+            kwargs['tool_choice'] = 'auto'
+
+        text_parts = []
+        calls = {}
+        raw_finish = None
+        chunk_model = None
+        try:
+            stream = self._client.chat.completions.create(**kwargs)
+            for chunk in stream:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                choices = getattr(chunk, 'choices', None) or ()
+                if not choices:
+                    continue
+                choice = choices[0]
+                delta = getattr(choice, 'delta', None)
+                if delta is not None:
+                    piece = getattr(delta, 'content', None)
+                    if piece:
+                        text_parts.append(piece)
+                        if on_delta is not None:
+                            on_delta(piece)
+                    for tc in getattr(delta, 'tool_calls', None) or ():
+                        idx = getattr(tc, 'index', None)
+                        if idx is None:
+                            idx = len(calls)
+                        slot = calls.setdefault(idx, {'id': '', 'name': '', 'arguments': ''})
+                        if getattr(tc, 'id', None):
+                            slot['id'] = tc.id
+                        fn = getattr(tc, 'function', None)
+                        if fn is not None:
+                            if getattr(fn, 'name', None):
+                                slot['name'] += fn.name
+                            if getattr(fn, 'arguments', None):
+                                slot['arguments'] += fn.arguments
+                raw_finish = getattr(choice, 'finish_reason', None) or raw_finish
+                chunk_model = getattr(chunk, 'model', None) or chunk_model
+        except Exception as exc:
+            self.classify_exception(exc)
+
+        model = chunk_model or self.model
+        text = ''.join(text_parts)
+        cancelled = cancel_event is not None and cancel_event.is_set()
+        if cancelled:
+            return LLMResponse(
+                text=text, tool_calls=(), finish_reason='other',
+                raw_finish_reason=raw_finish,
+                status='ok' if text else 'empty',
+                usage=None, provider=self.PROVIDER_ID, model=model,
+            )
+
+        tool_calls = tuple(
+            ToolCall(id=slot['id'], name=slot['name'], arguments=slot['arguments'])
+            for _, slot in sorted(calls.items())
+        )
+        finish = _FINISH_MAP.get(raw_finish, 'other')
+        if finish != 'tool_calls' and tool_calls:
+            finish = 'tool_calls'
+        status = 'ok' if (text or tool_calls) else 'empty'
+        return LLMResponse(
+            text=text, tool_calls=tool_calls, finish_reason=finish,
+            raw_finish_reason=raw_finish, status=status,
+            usage=None, provider=self.PROVIDER_ID, model=model,
+        )
+
     # -- response canonicalization ----------------------------------------
 
     def parse_response(self, raw):

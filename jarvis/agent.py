@@ -148,7 +148,7 @@ class JarvisAgent:
                 text = text[:180] + '...'
             return False, f'Connection failed: {text}'
 
-    def _create_chat_completion(self, messages):
+    def _create_chat_completion(self, messages, on_delta=None, cancel_event=None):
         """Call the configured provider and return a canonical LLMResponse.
 
         This is the single LLM gateway shared by the chat loop and the agent
@@ -156,12 +156,20 @@ class JarvisAgent:
         error, retried once with trimmed history ([system, latest user]);
         the original error is preserved when the retry also fails. Auth,
         rate-limit, connection, and server errors are never retried.
+
+        With ``on_delta`` and a provider that supports streaming, the reply
+        is streamed through the provider first; any streaming failure falls
+        back to the non-streaming request below (no fake chunking: the full
+        reply arrives at once).
         """
         if self._provider is None:
             raise ProviderNotConfigured(
                 "I'm not connected to an AI service yet. Open Settings, pick "
                 "a provider, and save your API key and model first."
             )
+        streamed = self._try_stream(messages, on_delta, cancel_event)
+        if streamed is not None:
+            return streamed
         try:
             response = self._provider.complete(messages, tools=TOOLS)
         except ProviderError as exc:
@@ -180,6 +188,21 @@ class JarvisAgent:
                 provider=response.provider,
                 kind='malformed_response',
             )
+        return response
+
+    def _try_stream(self, messages, on_delta, cancel_event):
+        """Attempt a streaming completion; None means "use non-streaming"."""
+        if on_delta is None or not hasattr(self._provider, 'stream_complete'):
+            return None
+        try:
+            response = self._provider.stream_complete(
+                messages, tools=TOOLS, on_delta=on_delta, cancel_event=cancel_event)
+        except Exception:
+            # Any streaming failure falls back to complete(); the reply then
+            # arrives whole instead of re-chunked.
+            return None
+        if response is None or response.status == 'malformed':
+            return None
         return response
 
     def _load_history(self):

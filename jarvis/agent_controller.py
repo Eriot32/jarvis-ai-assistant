@@ -67,7 +67,7 @@ class AgentController:
     def __init__(self, agent):
         self.agent = agent
 
-    def run(self, task, on_status=None, on_tool_callback=None,
+    def run(self, task, on_status=None, on_tool_callback=None, on_delta=None,
             cancel_event=None, max_iterations=DEFAULT_MAX_ITERATIONS,
             is_voice_command=False):
         """Execute a multi-step task. Returns the final report string.
@@ -76,6 +76,9 @@ class AgentController:
         before every tool execution. Cooperative: a tool call already
         dispatched runs to completion (bounded by the tool's own timeouts);
         nothing new is started after cancellation.
+
+        on_delta: optional callback invoked with each streamed text fragment;
+        the controller only forwards it to the agent's LLM gateway.
         """
         agent = self.agent
         if not task or not task.strip():
@@ -121,7 +124,14 @@ class AgentController:
 
                 iteration += 1
                 self._emit(on_status, 'AGENT_WAITING_MODEL')
-                response = agent._create_chat_completion(task_messages)
+                response = agent._create_chat_completion(
+                    task_messages, on_delta=on_delta, cancel_event=cancelled)
+
+                # A cancel that landed mid-stream discards the partial reply
+                # here, before any tool call it carried could execute.
+                if cancelled.is_set():
+                    self._emit(on_status, 'AGENT_STOPPED')
+                    return "Task stopped before completion, Master."
 
                 tool_calls = response.tool_calls
                 if not tool_calls:
@@ -203,6 +213,7 @@ class AgentController:
                         'tool_call_id': tc.id,
                         'content': str(result)
                     })
+                    self._emit(on_status, 'AGENT_PROCESSING_RESULTS')
 
         except Exception as exc:
             # Offline fallback first: the deterministic safety net may still
