@@ -17,6 +17,7 @@ import logging
 import os
 import queue
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -287,7 +288,7 @@ class EdgeTTSEngine:
     """
 
     def __init__(self, voice_id=DEFAULT_VOICE_ID, voice_en=DEFAULT_VOICE_EN,
-                 player=None, synthesizer=None, timeout=20):
+                 player=None, synthesizer=None, timeout=20, on_pcm_buffer=None):
         self._voices = {
             'id': voice_id or DEFAULT_VOICE_ID,
             'en': voice_en or DEFAULT_VOICE_EN,
@@ -295,6 +296,9 @@ class EdgeTTSEngine:
         self._player = player or MciMp3Player()
         self._synthesizer = synthesizer or self._synthesize_to_file
         self._timeout = timeout
+        # Optional per-sentence PCM tap for the UI audio visualizer. Speech
+        # never depends on it: failures are logged and playback continues.
+        self._on_pcm_buffer = on_pcm_buffer
         self._lock = threading.Lock()
         self._token = None
 
@@ -323,6 +327,21 @@ class EdgeTTSEngine:
             _remove_file(path)
             raise
         return path
+
+    @staticmethod
+    def _decode_pcm(path, sample_rate=44100):
+        """Decode a synthesized MP3 to mono 16-bit PCM for the visualizer tap."""
+        import imageio_ffmpeg
+
+        command = [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            '-nostdin', '-loglevel', 'quiet', '-i', path,
+            '-f', 's16le', '-acodec', 'pcm_s16le', '-ac', '1',
+            '-ar', str(int(sample_rate)), 'pipe:1',
+        ]
+        completed = subprocess.run(
+            command, capture_output=True, timeout=15, check=False)
+        return completed.stdout or b''
 
     def speak(self, text, language='en'):
         sentences = split_sentences(text)
@@ -356,12 +375,18 @@ class EdgeTTSEngine:
                     path = self._synthesizer(sentence, voice, self._timeout)
                 except Exception as exc:
                     if not token.cancelled:
-                        _put((index, None, exc))
+                        _put((index, None, exc, b''))
                     return
-                if token.cancelled or not _put((index, path, None)):
+                pcm = b''
+                if self._on_pcm_buffer is not None:
+                    try:
+                        pcm = self._decode_pcm(path)
+                    except Exception as exc:
+                        logger.info(f'Neural speech PCM tap skipped: {exc}')
+                if token.cancelled or not _put((index, path, None, pcm)):
                     _remove_file(path)
                     return
-            _put((len(sentences), None, None))
+            _put((len(sentences), None, None, b''))
 
         threading.Thread(target=_produce, daemon=True).start()
 
@@ -370,7 +395,7 @@ class EdgeTTSEngine:
                 if token.cancelled:
                     return
                 try:
-                    index, path, error = pending.get(timeout=0.1)
+                    index, path, error, pcm = pending.get(timeout=0.1)
                 except queue.Empty:
                     continue
                 if error is not None:
@@ -380,6 +405,11 @@ class EdgeTTSEngine:
                     ) from error
                 if path is None:
                     return
+                if pcm and self._on_pcm_buffer is not None:
+                    try:
+                        self._on_pcm_buffer(pcm, 44100, 1, 16)
+                    except Exception:
+                        pass
                 try:
                     self._player.play(path, token)
                 except SpeechSynthesisError as exc:
@@ -391,7 +421,7 @@ class EdgeTTSEngine:
         finally:
             while True:
                 try:
-                    _, path, _ = pending.get_nowait()
+                    _, path, _, _ = pending.get_nowait()
                 except queue.Empty:
                     break
                 _remove_file(path)

@@ -18,11 +18,17 @@ from jarvis.tts import (
 from jarvis.voice import ButlerSpeaker
 
 
-def _wait_for_empty(directory, timeout=1.0):
+def _wait_for_empty(directory, timeout=1.0, settle=0.15):
+    """Wait for cleanup, including producers still finishing after cancellation."""
     deadline = time.time() + timeout
+    empty_since = None
     while time.time() < deadline:
-        if not os.listdir(directory):
-            return []
+        if os.listdir(directory):
+            empty_since = None
+        else:
+            empty_since = empty_since or time.time()
+            if time.time() - empty_since >= settle:
+                return []
         time.sleep(0.01)
     return os.listdir(directory)
 
@@ -152,7 +158,67 @@ class EdgeTTSEngineTests(unittest.TestCase):
         self.assertEqual(os.listdir(directory), [])
         os.rmdir(directory)
 
-    def test_next_sentence_synthesizes_while_current_one_plays(self):
+    def test_pcm_tap_receives_each_sentence_before_its_playback(self):
+        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        seen = []
+        taps = []
+
+        def synthesizer(text, voice, timeout):
+            seen.append(text)
+            return _write_temp_file(directory, f'{len(seen)}.mp3')
+
+        def on_pcm_buffer(pcm, sample_rate, channels, bits):
+            taps.append((pcm, sample_rate, channels, bits, len(player.played)))
+
+        player = FakePlayer()
+        engine = EdgeTTSEngine(
+            synthesizer=synthesizer, player=player, on_pcm_buffer=on_pcm_buffer)
+        engine._decode_pcm = lambda path: b'pcm:' + os.path.basename(path).encode()
+        engine.speak('One. Two. Three.')
+
+        self.assertEqual(
+            [(item[0], item[4]) for item in taps],
+            [(b'pcm:1.mp3', 0), (b'pcm:2.mp3', 1), (b'pcm:3.mp3', 2)],
+        )
+        self.assertTrue(all(item[1:] == (44100, 1, 16, item[4]) for item in taps))
+        self.assertEqual(player.played, ['1.mp3', '2.mp3', '3.mp3'])
+        self.assertEqual(os.listdir(directory), [])
+        os.rmdir(directory)
+
+    def test_pcm_tap_is_skipped_without_a_callback(self):
+        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        decoded = []
+
+        def synthesizer(text, voice, timeout):
+            return _write_temp_file(directory, 'only.mp3')
+
+        engine = EdgeTTSEngine(synthesizer=synthesizer, player=FakePlayer())
+        engine._decode_pcm = lambda path: decoded.append(path) or b''
+        engine.speak('Only sentence.')
+
+        self.assertEqual(decoded, [])
+        self.assertEqual(os.listdir(directory), [])
+        os.rmdir(directory)
+
+    def test_pcm_tap_failure_does_not_interrupt_speech(self):
+        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+
+        def synthesizer(text, voice, timeout):
+            return _write_temp_file(directory, 'only.mp3')
+
+        def on_pcm_buffer(pcm, sample_rate, channels, bits):
+            raise RuntimeError('visualizer exploded')
+
+        player = FakePlayer()
+        engine = EdgeTTSEngine(
+            synthesizer=synthesizer, player=player, on_pcm_buffer=on_pcm_buffer)
+        engine._decode_pcm = lambda path: b'pcm'
+        engine.speak('Only sentence.')
+
+        self.assertEqual(player.played, ['only.mp3'])
+        self.assertEqual(os.listdir(directory), [])
+        os.rmdir(directory)
+
         directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
         player = FakePlayer(block_first=True)
         second_synth_done = threading.Event()

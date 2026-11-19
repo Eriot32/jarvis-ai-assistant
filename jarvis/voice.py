@@ -145,7 +145,8 @@ class ButlerSpeaker:
 
     def __init__(self, rate=1, volume=100, on_speech_state=None, output_device_index=None,
                  output_device_name=None, on_voice_fallback=None, tts_engine='edge',
-                 tts_voice_id=DEFAULT_VOICE_ID, tts_voice_en=DEFAULT_VOICE_EN):
+                 tts_voice_id=DEFAULT_VOICE_ID, tts_voice_en=DEFAULT_VOICE_EN,
+                 on_pcm_buffer=None):
         # SAPI runs 0..100; clamp rather than paper over bad values. (A previous
         # version silently reset volume values <= 1 to 100, which overrode a
         # deliberate low volume; config now ships the correct 0-100 default.)
@@ -154,6 +155,8 @@ class ButlerSpeaker:
         self._rate = rate
         self._volume = volume
         self._on_speech_state = on_speech_state
+        # Per-utterance PCM hook for the webview audio visualizer.
+        self._on_pcm_buffer = on_pcm_buffer
         # Called at most once per session when Indonesian was requested but no
         # Indonesian voice is installed.
         self._on_voice_fallback = on_voice_fallback
@@ -165,7 +168,8 @@ class ButlerSpeaker:
         self._edge_engine = None
         if self.tts_engine == 'edge':
             try:
-                self._edge_engine = EdgeTTSEngine(tts_voice_id, tts_voice_en)
+                self._edge_engine = EdgeTTSEngine(
+                    tts_voice_id, tts_voice_en, on_pcm_buffer=on_pcm_buffer)
             except Exception as exc:
                 logging.getLogger('jarvis.voice').warning(
                     f'Neural voice unavailable, using offline voice: {exc}')

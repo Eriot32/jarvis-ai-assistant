@@ -226,6 +226,23 @@ class JarvisAgent:
                 text = text[:180] + '...'
             return False, f'Connection failed: {text}'
 
+    def process(self, user_input, on_tool_callback=None, is_voice_command=False, on_status=None):
+        """Compatibility entry point for the PyWebView bridge's Chat mode.
+
+        There is no separate chat pipeline: the request runs through the same
+        bounded AgentController flow as Agent mode, so tool use, cancellation
+        guards, and the spoken reply behave identically in both modes.
+        """
+        from jarvis.agent_controller import AgentController
+
+        self.last_spoken_response = ''
+        return AgentController(self).run(
+            user_input,
+            on_status=on_status,
+            on_tool_callback=on_tool_callback,
+            is_voice_command=is_voice_command,
+        )
+
     def fetch_models(self, api_key=None, base_url=None, provider=None):
         """Discover Gemini models without generating content (no tokens)."""
         provider_id = (provider if provider is not None else self.provider_id) or ''
