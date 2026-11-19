@@ -308,17 +308,27 @@ class SearchRecencyTests(unittest.TestCase):
         self.assertEqual(schema['properties']['recent']['type'], 'boolean')
         self.assertEqual(schema['required'], ['query'])
 
+    def test_the_tool_description_tells_the_model_when_to_set_recent(self):
+        description = get_tool('search_web').schema['function']['description']
+
+        self.assertEqual(description, (
+            "Use when a fact may have changed since training; pass a short "
+            "keyword query. Set recent=true for news, releases or launches, "
+            "false for stable facts. Don't use when given a URL. "
+            "EN: 'GTA VI news' recent=true. ID: 'Sejarah' recent=false."
+        ))
+
     def _tavily_body(self, recent):
         payload = json.dumps({'results': [{
-            'title': 'GTA VI news',
-            'url': 'https://example.com/gta',
-            'content': 'Rockstar confirmed a delay.',
+            'title': 'Example result',
+            'url': 'https://example.com/example',
+            'content': 'An example snippet.',
             'published_date': 'Thu, 19 Nov 2026 00:30:00 GMT',
         }]}).encode()
         with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
              patch.object(web.urllib.request, 'urlopen',
                           return_value=_FakeTavilyResponse(payload)) as urlopen:
-            web._search_web('gta vi', recent=recent)
+            web._search_web('example topic', recent=recent)
         request = urlopen.call_args[0][0]
         return json.loads(request.data.decode('utf-8'))
 
@@ -327,7 +337,7 @@ class SearchRecencyTests(unittest.TestCase):
         evergreen = self._tavily_body(False)
 
         self.assertEqual(recent['topic'], 'news')
-        self.assertEqual(recent['days'], 3)
+        self.assertEqual(recent['days'], web.RECENT_DAYS)
         self.assertNotIn('topic', evergreen)
         self.assertNotIn('days', evergreen)
 
@@ -338,16 +348,18 @@ class SearchRecencyTests(unittest.TestCase):
                      'https://news.google.com/rss/search?q=x',
                      {'content-type': 'application/xml'}, _GOOGLE_NEWS_RSS,
                  )) as request:
-                web._search_web('gta vi', recent=recent)
+                web._search_web('example topic', recent=recent)
             return [call[0][0] for call in request.call_args_list]
 
-        self.assertTrue(any('when%3A3d' in url for url in requested_urls(True)))
+        self.assertTrue(
+            any(f'when%3A{web.RECENT_DAYS}d' in url for url in requested_urls(True))
+        )
         self.assertFalse(any('when' in url for url in requested_urls(False)))
         self.assertNotIn(
-            'when', web._backend_query('gta vi', web.NEWS_ENDPOINTS[1], True)
+            'when', web._backend_query('example topic', web.NEWS_ENDPOINTS[1], True)
         )
         for endpoint in web.DDG_ENDPOINTS:
-            self.assertNotIn('when', web._backend_query('gta vi', endpoint, True))
+            self.assertNotIn('when', web._backend_query('example topic', endpoint, True))
 
     def test_recent_tries_the_news_feeds_before_duckduckgo(self):
         order = []
@@ -363,10 +375,10 @@ class SearchRecencyTests(unittest.TestCase):
         with patch.object(web, '_tavily_key', return_value=''), \
              patch.object(web, '_rss_search', side_effect=fake_rss), \
              patch.object(web, '_ddg_search', side_effect=fake_ddg):
-            web._search_web('gta vi', recent=True)
+            web._search_web('example topic', recent=True)
             recent_first = order[0]
             order.clear()
-            web._search_web('pride and prejudice', recent=False)
+            web._search_web('example topic', recent=False)
             evergreen_first = order[0]
 
         self.assertEqual(recent_first, 'rss')
@@ -374,7 +386,7 @@ class SearchRecencyTests(unittest.TestCase):
 
     def test_drop_stale_drops_old_items_and_keeps_fresh_or_undated_ones(self):
         results = [
-            _entry('Old', _label(30)),
+            _entry('Old', _label(web.STALE_AFTER_DAYS + 10)),
             _entry('Fresh', _label(2)),
             _entry('Undated', 'last Tuesday'),
             _entry('Empty', ''),
@@ -394,10 +406,10 @@ class SearchRecencyTests(unittest.TestCase):
 
         self.assertEqual(kept, ['WithTime', 'DateOnly'])
 
-    def test_drop_stale_boundary_sits_at_fourteen_days(self):
+    def test_drop_stale_boundary_sits_at_stale_after_days(self):
         results = [
-            _entry('NearCutoff', _label(13)),
-            _entry('PastCutoff', _label(15)),
+            _entry('NearCutoff', _label(web.STALE_AFTER_DAYS - 1)),
+            _entry('PastCutoff', _label(web.STALE_AFTER_DAYS + 1)),
         ]
 
         kept = [item['title'] for item in web._drop_stale(results)]
@@ -411,7 +423,7 @@ class SearchRecencyTests(unittest.TestCase):
              patch.object(web, '_rss_search',
                           return_value=[_entry('Fresh', _label(1))]), \
              patch.object(web, '_ddg_search', return_value=[]):
-            out = web._search_web('gta vi', recent=True)
+            out = web._search_web('example topic', recent=True)
 
         self.assertIn('Fresh', out)
         self.assertNotIn('Stale', out)
@@ -424,10 +436,10 @@ class SearchRecencyTests(unittest.TestCase):
                           return_value=[_entry('Stale', _label(60))]), \
              patch.object(web, '_ddg_search',
                           return_value=[_entry('Stale', _label(90))]):
-            out = web._search_web('gta vi', recent=True)
+            out = web._search_web('example topic', recent=True)
 
         self.assertIn('No fresh results', out)
-        self.assertIn('14 days', out)
+        self.assertIn(f'{web.STALE_AFTER_DAYS} days', out)
         self.assertNotIn('example.com', out)
 
     def test_tavily_failure_still_falls_back_when_recent(self):
@@ -437,7 +449,7 @@ class SearchRecencyTests(unittest.TestCase):
              patch.object(web, '_rss_search',
                           return_value=[_entry('Fresh', _label(1))]), \
              patch.object(web, '_ddg_search', return_value=[]):
-            out = web._search_web('gta vi', recent=True)
+            out = web._search_web('example topic', recent=True)
 
         self.assertIn('Fresh', out)
 
@@ -455,7 +467,7 @@ class SearchRecencyTests(unittest.TestCase):
         with patch.object(web, '_tavily_key', return_value=''), \
              patch.object(web, '_ddg_search', side_effect=fake_ddg), \
              patch.object(web, '_rss_search', side_effect=fake_rss):
-            out = web._search_web('pride and prejudice', recent=False)
+            out = web._search_web('example topic', recent=False)
 
         self.assertIn('Evergreen', out)
         self.assertTrue(queries)
@@ -463,9 +475,9 @@ class SearchRecencyTests(unittest.TestCase):
 
     def test_the_tavily_key_never_reaches_the_output_or_the_logs(self):
         payload = json.dumps({'results': [{
-            'title': 'GTA VI news',
-            'url': 'https://example.com/gta',
-            'content': 'Rockstar confirmed a delay.',
+            'title': 'Example result',
+            'url': 'https://example.com/example',
+            'content': 'An example snippet.',
             'published_date': 'Thu, 19 Nov 2026 00:30:00 GMT',
         }]}).encode()
         messages = []
@@ -481,7 +493,7 @@ class SearchRecencyTests(unittest.TestCase):
             with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
                  patch.object(web.urllib.request, 'urlopen',
                               return_value=_FakeTavilyResponse(payload)) as urlopen:
-                out = web._search_web('gta vi', recent=True)
+                out = web._search_web('example topic', recent=True)
         finally:
             target.removeHandler(handler)
 
