@@ -86,6 +86,8 @@ CASES = [
          [('search_web', {'query': 'Indonesia'})]),
     case('en-read-url', 'en', 'Read https://example.com/article.',
          [('read_url', {'url': 'example.com/article'})]),
+    case('en-type-text', 'en', 'Type hello in Notepad.',
+         [('type_text', {'app_name': 'notepad', 'text': 'hello'})]),
 
     # One near-miss negative per tool: related words, but that tool is wrong.
     case('nm-open-app', 'en', 'Open to suggestions.', [],
@@ -146,6 +148,8 @@ CASES = [
     case('nm-read-url', 'en', 'Read notes.txt.',
          [('read_file', {'path': 'notes.txt'})],
          near_miss_for='read_url'),
+    case('nm-type-text', 'en', 'How do I type faster?', [],
+         near_miss_for='type_text'),
 
     # Lexical traps and explicit negatives.
     case('trap-scandal', 'en', 'scandal', []),

@@ -165,6 +165,38 @@ def _catalog_candidates(query, catalog):
 app_index.on_catalogs_changed = _reset_catalog_caches
 
 
+_SOUND_ALIKES = {
+    'brick browser': 'brave',
+    'kitchen brave': 'brave',
+    'brave browser': 'brave',
+    'web browser': 'brave',
+    'main browser': 'brave',
+    'browser': 'brave',
+    'cape cod': 'capcut',
+    'cap cut': 'capcut',
+    'whats app': 'whatsapp',
+    'whatsap': 'whatsapp',
+    'wa': 'whatsapp',
+    'yt': 'youtube',
+    'service': 'jarvis',
+    'steam library': 'steam://open/games',
+    'steam game': 'steam://open/games',
+    'steam games': 'steam://open/games',
+    'moana': 'https://www.google.com/search?q=moana',
+}
+
+
+def _normalize_app_name(app_name):
+    """Lowercase an app request and resolve prefixes and speech aliases."""
+    clean = app_name.lower().strip()
+    for prefix in ['my ', 'the ', 'a ', 'an ', 'our ', 'please ']:
+        if clean.startswith(prefix):
+            clean = clean[len(prefix):].strip()
+    if clean.endswith(' app') or clean.endswith(' application'):
+        clean = clean.rsplit(' ', 1)[0].strip()
+    return _SOUND_ALIKES.get(clean, clean)
+
+
 @register(
     {
         'type': 'function',
@@ -192,34 +224,7 @@ def _open_application(app_name):
     6. Built-in System Executables & Protocols (data/system_apps.json once the
        scanner or first run has materialized it)
     """
-    clean = app_name.lower().strip()
-    for prefix in ['my ', 'the ', 'a ', 'an ', 'our ', 'please ']:
-        if clean.startswith(prefix):
-            clean = clean[len(prefix):].strip()
-    if clean.endswith(' app') or clean.endswith(' application'):
-        clean = clean.rsplit(' ', 1)[0].strip()
-
-    sound_alikes = {
-        'brick browser': 'brave',
-        'kitchen brave': 'brave',
-        'brave browser': 'brave',
-        'web browser': 'brave',
-        'main browser': 'brave',
-        'browser': 'brave',
-        'cape cod': 'capcut',
-        'cap cut': 'capcut',
-        'whats app': 'whatsapp',
-        'whatsap': 'whatsapp',
-        'wa': 'whatsapp',
-        'yt': 'youtube',
-        'service': 'jarvis',
-        'steam library': 'steam://open/games',
-        'steam game': 'steam://open/games',
-        'steam games': 'steam://open/games',
-        'moana': 'https://www.google.com/search?q=moana',
-    }
-    if clean in sound_alikes:
-        clean = sound_alikes[clean]
+    clean = _normalize_app_name(app_name)
 
     # Do this before any launcher path.  It protects every catalog, shortcut,
     # registry, protocol, and executable route, not only Brave.
@@ -372,6 +377,71 @@ def _open_application(app_name):
         pass
 
     return f"Unable to locate application matching '{app_name}', Master. You may specify the exact executable path if required."
+
+
+def _exe_from_target(target):
+    """Best-effort executable basename for a catalog or shortcut value."""
+    if not target:
+        return ''
+    path = os.path.expandvars(str(target).strip().strip('"'))
+    if path.lower().endswith('.lnk'):
+        try:
+            import win32com.client
+            resolved = win32com.client.Dispatch('WScript.Shell').CreateShortCut(path).TargetPath
+        except Exception:
+            return ''
+        path = os.path.expandvars(str(resolved).strip().strip('"'))
+    name = os.path.basename(path).lower()
+    return name if name.endswith('.exe') else ''
+
+
+def _app_paths_exe(clean):
+    """Look up an exe name in the Windows App Paths registry keys."""
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, r'Software\Microsoft\Windows\CurrentVersion\App Paths') as k:
+                for i in range(winreg.QueryInfoKey(k)[0]):
+                    sub_low = winreg.EnumKey(k, i).lower()
+                    if clean in sub_low or sub_low.startswith(clean):
+                        with winreg.OpenKey(k, sub_low) as sk:
+                            exe = _exe_from_target(winreg.QueryValue(sk, ''))
+                        if exe:
+                            return exe
+        except Exception:
+            pass
+    return ''
+
+
+def resolve_app_exe(app_name):
+    """Map an app name to its executable basename without launching it."""
+    clean = _normalize_app_name(app_name)
+    if clean.endswith('.exe'):
+        return os.path.basename(clean)
+    cat, disk = _get_app_catalogs()
+    if clean in cat:
+        exe = _exe_from_target(cat[clean])
+        if exe:
+            return exe
+    # The curated system map outranks partial disk matches: for example the
+    # disk index contains chrome_proxy.exe but browser windows belong to
+    # chrome.exe, so a fuzzy hit there would never match a window.
+    exe = _exe_from_target(app_index.get_system_map().get(clean, ''))
+    if exe:
+        return exe
+    for _, target in _catalog_candidates(clean, cat):
+        exe = _exe_from_target(target)
+        if exe:
+            return exe
+    if clean in disk:
+        exe = _exe_from_target(disk[clean])
+        if exe:
+            return exe
+    for key in sorted(disk):
+        if clean in key:
+            exe = _exe_from_target(disk[key])
+            if exe:
+                return exe
+    return _app_paths_exe(clean)
 
 
 

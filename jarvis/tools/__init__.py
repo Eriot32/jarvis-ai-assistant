@@ -7,5 +7,5 @@ from jarvis.tools.registry import (
     TOOLS, TOOL_BUDGET_REFUSAL, TOOL_TURN_LIMITS, begin_turn, execute_tool,
     get_tool, all_tools, Tool,
 )
-from jarvis.tools import apps, files, notes, system, web
+from jarvis.tools import apps, files, input_text, notes, system, web
 from jarvis.tools.notes import set_memory
