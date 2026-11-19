@@ -1,0 +1,20 @@
+{
+  "name": "jarvis-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "J.A.R.V.I.S. PyWebView UI. Build-time only: the packaged app ships the static dist/ output, not Node.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.6",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.3.8" 
+  }
+}

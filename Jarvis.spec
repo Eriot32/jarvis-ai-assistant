@@ -46,23 +46,38 @@ with open(VERSION_FILE, 'w', encoding='utf-8') as _vf:
     )
 
 datas = [
+    ('vtuber-assets/while-silent.webm', 'vtuber-assets'),
+    ('vtuber-assets/while-talking-or-answering.webm', 'vtuber-assets'),
     ('vtuber-assets/while-silent.mp4', 'vtuber-assets'),
     ('vtuber-assets/while-talking-or-answering.mp4', 'vtuber-assets'),
 ]
 binaries = []
 hiddenimports = [
-    'jarvis.jarvis_ui', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation',
+    'jarvis.jarvis_ui', 'jarvis.ui.webview_app', 'jarvis.audio_visualizer', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation',
     'jarvis.llm', 'jarvis.llm.base', 'jarvis.llm.manager', 'jarvis.llm.credentials', 'jarvis.llm.capabilities',
     'jarvis.llm.providers.openai', 'jarvis.llm.providers.groq', 'jarvis.llm.providers.openrouter',
     'jarvis.llm.providers.anthropic', 'jarvis.llm.providers.gemini',
     'PIL', 'pyperclip', 'sounddevice', 'pyttsx3', 'pyttsx3.drivers',
-    'pyttsx3.drivers.sapi5', 'pythoncom', 'win32com', 'win32crypt',
+    'pyttsx3.drivers.sapi5', 'pythoncom', 'win32com', 'win32crypt', 'win32cred',
     'win32gui', 'win32con', 'win32api', 'win32process', 'psutil',
 ]
 tmp_ret = collect_all('customtkinter')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('imageio_ffmpeg')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+
+# PyWebView UI: WebView2 loader DLLs + bundled JS (webview), .NET bridge
+# (pythonnet/clr_loader). The compiled frontend (npm run build in frontend/)
+# ships as static files; Node is never needed on the user's machine.
+for _pkg in ('webview', 'clr_loader', 'pythonnet'):
+    tmp_ret = collect_all(_pkg)
+    datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+hiddenimports += ['clr', 'webview.platforms.winforms', 'webview.platforms.edgechromium']
+_FRONTEND_DIST = os.path.join(SPECPATH, 'frontend', 'dist')
+if os.path.isfile(os.path.join(_FRONTEND_DIST, 'index.html')):
+    datas.append((_FRONTEND_DIST, os.path.join('frontend', 'dist')))
+else:
+    print('WARNING: frontend/dist missing - run "npm ci && npm run build" in frontend/ first.')
 
 
 a = Analysis(

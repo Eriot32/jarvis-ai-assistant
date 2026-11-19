@@ -19,3 +19,8 @@ sounddevice==0.5.6
 numpy==2.5.4
 pywin32==312
 imageio-ffmpeg==0.6.0
+# PyWebView UI shell (WebView2 via EdgeChromium). pythonnet pinned explicitly
+# (verified loading on Python 3.14). Frontend build tooling
+# (Vite/TypeScript/Tailwind) lives in frontend/package.json, build-time only.
+pywebview==6.2.1
+pythonnet==3.2.1

@@ -1,0 +1,48 @@
+import type { Backend, BackendEvent, ChatMessage } from '../types';
+import type { Store } from './store';
+
+/** Applies backend events to the store. Single place where events land. */
+export function bindBackend(store: Store, backend: Backend): () => void {
+  return backend.on((e: BackendEvent) => {
+    const s = store.get();
+    switch (e.type) {
+      case 'status':
+        store.set({ status: e.status });
+        break;
+      case 'generating':
+        store.set({ isGenerating: e.active, ...(e.active ? { view: 'chat' } : {}) });
+        break;
+      case 'message':
+        store.set({
+          messages: [...s.messages, e.message],
+          ...(e.message.role === 'master' ? { view: 'chat' } : {}),
+        });
+        break;
+      case 'message_delta':
+        store.set({ messages: patch(s.messages, e.id, { text: e.text, pending: true }) });
+        break;
+      case 'message_done': {
+        const done = patch(s.messages, e.id, { pending: false });
+        // Drop an empty placeholder (e.g. stopped before any text arrived).
+        store.set({ messages: done.filter((m) => m.id !== e.id || m.text) });
+        break;
+      }
+      case 'mic_muted':
+        store.set({ micMuted: e.muted });
+        break;
+      case 'placement':
+        store.set({ placement: e.placement });
+        break;
+      case 'navigate':
+        store.set({ view: e.view });
+        break;
+      case 'toast':
+        // Routed by main.ts; kept here for exhaustiveness.
+        break;
+    }
+  });
+}
+
+function patch(list: ChatMessage[], id: string, p: Partial<ChatMessage>): ChatMessage[] {
+  return list.map((m) => (m.id === id ? { ...m, ...p } : m));
+}
