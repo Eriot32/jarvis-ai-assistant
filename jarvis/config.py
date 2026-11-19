@@ -22,6 +22,49 @@ DATA_DIR = os.path.join(APP_DIR, 'data')
 CONFIG_DIR = DATA_DIR  # legacy import name; everything lives in app_dir/data
 CONFIG_FILE = os.path.join(DATA_DIR, 'config.json')
 
+DEFAULT_APPEARANCE = {
+    'mode': 'solid',            # 'solid' | 'frosted' | 'transparent'
+    'opacity': 100,             # 50..100 (%)
+    'blur': 0,                  # 0..30 (px)
+    'ambient_glow': True,
+    'glass_border': True,
+    'gradient_intensity': 70,   # 0..100 (%)
+    'motion': 'full',           # 'full' | 'reduced' | 'minimal'
+}
+
+
+def normalize_appearance(raw):
+    """Clamp and sanitize appearance settings against DEFAULT_APPEARANCE."""
+    base = DEFAULT_APPEARANCE.copy()
+    if not isinstance(raw, dict):
+        return base
+    mode = str(raw.get('mode', base['mode'])).strip().lower()
+    if mode in ('solid', 'frosted', 'transparent'):
+        base['mode'] = mode
+    try:
+        base['opacity'] = max(50, min(100, int(round(float(raw.get('opacity', base['opacity']))))))
+    except (TypeError, ValueError):
+        pass
+    try:
+        base['blur'] = max(0, min(30, int(round(float(raw.get('blur', base['blur']))))))
+    except (TypeError, ValueError):
+        pass
+    if 'ambient_glow' in raw:
+        base['ambient_glow'] = bool(raw['ambient_glow'])
+    if 'glass_border' in raw:
+        base['glass_border'] = bool(raw['glass_border'])
+    try:
+        base['gradient_intensity'] = max(
+            0, min(100, int(round(float(raw.get('gradient_intensity', base['gradient_intensity'])))))
+        )
+    except (TypeError, ValueError):
+        pass
+    motion = str(raw.get('motion', base['motion'])).strip().lower()
+    if motion in ('full', 'reduced', 'minimal'):
+        base['motion'] = motion
+    return base
+
+
 DEFAULT_CONFIG = {
     'provider': '',
     # M2.1: empty provider = explicit setup state. Nothing is preselected;
@@ -66,6 +109,7 @@ DEFAULT_CONFIG = {
     # "open Discord gaming".
     'whatsapp_contacts': {},
     'discord_channels': {},
+    'appearance': DEFAULT_APPEARANCE.copy(),
 }
 
 DATA_README_TEXT = '''data/ - everything J.A.R.V.I.S. owns
@@ -112,6 +156,7 @@ def load_config():
             with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
                 user_config = json.load(f)
             merged = {**DEFAULT_CONFIG, **user_config}
+            merged['appearance'] = normalize_appearance(user_config.get('appearance'))
             # Always ensure base_url uses 127.0.0.1 to avoid localhost DNS delays
             if 'localhost' in merged.get('base_url', ''):
                 merged['base_url'] = merged['base_url'].replace('localhost', '127.0.0.1')

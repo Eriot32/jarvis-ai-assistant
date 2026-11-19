@@ -1,7 +1,9 @@
 import './styles.css';
 import { h, icon } from './dom';
-import { Store, initialAppState } from './state/store';
+import { Store, initialAppState, type ViewTab } from './state/store';
 import { bindBackend } from './state/bind-backend';
+import { applyAppearanceToDom, normalizeAppearance } from './state/appearance';
+import { createViewTransitionController } from './state/view-transition';
 import { createBackend } from './services/backend';
 import { AudioFeed, MockAudioProducer } from './services/audio-feed';
 import { createSidebar } from './components/sidebar';
@@ -17,13 +19,14 @@ import { mountDemoPanel } from './components/demo-panel';
 async function boot(): Promise<void> {
   const root = document.getElementById('app')!;
   const store = new Store(initialAppState());
+  applyAppearanceToDom(store.get().appearance);
+
   const backend = await createBackend();
   const feed = new AudioFeed();
   // Real PyWebView backend pushes live RMS/FFT frames via window.__jarvisAudio.
   // MockBackend (browser dev / ?demo=1) uses MockAudioProducer.
   const producer = backend.kind === 'mock' ? new MockAudioProducer(feed) : null;
 
-  // Phase 3 entry point: Python pushes transient band frames here.
   (window as unknown as { __jarvisAudio: (f: unknown) => void }).__jarvisAudio = (f) =>
     feed.push(f as Parameters<AudioFeed['push']>[0]);
 
@@ -72,10 +75,61 @@ async function boot(): Promise<void> {
   root.replaceChildren(shell, drawer.el);
   mountToasts(root);
 
-  store.subscribe((s) => {
+  // ------------------------------------------------------------------
+  // Bidirectional Composite Transition (Home <-> Conversation)
+  // ------------------------------------------------------------------
+  let renderedView: ViewTab = store.get().view;
+  workspace.dataset.view = renderedView;
+  const viewTransition = createViewTransitionController({
+    workspace,
+    centerColumn,
+    avatarStage: stage,
+    heroGreeting,
+    chatCol,
+    composer,
+    quickCards,
+  });
+
+  store.subscribe((s, prev) => {
     workspace.dataset.placement = s.placement;
-    workspace.dataset.view = s.view;
     shell.inert = s.settingsOpen;
+    if (s.appearance !== prev.appearance) {
+      applyAppearanceToDom(s.appearance);
+    }
+    if (s.view !== renderedView) {
+      const prevView = renderedView;
+      renderedView = s.view;
+      viewTransition.transition(prevView, s.view, {
+        ready: s.ready,
+        placement: s.placement,
+        motion: s.appearance.motion,
+      });
+    }
+  });
+
+  if (typeof window.matchMedia === 'function') {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    mq.addEventListener?.('change', () => applyAppearanceToDom(store.get().appearance));
+  }
+
+  // Global keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'k') {
+        e.preventDefault();
+        if (store.get().settingsOpen) drawer.close();
+        void backend.createConversation().catch(() => {
+          store.set({ view: 'home' });
+        });
+        const textarea = composer.querySelector<HTMLTextAreaElement>('.composer-input');
+        setTimeout(() => textarea?.focus(), 60);
+      } else if (k === ',') {
+        e.preventDefault();
+        if (store.get().settingsOpen) drawer.close();
+        else drawer.open();
+      }
+    }
   });
 
   const params = new URLSearchParams(location.search);
@@ -85,8 +139,20 @@ async function boot(): Promise<void> {
 
   try {
     const init = await backend.getInitialState();
+    const appearance = normalizeAppearance(init.appearance);
+    applyAppearanceToDom(appearance);
     const hasConversation = init.messages.some((m) => m.role === 'master');
-    store.set({ ...init, view: hasConversation ? 'chat' : 'home', ready: true });
+    const initialView: ViewTab = hasConversation ? 'chat' : 'home';
+    renderedView = initialView;
+    workspace.dataset.view = initialView;
+    store.set({
+      ...init,
+      appearance,
+      conversations: init.conversations ?? [],
+      activeConversationId: init.activeConversationId ?? null,
+      view: initialView,
+      ready: true,
+    });
     if (!init.configured) {
       setTimeout(() => drawer.open(), 250);
     }

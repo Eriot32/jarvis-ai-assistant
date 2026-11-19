@@ -1,7 +1,11 @@
 import type {
+  AppearanceResult,
+  AppearanceSettings,
   Backend,
   BackendEvent,
   ChatMessage,
+  ConversationDetail,
+  ConversationSummary,
   InitialState,
   OpResult,
   Placement,
@@ -9,6 +13,10 @@ import type {
   ServiceSettingsInput,
   StatusKey,
 } from '../types';
+import { DEFAULT_APPEARANCE, normalizeAppearance } from '../state/appearance';
+
+const APPEARANCE_STORAGE_KEY = 'jarvis.mock.appearance.v1';
+const HISTORY_STORAGE_KEY = 'jarvis.mock.history.v1';
 
 const PROVIDERS = [
   { id: 'openai', label: 'OpenAI' },
@@ -27,9 +35,15 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let seq = 0;
 const nextId = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
 
+function deriveTitle(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return 'New conversation';
+  return clean.length <= 48 ? clean : `${clean.slice(0, 47).trimEnd()}…`;
+}
+
 /**
- * Typed stand-in for the Python bridge. Simulates timing and state
- * transitions only; it never touches real audio, keys, or apps.
+ * Typed stand-in for the Python bridge. Simulates timing, state transitions,
+ * and localStorage-persisted chat history for browser dev & visual QA.
  */
 export class MockBackend implements Backend {
   readonly kind = 'mock' as const;
@@ -37,6 +51,8 @@ export class MockBackend implements Backend {
   private muted = false;
   private generating = false;
   private cancel = false;
+  private activeConversationId: string | null = null;
+  private conversations: ConversationDetail[] = [];
   private settings: ServiceSettings = {
     provider: 'openrouter',
     model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
@@ -47,6 +63,10 @@ export class MockBackend implements Backend {
     providers: PROVIDERS,
     dataDir: 'C:\\Users\\Master\\AppData\\Local\\Jarvis\\data',
   };
+
+  constructor() {
+    this.conversations = this.loadHistory();
+  }
 
   on(handler: (e: BackendEvent) => void): () => void {
     this.handlers.add(handler);
@@ -65,8 +85,67 @@ export class MockBackend implements Backend {
     return this.muted ? 'MIC_MUTED' : 'IDLE_LISTENING';
   }
 
+  private defaultGreeting(): ChatMessage[] {
+    return [{ id: nextId(), role: 'jarvis', text: "Hi, Master. I'm here and ready whenever you are." }];
+  }
+
+  private loadHistory(): ConversationDetail[] {
+    try {
+      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  }
+
+  private saveHistory(): void {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(this.conversations));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private toSummary(c: ConversationDetail, matchExcerpt?: string): ConversationSummary {
+    const last = c.messages[c.messages.length - 1];
+    return {
+      id: c.id,
+      title: c.title,
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+      lastMessageAt: c.lastMessageAt,
+      isPinned: c.isPinned,
+      isArchived: c.isArchived,
+      mode: c.mode,
+      messageCount: c.messages.length,
+      preview: last?.text ?? '',
+      ...(matchExcerpt !== undefined ? { matchExcerpt } : {}),
+    };
+  }
+
+  private sortedSummaries(): ConversationSummary[] {
+    return [...this.conversations]
+      .sort((a, b) => {
+        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+        return (b.lastMessageAt || b.updatedAt).localeCompare(a.lastMessageAt || a.updatedAt);
+      })
+      .map((c) => this.toSummary(c));
+  }
+
+  private emitConversations(): void {
+    this.emit({
+      type: 'conversations',
+      conversations: this.sortedSummaries(),
+      activeConversationId: this.activeConversationId,
+    });
+  }
+
   async getInitialState(): Promise<InitialState> {
-    await wait(120);
+    await wait(80);
     return {
       status: 'IDLE_LISTENING',
       micMuted: this.muted,
@@ -74,7 +153,10 @@ export class MockBackend implements Backend {
       selectedSpeaker: 'Windows Default',
       placement: 'center',
       configured: true,
-      messages: [{ id: nextId(), role: 'jarvis', text: "Hi, Master. I'm here and ready whenever you are." }],
+      messages: this.defaultGreeting(),
+      appearance: this.loadSavedAppearance(),
+      conversations: this.sortedSummaries(),
+      activeConversationId: this.activeConversationId,
     };
   }
 
@@ -84,67 +166,214 @@ export class MockBackend implements Backend {
     if (this.generating) return { ok: false, message: 'A response is already running.' };
     this.generating = true;
     this.cancel = false;
-    this.emit({ type: 'message', message: { id: nextId(), role: 'master', text: clean } });
+
+    const now = new Date().toISOString();
+    let conv = this.conversations.find((c) => c.id === this.activeConversationId);
+    if (!conv) {
+      conv = {
+        id: `conv_${nextId()}`,
+        title: deriveTitle(clean),
+        createdAt: now,
+        updatedAt: now,
+        lastMessageAt: now,
+        isPinned: false,
+        messageCount: 0,
+        preview: clean,
+        messages: [],
+      };
+      this.conversations.unshift(conv);
+      this.activeConversationId = conv.id;
+    } else if (conv.title === 'New conversation') {
+      conv.title = deriveTitle(clean);
+    }
+
+    const userMsg: ChatMessage = { id: nextId(), role: 'master', text: clean, status: 'complete', createdAt: now };
+    conv.messages.push(userMsg);
+    conv.updatedAt = now;
+    conv.lastMessageAt = now;
+    this.saveHistory();
+
+    this.emit({ type: 'message', message: userMsg });
     this.emit({ type: 'generating', active: true });
     this.status('AGENT_THINKING');
 
     const id = nextId();
-    const pending: ChatMessage = { id, role: 'jarvis', text: '', pending: true };
+    const pending: ChatMessage = { id, role: 'jarvis', text: '', pending: true, status: 'streaming', createdAt: now };
+    conv.messages.push(pending);
+    this.saveHistory();
     this.emit({ type: 'message', message: pending });
-    void this.stream(id, this.fakeReply(clean));
+    this.emitConversations();
+
+    void this.stream(conv.id, id, this.fakeReply(clean));
     return { ok: true, message: 'Sent.' };
   }
 
-  private fakeReply(text: string): string {
-    if (/calc|[\d)]\s*[-+*/%]/i.test(text)) {
-      return 'Certainly, Master. 450 % 60 is 30, and 60 × 50 is 3,000, so the result is 30 × 3,000 = 90,000.';
+  private fakeReply(prompt: string): string {
+    if (/code|typescript|snippet|hello/i.test(prompt)) {
+      return `Right away, Master. Here is a quick example:\n\`\`\`ts\nconst greet = (name: string) => \`Hello, \${name}!\`;\nconsole.log(greet('Master'));\n\`\`\``;
     }
-    return `Understood, Master. This is a mock reply to “${text.slice(0, 60)}”.`;
+    return `Right away, Master. I received "${prompt.slice(0, 80)}" and saved it to your local conversation history.`;
   }
 
-  private async stream(id: string, reply: string): Promise<void> {
-    await wait(900);
-    if (this.cancel) return this.finish(id, true);
+  private async stream(convId: string, id: string, full: string): Promise<void> {
+    await wait(320);
+    if (this.cancel) return;
     this.status('SPEAKING');
-    const words = reply.split(' ');
     let acc = '';
-    for (const w of words) {
-      if (this.cancel) return this.finish(id, true);
-      acc += (acc ? ' ' : '') + w;
-      this.emit({ type: 'message_delta', id, text: acc });
-      await wait(70 + Math.random() * 60);
+    for (const word of full.split(' ')) {
+      if (this.cancel) return;
+      acc += (acc ? ' ' : '') + word;
+      const conv = this.conversations.find((c) => c.id === convId);
+      const msg = conv?.messages.find((m) => m.id === id);
+      if (msg) msg.text = acc;
+      if (this.activeConversationId === convId) {
+        this.emit({ type: 'message_delta', id, text: acc });
+      }
+      await wait(32);
     }
-    await wait(600);
-    this.finish(id, false);
-  }
-
-  private finish(id: string, stopped: boolean): void {
-    this.emit({ type: 'message_done', id });
+    const conv = this.conversations.find((c) => c.id === convId);
+    const msg = conv?.messages.find((m) => m.id === id);
+    if (msg) {
+      msg.text = acc;
+      msg.pending = false;
+      msg.status = 'complete';
+    }
+    if (conv) {
+      conv.updatedAt = new Date().toISOString();
+      conv.lastMessageAt = conv.updatedAt;
+    }
+    this.saveHistory();
+    if (this.activeConversationId === convId) {
+      this.emit({ type: 'message_done', id });
+    }
     this.generating = false;
     this.emit({ type: 'generating', active: false });
-    this.status(stopped ? 'AGENT_STOPPED' : this.restingStatus());
-    if (stopped) setTimeout(() => !this.generating && this.status(this.restingStatus()), 1500);
+    this.emitConversations();
+    await wait(450);
+    if (!this.generating) this.status(this.restingStatus());
   }
 
   async stopGeneration(): Promise<OpResult> {
     if (!this.generating) return { ok: false, message: 'Nothing to stop.' };
     this.cancel = true;
-    this.status('AGENT_STOPPING');
-    return { ok: true, message: 'Stopping.' };
+    this.generating = false;
+    this.status('AGENT_STOPPED');
+    this.emit({ type: 'generating', active: false });
+    const conv = this.conversations.find((c) => c.id === this.activeConversationId);
+    if (conv) {
+      for (const m of conv.messages) {
+        if (m.pending) {
+          m.pending = false;
+          m.status = 'interrupted';
+          this.emit({ type: 'message_done', id: m.id });
+        }
+      }
+      const stopMsg: ChatMessage = { id: nextId(), role: 'jarvis', text: 'Task stopped, Master.', status: 'interrupted' };
+      conv.messages.push(stopMsg);
+      this.saveHistory();
+      this.emit({ type: 'message', message: stopMsg });
+    }
+    this.emitConversations();
+    await wait(300);
+    this.status(this.restingStatus());
+    return { ok: true, message: 'Stopped.' };
+  }
+
+  async createConversation(): Promise<OpResult & { conversationId?: string | null; messages?: ChatMessage[] }> {
+    if (this.generating) await this.stopGeneration();
+    this.activeConversationId = null;
+    const greeting = this.defaultGreeting();
+    this.emit({ type: 'conversation_loaded', conversationId: null, messages: greeting, view: 'home' });
+    this.emitConversations();
+    return { ok: true, message: 'New conversation.', conversationId: null, messages: greeting };
+  }
+
+  async listConversations(query?: string): Promise<ConversationSummary[]> {
+    if (query && query.trim()) return this.searchConversations(query);
+    return this.sortedSummaries();
+  }
+
+  async searchConversations(query: string): Promise<ConversationSummary[]> {
+    const q = query.trim().toLowerCase();
+    if (!q) return this.sortedSummaries();
+    const out: ConversationSummary[] = [];
+    for (const c of this.conversations) {
+      const titleHit = c.title.toLowerCase().includes(q);
+      const msgHit = [...c.messages].reverse().find((m) => m.text.toLowerCase().includes(q));
+      if (titleHit || msgHit) {
+        out.push(this.toSummary(c, msgHit ? msgHit.text.slice(0, 72) : undefined));
+      }
+    }
+    return out;
+  }
+
+  async getConversation(conversationId: string): Promise<OpResult & { conversation?: ConversationDetail }> {
+    const conv = this.conversations.find((c) => c.id === conversationId);
+    if (!conv) return { ok: false, message: 'Conversation not found.' };
+    if (this.generating) await this.stopGeneration();
+    this.activeConversationId = conv.id;
+    const msgs = conv.messages.map((m) => ({ ...m }));
+    this.emit({
+      type: 'conversation_loaded',
+      conversationId: conv.id,
+      messages: msgs,
+      view: msgs.length ? 'chat' : 'home',
+    });
+    this.emitConversations();
+    return { ok: true, message: 'Loaded.', conversation: { ...conv, messages: msgs } };
+  }
+
+  async renameConversation(
+    conversationId: string,
+    title: string,
+  ): Promise<OpResult & { conversation?: ConversationSummary }> {
+    const conv = this.conversations.find((c) => c.id === conversationId);
+    if (!conv) return { ok: false, message: 'Conversation not found.' };
+    conv.title = deriveTitle(title);
+    conv.updatedAt = new Date().toISOString();
+    this.saveHistory();
+    this.emitConversations();
+    return { ok: true, message: 'Renamed.', conversation: this.toSummary(conv) };
+  }
+
+  async pinConversation(
+    conversationId: string,
+    pinned: boolean,
+  ): Promise<OpResult & { conversation?: ConversationSummary }> {
+    const conv = this.conversations.find((c) => c.id === conversationId);
+    if (!conv) return { ok: false, message: 'Conversation not found.' };
+    conv.isPinned = pinned;
+    conv.updatedAt = new Date().toISOString();
+    this.saveHistory();
+    this.emitConversations();
+    return { ok: true, message: pinned ? 'Pinned.' : 'Unpinned.', conversation: this.toSummary(conv) };
+  }
+
+  async deleteConversation(conversationId: string): Promise<OpResult> {
+    const idx = this.conversations.findIndex((c) => c.id === conversationId);
+    if (idx < 0) return { ok: false, message: 'Conversation not found.' };
+    const wasActive = this.activeConversationId === conversationId;
+    if (wasActive && this.generating) await this.stopGeneration();
+    this.conversations.splice(idx, 1);
+    this.saveHistory();
+    if (wasActive) {
+      this.activeConversationId = null;
+      this.emit({ type: 'conversation_loaded', conversationId: null, messages: this.defaultGreeting(), view: 'home' });
+    }
+    this.emitConversations();
+    return { ok: true, message: 'Deleted.' };
   }
 
   async pushToTalk(): Promise<OpResult> {
-    if (this.muted) return { ok: false, message: 'Microphone is muted.' };
+    if (this.generating) return { ok: false, message: 'Busy, Master.' };
     this.status('LISTENING_COMMAND');
-    await wait(2600);
-    this.status('PROCESSING_AUDIO');
-    await wait(700);
+    await wait(1400);
     this.status(this.restingStatus());
     return { ok: true, message: 'No speech detected (mock).' };
   }
 
   async setMicMuted(muted: boolean): Promise<OpResult & { muted: boolean }> {
-    await wait(150);
+    await wait(120);
     this.muted = muted;
     this.emit({ type: 'mic_muted', muted });
     if (!this.generating) this.status(this.restingStatus());
@@ -154,42 +383,42 @@ export class MockBackend implements Backend {
   async testMicrophone(): Promise<OpResult> {
     if (this.muted) return { ok: false, message: 'Unmute the microphone first.' };
     this.status('LISTENING_COMMAND');
-    await wait(1200);
+    await wait(1000);
     this.status(this.restingStatus());
     return { ok: true, message: 'Microphone OK — peak level 62% (mock).' };
   }
 
   async setSpeaker(name: string): Promise<OpResult> {
-    await wait(100);
+    await wait(80);
     return { ok: true, message: `Output set to ${name}.` };
   }
 
   async testVoice(): Promise<OpResult> {
     this.status('SPEAKING');
-    await wait(2200);
+    await wait(1800);
     this.status(this.restingStatus());
     return { ok: true, message: 'Voice test played.' };
   }
 
   async setPlacement(placement: Placement): Promise<OpResult> {
-    await wait(100);
+    await wait(80);
     this.emit({ type: 'placement', placement });
     return { ok: true, message: placement === 'floating' ? 'Avatar moved to floating window.' : 'Avatar docked.' };
   }
 
   async activateDashboard(): Promise<OpResult> {
-    await wait(60);
+    await wait(50);
     this.emit({ type: 'navigate', view: 'home' });
     return { ok: true, message: 'Dashboard activated.' };
   }
 
   async getServiceSettings(): Promise<ServiceSettings> {
-    await wait(80);
+    await wait(60);
     return { ...this.settings };
   }
 
   async saveServiceSettings(input: ServiceSettingsInput): Promise<OpResult> {
-    await wait(500);
+    await wait(400);
     if (!input.provider) return { ok: false, message: 'Pick a provider first.' };
     if (!input.model.trim()) return { ok: false, message: 'Model ID is required.' };
     this.settings = {
@@ -204,13 +433,45 @@ export class MockBackend implements Backend {
   }
 
   async testConnection(input: ServiceSettingsInput): Promise<OpResult> {
-    await wait(1400);
+    await wait(900);
     if (!input.model.trim()) return { ok: false, message: 'Model ID is required.' };
     return { ok: true, message: `Connected to ${input.provider} (mock).` };
   }
 
   async scanApps(): Promise<OpResult> {
-    await wait(2500);
+    await wait(1500);
     return { ok: true, message: 'Indexed 214 apps (mock).' };
+  }
+
+  private loadSavedAppearance(): AppearanceSettings {
+    try {
+      const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY);
+      if (raw) return normalizeAppearance(JSON.parse(raw));
+    } catch {
+      // ignore storage errors
+    }
+    return { ...DEFAULT_APPEARANCE };
+  }
+
+  async getAppearance(): Promise<AppearanceSettings> {
+    return this.loadSavedAppearance();
+  }
+
+  async previewAppearance(input: AppearanceSettings): Promise<AppearanceResult> {
+    return { ok: true, message: 'Preview updated.', appearance: normalizeAppearance(input), nativeBackdrop: false };
+  }
+
+  async saveAppearance(input: AppearanceSettings): Promise<AppearanceResult> {
+    const clean = normalizeAppearance(input);
+    try {
+      localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(clean));
+    } catch {
+      // ignore storage errors
+    }
+    return { ok: true, message: 'Appearance saved.', appearance: clean, nativeBackdrop: false };
+  }
+
+  async resetAppearance(): Promise<AppearanceResult> {
+    return this.saveAppearance({ ...DEFAULT_APPEARANCE });
   }
 }

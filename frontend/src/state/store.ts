@@ -1,4 +1,5 @@
-import type { ChatMessage, Placement, StatusKey } from '../types';
+import type { AppearanceSettings, ChatMessage, ConversationSummary, Placement, StatusKey } from '../types';
+import { DEFAULT_APPEARANCE } from './appearance';
 
 export type ConnectionStatus = 'unknown' | 'testing' | 'connected' | 'error';
 export type ViewTab = 'home' | 'chat';
@@ -17,6 +18,9 @@ export interface AppState {
   settingsOpen: boolean;
   connection: ConnectionStatus;
   configured: boolean;
+  appearance: AppearanceSettings;
+  conversations: ConversationSummary[];
+  activeConversationId: string | null;
 }
 
 type Listener = (state: AppState, prev: AppState) => void;
@@ -62,5 +66,8 @@ export function initialAppState(): AppState {
     settingsOpen: false,
     connection: 'unknown',
     configured: true,
+    appearance: { ...DEFAULT_APPEARANCE },
+    conversations: [],
+    activeConversationId: null,
   };
 }

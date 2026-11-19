@@ -17,7 +17,8 @@ from jarvis import app_index
 from jarvis.agent import JarvisAgent
 from jarvis.agent_controller import TaskSequence
 from jarvis.audio_visualizer import AudioVisualizerTap
-from jarvis.config import DATA_DIR, load_config, save_config
+from jarvis.config import DATA_DIR, DEFAULT_APPEARANCE, load_config, normalize_appearance, save_config
+from jarvis.history.store import ChatHistoryStore
 from jarvis.llm.credentials import CredentialStore, CredentialStoreError
 from jarvis.llm.manager import PROVIDER_LABELS, PROVIDER_REGISTRY, apply_settings
 from jarvis.translation import LANGUAGE_LABELS
@@ -86,6 +87,39 @@ class JarvisBridgeAPI:
 
     def activate_dashboard(self):
         return self._app.activate_dashboard()
+
+    def get_appearance(self):
+        return self._app.get_appearance()
+
+    def preview_appearance(self, settings):
+        return self._app.preview_appearance(settings)
+
+    def save_appearance(self, settings):
+        return self._app.save_appearance(settings)
+
+    def reset_appearance(self):
+        return self._app.reset_appearance()
+
+    def create_conversation(self):
+        return self._app.create_conversation()
+
+    def list_conversations(self, query=None):
+        return self._app.list_conversations(query)
+
+    def get_conversation(self, conversation_id):
+        return self._app.get_conversation(conversation_id)
+
+    def rename_conversation(self, conversation_id, title):
+        return self._app.rename_conversation(conversation_id, title)
+
+    def pin_conversation(self, conversation_id, pinned):
+        return self._app.pin_conversation(conversation_id, pinned)
+
+    def delete_conversation(self, conversation_id):
+        return self._app.delete_conversation(conversation_id)
+
+    def search_conversations(self, query):
+        return self._app.search_conversations(query)
 
 
 def _apply_transparent_window_style(win) -> bool:
@@ -163,13 +197,121 @@ def _apply_transparent_window_style(win) -> bool:
         return False
 
 
+def _appearance_to_camel(raw) -> dict:
+    a = normalize_appearance(raw)
+    return {
+        'mode': a['mode'],
+        'opacity': a['opacity'],
+        'blur': a['blur'],
+        'ambientGlow': a['ambient_glow'],
+        'glassBorder': a['glass_border'],
+        'gradientIntensity': a['gradient_intensity'],
+        'motion': a['motion'],
+    }
+
+
+def _appearance_from_camel(raw) -> dict:
+    if not isinstance(raw, dict):
+        return DEFAULT_APPEARANCE.copy()
+    mapped = dict(raw)
+    if 'ambientGlow' in mapped and 'ambient_glow' not in mapped:
+        mapped['ambient_glow'] = mapped['ambientGlow']
+    if 'glassBorder' in mapped and 'glass_border' not in mapped:
+        mapped['glass_border'] = mapped['glassBorder']
+    if 'gradientIntensity' in mapped and 'gradient_intensity' not in mapped:
+        mapped['gradient_intensity'] = mapped['gradientIntensity']
+    return normalize_appearance(mapped)
+
+
+def _apply_main_window_appearance(win, appearance: dict) -> bool:
+    """Apply live Windows 11 DWM backdrop (Solid / Acrylic Frosted / Transparent) to the main window.
+
+    Uses ``DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE)`` and
+    ``DwmExtendFrameIntoClientArea`` on the existing WinForms HWND without recreating
+    the window. Returns False cleanly on non-Windows or headless test environments.
+    """
+    form = getattr(win, 'native', None)
+    if form is None:
+        return False
+    try:
+        import ctypes
+        from System import Action
+        from System.Drawing import Color
+    except Exception:
+        return False
+
+    cfg = normalize_appearance(appearance)
+    mode = cfg['mode']
+    blur = int(cfg['blur'])
+    opacity = int(cfg['opacity'])
+
+    class _Margins(ctypes.Structure):
+        _fields_ = [
+            ('cxLeftWidth', ctypes.c_int),
+            ('cxRightWidth', ctypes.c_int),
+            ('cyTopHeight', ctypes.c_int),
+            ('cyBottomHeight', ctypes.c_int),
+        ]
+
+    def _configure():
+        hwnd = form.Handle.ToInt32()
+        dwmapi = ctypes.windll.dwmapi
+        wv = getattr(getattr(form, 'browser', None), 'webview', None)
+        if wv is not None:
+            try:
+                wv.DefaultBackgroundColor = Color.Transparent
+            except Exception:
+                pass
+        try:
+            dark_mode = ctypes.c_int(1)
+            dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark_mode), 4)
+        except Exception:
+            pass
+
+        if mode == 'solid' or (opacity >= 100 and blur == 0):
+            form.BackColor = Color.FromArgb(255, 11, 9, 18)
+            backdrop = ctypes.c_int(1)  # DWMSBT_NONE
+            margins = _Margins(0, 0, 0, 0)
+        elif mode == 'frosted' or blur > 0:
+            form.BackColor = Color.Black
+            backdrop = ctypes.c_int(3)  # DWMSBT_TRANSIENTWINDOW (Windows 11 Desktop Acrylic)
+            margins = _Margins(-1, -1, -1, -1)
+        else:
+            form.BackColor = Color.Black
+            backdrop = ctypes.c_int(1)  # DWMSBT_NONE
+            margins = _Margins(-1, -1, -1, -1)
+
+        try:
+            dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(backdrop), 4)
+            dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
+        except Exception:
+            pass
+        try:
+            form.Refresh()
+        except Exception:
+            pass
+
+    try:
+        if getattr(form, 'InvokeRequired', False):
+            form.Invoke(Action(_configure))
+        else:
+            _configure()
+        return True
+    except Exception as exc:
+        logger.debug('Could not apply main window DWM appearance: %s', exc)
+        return False
+
+
 class JarvisWebviewApp:
     """Owns the backend services, conversation state, and PyWebView windows."""
 
     def __init__(self, start_voice=True, speaker_cls=ButlerSpeaker,
                  mic_cls=MicrophoneManager, daemon_cls=JarvisVoiceDaemon,
-                 agent_cls=JarvisAgent, credential_store=None):
+                 agent_cls=JarvisAgent, credential_store=None,
+                 history_store=None):
         self.config = load_config()
+        self.history = history_store if history_store is not None else ChatHistoryStore()
+        self._active_conversation_id = None
         self._lock = threading.Lock()
         self._msg_seq = 0
         self._closed = False
@@ -285,14 +427,77 @@ class JarvisWebviewApp:
             self._status = status_str
         self._emit({'type': 'status', 'status': status_str})
 
-    def _append_message(self, role, text, pending=False):
-        msg = {'id': self._next_id(), 'role': role, 'text': text}
+    def _append_message(self, role, text, pending=False, message_id=None, status=None):
+        msg = {'id': message_id or self._next_id(), 'role': role, 'text': text}
         if pending:
             msg['pending'] = True
+        if status:
+            msg['status'] = status
         with self._lock:
             self._messages.append(msg)
         self._emit({'type': 'message', 'message': dict(msg)})
         return msg['id']
+
+    def _default_greeting_messages(self):
+        return [
+            {
+                'id': self._next_id(),
+                'role': 'jarvis',
+                'text': "Hi, Master. I’m here and ready whenever you are.",
+            }
+        ]
+
+    def _sync_agent_context(self, messages):
+        """Rebuild agent conversation_history strictly from the active conversation's messages."""
+        if not hasattr(self.agent, 'conversation_history'):
+            return
+        rebuilt = []
+        for m in messages:
+            role = m.get('role')
+            text = str(m.get('text') or '').strip()
+            if not text or m.get('pending'):
+                continue
+            if role == 'master':
+                rebuilt.append({'role': 'user', 'content': text})
+            elif role == 'jarvis':
+                rebuilt.append({'role': 'assistant', 'content': text})
+        self.agent.conversation_history = rebuilt
+
+    def _emit_conversations_changed(self):
+        try:
+            items = self.history.list_conversations()
+        except Exception:
+            items = []
+        with self._lock:
+            active_id = self._active_conversation_id
+        self._emit({
+            'type': 'conversations',
+            'conversations': items,
+            'activeConversationId': active_id,
+        })
+
+    def _cancel_inflight_for_switch(self):
+        """Safely cancel any running generation before switching or resetting conversations."""
+        with self._lock:
+            if not self._is_busy:
+                return
+            cancel = self._agent_cancel
+            self.task_sequence.next()
+            self._is_busy = False
+            self._agent_cancel = None
+            pending_msgs = [dict(m) for m in self._messages if m.get('pending')]
+        if cancel is not None:
+            cancel.set()
+        for pm in pending_msgs:
+            try:
+                if pm.get('text'):
+                    self.history.update_message(pm['id'], pm['text'], status='interrupted')
+                else:
+                    self.history.delete_message(pm['id'])
+            except Exception:
+                pass
+        self._emit({'type': 'generating', 'active': False})
+        self._set_status(self._resting_status())
 
     def _resolve_speakers(self):
         try:
@@ -322,6 +527,7 @@ class JarvisWebviewApp:
             messages = [dict(m) for m in self._messages]
             status = self._status
             placement = self._placement
+            active_conv_id = self._active_conversation_id
         return {
             'status': status,
             'micMuted': bool(self.voice_daemon.is_muted),
@@ -330,7 +536,98 @@ class JarvisWebviewApp:
             'placement': placement,
             'messages': messages,
             'configured': bool(self.agent.configured),
+            'appearance': self.get_appearance(),
+            'conversations': self.history.list_conversations(),
+            'activeConversationId': active_conv_id,
         }
+
+    # ------------------------------------------------------------------
+    # Persistent Chat History operations
+    # ------------------------------------------------------------------
+
+    def create_conversation(self):
+        self._cancel_inflight_for_switch()
+        greeting = self._default_greeting_messages()
+        with self._lock:
+            self._active_conversation_id = None
+            self._messages = greeting
+        self._sync_agent_context([])
+        self._emit({
+            'type': 'conversation_loaded',
+            'conversationId': None,
+            'messages': [dict(m) for m in greeting],
+            'view': 'home',
+        })
+        self._emit_conversations_changed()
+        return {
+            'ok': True,
+            'message': 'Started a new conversation.',
+            'conversationId': None,
+            'messages': [dict(m) for m in greeting],
+        }
+
+    def list_conversations(self, query=None):
+        return self.history.list_conversations(query=query)
+
+    def search_conversations(self, query):
+        return self.history.search_conversations(query=str(query or ''))
+
+    def get_conversation(self, conversation_id):
+        conv = self.history.get_conversation(str(conversation_id or ''))
+        if conv is None:
+            return {'ok': False, 'message': 'Conversation not found.'}
+        self._cancel_inflight_for_switch()
+        loaded_msgs = conv.get('messages') or []
+        with self._lock:
+            self._active_conversation_id = conv['id']
+            self._messages = [dict(m) for m in loaded_msgs]
+        self._sync_agent_context(loaded_msgs)
+        self._emit({
+            'type': 'conversation_loaded',
+            'conversationId': conv['id'],
+            'messages': [dict(m) for m in loaded_msgs],
+            'view': 'chat' if loaded_msgs else 'home',
+        })
+        self._emit_conversations_changed()
+        return {'ok': True, 'message': 'Conversation loaded.', 'conversation': conv}
+
+    def rename_conversation(self, conversation_id, title):
+        updated = self.history.rename_conversation(str(conversation_id or ''), str(title or ''))
+        if updated is None:
+            return {'ok': False, 'message': 'Conversation not found.'}
+        self._emit_conversations_changed()
+        return {'ok': True, 'message': 'Conversation renamed.', 'conversation': updated}
+
+    def pin_conversation(self, conversation_id, pinned):
+        updated = self.history.pin_conversation(str(conversation_id or ''), bool(pinned))
+        if updated is None:
+            return {'ok': False, 'message': 'Conversation not found.'}
+        self._emit_conversations_changed()
+        return {'ok': True, 'message': 'Conversation updated.', 'conversation': updated}
+
+    def delete_conversation(self, conversation_id):
+        target_id = str(conversation_id or '')
+        with self._lock:
+            deleting_active = self._active_conversation_id == target_id
+        if deleting_active:
+            self._cancel_inflight_for_switch()
+        deleted = self.history.delete_conversation(target_id)
+        if not deleted:
+            return {'ok': False, 'message': 'Conversation not found.'}
+        if deleting_active:
+            greeting = self._default_greeting_messages()
+            with self._lock:
+                self._active_conversation_id = None
+                self._messages = greeting
+            self._sync_agent_context([])
+            self._emit({
+                'type': 'conversation_loaded',
+                'conversationId': None,
+                'messages': [dict(m) for m in greeting],
+                'view': 'home',
+            })
+        self._emit_conversations_changed()
+        return {'ok': True, 'message': 'Conversation deleted.'}
 
     def send_message(self, text):
         clean = str(text or '').strip()
@@ -346,10 +643,26 @@ class JarvisWebviewApp:
             seq = self.task_sequence.next()
             cancel_event = threading.Event()
             self._agent_cancel = cancel_event
+            conv_id = self._active_conversation_id
 
-        self._append_message('master', text)
+        if conv_id is None:
+            created = self.history.create_conversation(
+                provider=self.config.get('provider') or None,
+                model=self.config.get('model') or None,
+            )
+            conv_id = created['id']
+            with self._lock:
+                self._active_conversation_id = conv_id
+
+        saved_user = self.history.append_message(conv_id, 'master', text, status='complete')
+        self._append_message('master', text, message_id=saved_user['id'], status='complete')
         self._emit({'type': 'generating', 'active': True})
-        pending_id = self._append_message('jarvis', '', pending=True)
+
+        saved_pending = self.history.append_message(conv_id, 'jarvis', '', status='streaming')
+        pending_id = self._append_message(
+            'jarvis', '', pending=True, message_id=saved_pending['id'], status='streaming'
+        )
+        self._emit_conversations_changed()
         self._set_status('AGENT_THINKING')
 
         def _on_tool(tool_name, _args):
@@ -362,6 +675,7 @@ class JarvisWebviewApp:
 
         def _worker():
             start_time = time.time()
+            failed = False
             try:
                 response = self.agent.process(
                     text,
@@ -373,32 +687,44 @@ class JarvisWebviewApp:
                 )
                 spoken_response = self.agent.last_spoken_response or response
             except Exception as exc:
+                failed = True
                 logger.warning('Command processing error: %s', exc)
                 response = f'I ran into an unexpected issue, Master: {exc}'
                 spoken_response = 'I ran into an unexpected issue, Master.'
             duration = time.time() - start_time
-            self._render_resolution(seq, pending_id, response, duration, spoken_response)
+            self._render_resolution(seq, conv_id, pending_id, response, duration, spoken_response, failed=failed)
 
         threading.Thread(target=_worker, daemon=True).start()
-        return {'ok': True, 'message': 'Sent.'}
+        return {'ok': True, 'message': 'Sent.', 'conversationId': conv_id}
 
-    def _render_resolution(self, seq, pending_id, response, duration, spoken_response=None):
+    def _render_resolution(self, seq, conv_id, pending_id, response, duration, spoken_response=None, failed=False):
         if not self.task_sequence.is_current(seq):
             return
         formatted = f'{response}  ({duration:.1f}s)'
+        msg_status = 'failed' if failed else 'complete'
+        try:
+            self.history.update_message(pending_id, formatted, status=msg_status)
+        except Exception:
+            pass
+
         with self._lock:
-            for msg in self._messages:
-                if msg['id'] == pending_id:
-                    msg['text'] = formatted
-                    msg.pop('pending', None)
-                    break
+            is_still_active = self._active_conversation_id == conv_id
+            if is_still_active:
+                for msg in self._messages:
+                    if msg['id'] == pending_id:
+                        msg['text'] = formatted
+                        msg['status'] = msg_status
+                        msg.pop('pending', None)
+                        break
             self._is_busy = False
             self._agent_cancel = None
 
-        self._emit({'type': 'message_delta', 'id': pending_id, 'text': formatted})
-        self._emit({'type': 'message_done', 'id': pending_id})
-        self._emit({'type': 'generating', 'active': False})
+        if is_still_active:
+            self._emit({'type': 'message_delta', 'id': pending_id, 'text': formatted})
+            self._emit({'type': 'message_done', 'id': pending_id})
         self._set_status(self._resting_status())
+        self._emit_conversations_changed()
+        self._emit({'type': 'generating', 'active': False})
         try:
             self.speaker.speak_async(spoken_response or response)
         except Exception:
@@ -412,18 +738,40 @@ class JarvisWebviewApp:
             self.task_sequence.next()
             self._is_busy = False
             self._agent_cancel = None
-            pending_ids = [m['id'] for m in self._messages if m.get('pending')]
+            conv_id = self._active_conversation_id
+            pending_msgs = [dict(m) for m in self._messages if m.get('pending')]
+            pending_ids = [m['id'] for m in pending_msgs]
             self._messages = [m for m in self._messages if not m.get('pending') or m.get('text')]
             for m in self._messages:
+                if m.get('pending'):
+                    m['status'] = 'interrupted'
                 m.pop('pending', None)
 
         if cancel is not None:
             cancel.set()
+        for pm in pending_msgs:
+            try:
+                if pm.get('text'):
+                    self.history.update_message(pm['id'], pm['text'], status='interrupted')
+                else:
+                    self.history.delete_message(pm['id'])
+            except Exception:
+                pass
         self._set_status('AGENT_STOPPING')
         for pid in pending_ids:
             self._emit({'type': 'message_done', 'id': pid})
-        self._append_message('jarvis', 'Task stopped, Master.')
+        stopped_id = None
+        if conv_id is not None:
+            try:
+                saved_stop = self.history.append_message(
+                    conv_id, 'jarvis', 'Task stopped, Master.', status='interrupted'
+                )
+                stopped_id = saved_stop['id']
+            except Exception:
+                pass
+        self._append_message('jarvis', 'Task stopped, Master.', message_id=stopped_id, status='interrupted')
         self._emit({'type': 'generating', 'active': False})
+        self._emit_conversations_changed()
         self._set_status(self._resting_status())
         return {'ok': True, 'message': 'Task stopped, Master.'}
 
@@ -722,6 +1070,38 @@ class JarvisWebviewApp:
         )
         return {'ok': bool(ok), 'message': str(msg)}
 
+    def get_appearance(self):
+        return _appearance_to_camel(self.config.get('appearance'))
+
+    def preview_appearance(self, settings):
+        cfg = _appearance_from_camel(settings)
+        native_applied = False
+        if self._main_window is not None:
+            native_applied = _apply_main_window_appearance(self._main_window, cfg)
+        return {
+            'ok': True,
+            'message': 'Appearance preview updated.',
+            'appearance': _appearance_to_camel(cfg),
+            'nativeBackdrop': native_applied,
+        }
+
+    def save_appearance(self, settings):
+        cfg = _appearance_from_camel(settings)
+        self.config['appearance'] = cfg
+        save_config(self.config)
+        native_applied = False
+        if self._main_window is not None:
+            native_applied = _apply_main_window_appearance(self._main_window, cfg)
+        return {
+            'ok': True,
+            'message': 'Appearance saved.',
+            'appearance': _appearance_to_camel(cfg),
+            'nativeBackdrop': native_applied,
+        }
+
+    def reset_appearance(self):
+        return self.save_appearance(DEFAULT_APPEARANCE.copy())
+
     def scan_apps(self):
         with self._lock:
             if self._scan_busy:
@@ -853,6 +1233,9 @@ def run_webview_app(start_voice=True):
         background_color='#0b0912',
     )
     app._main_window = win
+    win.events.loaded += lambda: _apply_main_window_appearance(
+        win, app.config.get('appearance')
+    )
     win.events.shown += lambda: threading.Thread(
         target=app.start_background_services, daemon=True
     ).start()

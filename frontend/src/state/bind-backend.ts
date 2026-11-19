@@ -36,6 +36,19 @@ export function bindBackend(store: Store, backend: Backend): () => void {
       case 'navigate':
         store.set({ view: e.view });
         break;
+      case 'conversations':
+        store.set({
+          conversations: e.conversations,
+          activeConversationId: e.activeConversationId,
+        });
+        break;
+      case 'conversation_loaded':
+        store.set({
+          activeConversationId: e.conversationId,
+          messages: e.messages,
+          view: e.view,
+        });
+        break;
       case 'toast':
         // Routed by main.ts; kept here for exhaustiveness.
         break;
