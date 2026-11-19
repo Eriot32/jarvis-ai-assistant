@@ -272,6 +272,12 @@ class ButlerSpeaker:
         if not pcm_bytes:
             return False
 
+        if self._on_pcm_buffer:
+            try:
+                self._on_pcm_buffer(pcm_bytes, sample_rate, channels, bits)
+            except Exception:
+                pass
+
         wfx = _WAVEFORMATEX()
         wfx.wFormatTag = _WAVE_FORMAT_PCM
         wfx.nChannels = channels
@@ -726,7 +732,7 @@ class MicrophoneManager:
             logging.getLogger('jarvis.voice').warning(f'Mic test error on dev #{self.device_index}: {e}')
             return 0.0, 0, 32767
 
-    def capture_utterance(self, max_seconds=7.0, silence_timeout=1.2, meter_callback=None):
+    def capture_utterance(self, max_seconds=7.0, silence_timeout=1.2, meter_callback=None, chunk_callback=None):
         """
         Captures speech, dynamically notifying a meter callback for UI responsiveness.
         """
@@ -757,6 +763,11 @@ class MicrophoneManager:
 
                     if meter_callback:
                         meter_callback(rms)
+                    if chunk_callback:
+                        try:
+                            chunk_callback(chunk, self.SAMPLE_RATE)
+                        except Exception:
+                            pass
 
                     if rms > 140:
                         speech_detected = True
@@ -852,13 +863,14 @@ class JarvisVoiceDaemon:
     ]
 
     def __init__(self, mic_manager, speaker=None, on_wake=None, on_command=None, on_status=None, on_meter=None,
-                 muted=False, wake_words=None):
+                 muted=False, wake_words=None, on_chunk=None):
         self.mic = mic_manager
         self.speaker = speaker or ButlerSpeaker()
         self.on_wake = on_wake
         self.on_command = on_command
         self.on_status = on_status
         self.on_meter = on_meter
+        self.on_chunk = on_chunk
         # Wake words come from data/config.json (lowercased); the class list is
         # only the shipped fallback when a config has none.
         self.WAKE_WORDS_ACTIVE = [w.lower() for w in (wake_words or self.WAKE_WORDS)]
@@ -928,7 +940,8 @@ class JarvisVoiceDaemon:
                 audio = self.mic.capture_utterance(
                     max_seconds=6.0,
                     silence_timeout=1.0,
-                    meter_callback=self.on_meter
+                    meter_callback=self.on_meter,
+                    chunk_callback=self.on_chunk,
                 )
                 if not audio or not self._is_active:
                     continue
@@ -987,7 +1000,8 @@ class JarvisVoiceDaemon:
                         cmd_audio = self.mic.capture_utterance(
                             max_seconds=8.0,
                             silence_timeout=1.4,
-                            meter_callback=self.on_meter
+                            meter_callback=self.on_meter,
+                            chunk_callback=self.on_chunk,
                         )
                         cmd_text = self.mic.transcribe(cmd_audio)
                         if cmd_text:

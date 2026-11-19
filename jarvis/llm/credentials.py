@@ -11,8 +11,69 @@ import threading
 
 try:
     import keyring
-except ImportError:  # fail closed below; never a plaintext fallback
+except ImportError:  # fall back to native pywin32 Windows Credential Manager
     keyring = None
+
+try:
+    import win32cred
+except ImportError:
+    win32cred = None
+
+
+class _Win32CredBackend:
+    """Native Windows Credential Manager backend via pywin32 (win32cred).
+
+    Used automatically when `keyring` is not installed, storing generic
+    credentials in the Windows Credential Manager under `<service>:<username>`.
+    """
+
+    @staticmethod
+    def _target(service, username):
+        return f'{service}:{username}'
+
+    @classmethod
+    def set_password(cls, service, username, password):
+        blob = str(password)
+        cred = {
+            'Type': win32cred.CRED_TYPE_GENERIC,
+            'TargetName': cls._target(service, username),
+            'UserName': str(username),
+            'CredentialBlob': blob,
+            'Persist': win32cred.CRED_PERSIST_LOCAL_MACHINE,
+        }
+        win32cred.CredWrite(cred, 0)
+
+    @classmethod
+    def get_password(cls, service, username):
+        try:
+            cred = win32cred.CredRead(
+                cls._target(service, username),
+                win32cred.CRED_TYPE_GENERIC,
+                0,
+            )
+        except Exception:
+            return None
+        blob = cred.get('CredentialBlob')
+        if blob is None:
+            return None
+        if isinstance(blob, bytes):
+            return blob.decode('utf-16-le')
+        return str(blob)
+
+    @classmethod
+    def delete_password(cls, service, username):
+        try:
+            win32cred.CredDelete(
+                cls._target(service, username),
+                win32cred.CRED_TYPE_GENERIC,
+                0,
+            )
+        except Exception:
+            pass
+
+
+if keyring is None and win32cred is not None:
+    keyring = _Win32CredBackend
 
 SERVICE_NAME = 'J.A.R.V.I.S.'
 # Only these EXACT official endpoints qualify for automatic provider
