@@ -6,6 +6,7 @@ detection, cancellation, stale-result rejection, and error handling.
 
 The LLM and every tool are faked; no real system operation runs.
 """
+import json
 import threading
 import unittest
 from types import SimpleNamespace
@@ -13,7 +14,10 @@ from unittest import mock
 
 import jarvis.agent_controller as agent_controller_module
 from jarvis.llm.base import LLMResponse, ProviderError, ToolCall
-from jarvis.agent_controller import AgentController, TaskSequence
+from jarvis.agent_controller import (
+    FINAL_ANSWER_INSTRUCTION, WRAP_UP_INSTRUCTION, AgentController, TaskSequence)
+from jarvis.tools import TOOL_BUDGET_REFUSAL, TOOL_TURN_LIMITS, begin_turn
+from jarvis.tools import registry as tool_registry
 
 
 class FakeMessage:
@@ -342,7 +346,8 @@ class LimitAndLoopTests(AgentControllerTestBase):
     def test_agent_stops_after_iteration_limit(self):
         agent = FakeAgent(default_response=distinct_call_factory())
         reply = self.run_agent(agent, max_iterations=20)
-        self.assertEqual(len(agent.llm_calls), 20)
+        # Cap rounds plus the one tool-less final-answer attempt.
+        self.assertEqual(len(agent.llm_calls), 21)
         self.assertIn('iteration limit of 20', reply)
         self.assertEqual(self.statuses[-1], 'AGENT_ITERATION_LIMIT')
         # Not reported as complete.
@@ -351,7 +356,7 @@ class LimitAndLoopTests(AgentControllerTestBase):
     def test_iteration_limit_is_configurable(self):
         agent = FakeAgent(default_response=distinct_call_factory())
         reply = self.run_agent(agent, max_iterations=3)
-        self.assertEqual(len(agent.llm_calls), 3)
+        self.assertEqual(len(agent.llm_calls), 4)
         self.assertIn('limit of 3', reply)
 
     def test_duplicate_identical_call_is_skipped_not_redone(self):
@@ -386,7 +391,8 @@ class LimitAndLoopTests(AgentControllerTestBase):
 
         self.assertGreaterEqual(agent_controller_module.DEFAULT_MAX_ITERATIONS, 8)
         self.assertEqual(
-            len(agent.llm_calls), agent_controller_module.DEFAULT_MAX_ITERATIONS)
+            len(agent.llm_calls),
+            agent_controller_module.DEFAULT_MAX_ITERATIONS + 1)
         self.assertIn(
             f'iteration limit of {agent_controller_module.DEFAULT_MAX_ITERATIONS}',
             reply,
@@ -600,6 +606,195 @@ class StreamingControllerTests(AgentControllerTestBase):
         self.assertEqual(self.tools.calls, [])
         self.assertEqual(agent.saved, [])
         self.assertEqual(agent.conversation_history, [])
+
+
+class BudgetLoopTests(unittest.TestCase):
+    """The real dispatcher budget must stop a model that is never satisfied."""
+
+    def setUp(self):
+        self.calls = []
+        self.saved_tools = {}
+        for name in ('search_web', 'read_url', 'get_datetime'):
+            original = tool_registry._REGISTRY[name]
+            self.saved_tools[name] = original
+            tool_registry._REGISTRY[name] = tool_registry.Tool(
+                name=name, schema=original.schema, fn=self._make(name))
+        self.addCleanup(self._restore)
+        begin_turn()
+        self.statuses = []
+        self.controller = AgentController(FakeAgent())
+
+    def _make(self, name):
+        def call(**kwargs):
+            self.calls.append((name, kwargs))
+            return f'{name} result {len(self.calls)}'
+        return call
+
+    def _restore(self):
+        for name, tool in self.saved_tools.items():
+            tool_registry._REGISTRY[name] = tool
+
+    def _run(self, agent, task='vague question', max_iterations=4):
+        self.controller.agent = agent
+        return self.controller.run(
+            task, on_status=self.statuses.append,
+            max_iterations=max_iterations)
+
+    def _stepper(self, name, key):
+        state = {'n': 0}
+
+        def respond(messages):
+            if any(m.get('content') == FINAL_ANSWER_INSTRUCTION
+                   for m in messages):
+                return plain_msg('Answer from gathered information.')
+            state['n'] += 1
+            n = state['n']
+            return msg_with_calls(tool_call(
+                f'c{n}', name, json.dumps({key: f'variant {n}'})))
+        return respond
+
+    def test_search_loop_ends_with_a_real_answer_not_the_limit_message(self):
+        agent = FakeAgent(default_response=self._stepper('search_web', 'query'))
+        reply = self._run(agent)
+
+        self.assertEqual(reply, 'Answer from gathered information.')
+        self.assertEqual(len(self.calls), TOOL_TURN_LIMITS['search_web'])
+        self.assertEqual(len(agent.llm_calls), 5)
+        self.assertIsNone(agent.llm_kwargs[-1]['tools'])
+        final_messages = agent.llm_calls[-1]
+        self.assertEqual(final_messages[-1]['content'], FINAL_ANSWER_INSTRUCTION)
+        tool_texts = [m['content'] for m in final_messages
+                      if m['role'] == 'tool']
+        self.assertEqual(tool_texts.count(TOOL_BUDGET_REFUSAL), 2)
+        self.assertEqual(self.statuses[-1], 'AGENT_ITERATION_LIMIT')
+        self.assertNotIn('iteration limit', reply)
+
+    def test_read_loop_obeys_its_own_limit(self):
+        agent = FakeAgent(default_response=self._stepper('read_url', 'url'))
+        reply = self._run(agent)
+
+        self.assertEqual(reply, 'Answer from gathered information.')
+        self.assertEqual(len(self.calls), TOOL_TURN_LIMITS['read_url'])
+        self.assertEqual(len(agent.llm_calls), 5)
+
+    def test_unbudgeted_tool_runs_until_the_cap_then_final_call(self):
+        agent = FakeAgent(default_response=self._stepper(
+            'get_datetime', 'round'))
+        reply = self._run(agent)
+
+        self.assertEqual(reply, 'Answer from gathered information.')
+        self.assertEqual(len(self.calls), 4)
+        self.assertIsNone(agent.llm_kwargs[-1]['tools'])
+
+    def test_final_call_failure_returns_the_calm_fallback(self):
+        def respond(messages):
+            if any(m.get('content') == FINAL_ANSWER_INSTRUCTION
+                   for m in messages):
+                raise ProviderError('model down')
+            return msg_with_calls(
+                tool_call('c1', 'search_web', '{"query": "one"}'))
+
+        reply = self._run(FakeAgent(default_response=respond), max_iterations=2)
+
+        self.assertIn('iteration limit of 2', reply)
+        self.assertEqual(self.statuses[-1], 'AGENT_ITERATION_LIMIT')
+
+    def test_empty_final_answer_returns_the_calm_fallback(self):
+        def respond(messages):
+            if any(m.get('content') == FINAL_ANSWER_INSTRUCTION
+                   for m in messages):
+                return plain_msg('')
+            return msg_with_calls(
+                tool_call('c1', 'search_web', '{"query": "one"}'))
+
+        reply = self._run(FakeAgent(default_response=respond), max_iterations=2)
+
+        self.assertIn('iteration limit of 2', reply)
+
+    def test_wrap_up_nudge_is_sent_once_and_never_saved(self):
+        agent = FakeAgent(default_response=self._stepper(
+            'get_datetime', 'round'))
+        self._run(agent, max_iterations=4)
+
+        nudged = [call for call in agent.llm_calls
+                  if call[-1].get('content') == WRAP_UP_INSTRUCTION]
+        self.assertEqual(len(nudged), 1)
+        self.assertNotIn(WRAP_UP_INSTRUCTION,
+                         [content for _role, content in agent.saved])
+        self.assertNotIn(WRAP_UP_INSTRUCTION,
+                         [m.get('content') for m in agent.conversation_history])
+
+    def test_no_wrap_up_nudge_when_the_task_ends_early(self):
+        agent = FakeAgent(script=[plain_msg('Done, Master.')])
+        self._run(agent, max_iterations=4)
+
+        self.assertNotIn(WRAP_UP_INSTRUCTION, agent.llm_calls[0][-1].get(
+            'content', ''))
+
+    def test_budgets_reset_at_the_start_of_each_user_turn(self):
+        for _turn in range(2):
+            agent = FakeAgent(default_response=self._stepper(
+                'search_web', 'query'))
+            self._run(agent, max_iterations=3)
+
+        self.assertEqual(len(self.calls), 2 * TOOL_TURN_LIMITS['search_web'])
+
+    def test_concurrent_calls_never_exceed_the_limit(self):
+        begin_turn()
+        results = []
+        lock = threading.Lock()
+
+        def worker(index):
+            out = tool_registry.execute_tool(
+                'search_web', {'query': f'different {index}'})
+            with lock:
+                results.append(out)
+
+        threads = [threading.Thread(target=worker, args=(i,))
+                   for i in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        limit = TOOL_TURN_LIMITS['search_web']
+        self.assertEqual(len(self.calls), limit)
+        self.assertEqual(results.count(TOOL_BUDGET_REFUSAL), 8 - limit)
+
+    def test_budget_refusal_is_plain_and_leaks_nothing(self):
+        self.assertEqual(
+            TOOL_BUDGET_REFUSAL,
+            'Tool budget used for this question. Stop calling tools and answer '
+            'now from what you already have.')
+        self.assertNotIn('http', TOOL_BUDGET_REFUSAL)
+        self.assertNotIn('key', TOOL_BUDGET_REFUSAL.lower())
+
+
+class ArgumentNormalizationTests(AgentControllerTestBase):
+    def test_case_whitespace_and_trailing_punctuation_count_as_identical(self):
+        first = msg_with_calls(
+            tool_call('c1', 'search_web', '{"query": "Example  Topic"}'))
+        variant = msg_with_calls(
+            tool_call('c2', 'search_web', '{"query": " example topic. "}'))
+        agent = FakeAgent(script=[first, variant, plain_msg('Done, Master.')])
+
+        reply = self.run_agent(agent)
+
+        self.assertEqual(reply, 'Done, Master.')
+        self.assertEqual(len(self.tools.calls), 1)
+
+    def test_reordered_arguments_are_still_identical(self):
+        first = msg_with_calls(
+            tool_call('c1', 'search_web',
+                      '{"query": "example topic", "recent": true}'))
+        variant = msg_with_calls(
+            tool_call('c2', 'search_web',
+                      '{"recent": true, "query": "EXAMPLE topic"}'))
+        agent = FakeAgent(script=[first, variant, plain_msg('Done, Master.')])
+
+        self.run_agent(agent)
+
+        self.assertEqual(len(self.tools.calls), 1)
 
 
 if __name__ == '__main__':

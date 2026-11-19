@@ -25,12 +25,26 @@ from datetime import datetime
 
 from jarvis import search_answer
 from jarvis.agent import build_system_prompt
-from jarvis.tools import TOOLS, execute_tool
+from jarvis.tools import TOOLS, begin_turn, execute_tool
 from jarvis.translation import resolve_language
 
 logger = logging.getLogger('jarvis.agent_controller')
 
-DEFAULT_MAX_ITERATIONS = 20
+# One loop serves both research and multi-step actions. The per-turn tool
+# budgets do most of the limiting now, so this cap only guards runaway loops.
+DEFAULT_MAX_ITERATIONS = 10
+# Sent in a transient final turn when the iteration cap is reached: the model
+# must answer from what it already has instead of digging further.
+FINAL_ANSWER_INSTRUCTION = (
+    'Tool steps are used up. Answer now from the information already gathered. '
+    'Say plainly what you found and what is still unconfirmed.'
+)
+# Transient nudge appended once when the loop is about to run out of steps.
+WRAP_UP_INSTRUCTION = (
+    'You are almost out of steps. Wrap up and answer now from what you '
+    'already have.'
+)
+WRAP_UP_THRESHOLD = 2
 # Stop after this many consecutive rounds in which the model only repeated
 # already-completed calls; otherwise a looping model would spin until the
 # iteration limit while nothing new happens.
@@ -65,6 +79,17 @@ class TaskSequence:
             return seq == self._value
 
 
+def _normalize_arg(value):
+    """Fold trivial wording differences before duplicate-call comparison."""
+    if isinstance(value, str):
+        return ' '.join(value.split()).casefold().rstrip('.,!?;:')
+    if isinstance(value, dict):
+        return {key: _normalize_arg(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_normalize_arg(item) for item in value]
+    return value
+
+
 class AgentController:
     """Runs one autonomous agent task against the shared JarvisAgent."""
 
@@ -97,6 +122,9 @@ class AgentController:
         if not isinstance(max_iterations, int) or max_iterations < 1:
             max_iterations = DEFAULT_MAX_ITERATIONS
 
+        # One new user turn: reset the per-turn tool budgets exactly once.
+        begin_turn()
+
         cancelled = cancel_event or threading.Event()
         self._emit(on_status, 'AGENT_THINKING')
 
@@ -127,6 +155,7 @@ class AgentController:
             history_messages = []
             fallback_used = False
             forced_tool = None
+            wrap_up_sent = False
 
             def report(status_key, text):
                 self._emit(on_status, status_key)
@@ -139,6 +168,10 @@ class AgentController:
                     return "Task stopped before completion, Master."
 
                 if iteration >= max_iterations:
+                    final_text = self._final_answer(
+                        agent, task_messages, stream_delta, cancelled)
+                    if final_text:
+                        return report('AGENT_ITERATION_LIMIT', final_text)
                     return report(
                         'AGENT_ITERATION_LIMIT',
                         f"I stopped, Master: the task reached the agent iteration "
@@ -148,8 +181,15 @@ class AgentController:
 
                 iteration += 1
                 self._emit(on_status, 'AGENT_WAITING_MODEL')
+                call_messages = task_messages
+                if (not wrap_up_sent
+                        and max_iterations - iteration <= WRAP_UP_THRESHOLD):
+                    wrap_up_sent = True
+                    call_messages = task_messages + [
+                        {'role': 'user', 'content': WRAP_UP_INSTRUCTION}
+                    ]
                 response = agent._create_chat_completion(
-                    task_messages, on_delta=stream_delta,
+                    call_messages, on_delta=stream_delta,
                     cancel_event=cancelled, tool_choice=forced_tool or 'auto')
                 forced_tool = None
 
@@ -219,9 +259,11 @@ class AgentController:
                         fn_args = {}
 
                     try:
-                        call_key = (fn_name, json.dumps(fn_args, sort_keys=True, separators=(',', ':')))
+                        call_key = (fn_name, json.dumps(
+                            _normalize_arg(fn_args), sort_keys=True,
+                            separators=(',', ':')))
                     except (TypeError, ValueError):
-                        call_key = (fn_name, str(fn_args))
+                        call_key = (fn_name, str(_normalize_arg(fn_args)))
 
                     if call_key in executed_calls:
                         # Same action requested again: observe, don't redo it.
@@ -340,6 +382,26 @@ class AgentController:
         if isinstance(name, str) and name in TOOL_NAMES:
             return {'name': name}
         return None
+
+    @staticmethod
+    def _final_answer(agent, task_messages, on_delta, cancel_event):
+        """One tool-less answer call when the step cap is reached.
+
+        Returns the model text, or an empty string when the call fails or
+        comes back empty; the caller then falls back to the calm limit
+        message. This must never raise to the caller.
+        """
+        messages = list(task_messages) + [
+            {'role': 'user', 'content': FINAL_ANSWER_INSTRUCTION}
+        ]
+        try:
+            response = agent._create_chat_completion(
+                messages, on_delta=on_delta, cancel_event=cancel_event,
+                tools=None)
+            return (response.text or '').strip()
+        except Exception:
+            logger.exception('Final tool-less answer failed')
+            return ''
 
     @staticmethod
     def _friendly_error(agent, exc):

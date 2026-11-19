@@ -288,7 +288,7 @@ class JarvisExecutiveDeck(ctk.CTk):
                     on_tool_callback=_on_tool,
                     on_delta=_on_delta,
                     cancel_event=self._agent_cancel,
-                    max_iterations=int(self.config.get('agent_max_iterations', 20)),
+                    max_iterations=int(self.config.get('agent_max_iterations', 10)),
                     is_voice_command=is_voice_command,
                 )
                 spoken_response = response

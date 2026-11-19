@@ -99,7 +99,8 @@ class CurrentDatePromptTests(unittest.TestCase):
         prompt = build_system_prompt('en')
         self.assertIn('Persona and voice', prompt)
         self.assertIn('Staying current', prompt)
-        self.assertIn('Searching thoroughly', prompt)
+        self.assertIn('Searching:', prompt)
+        self.assertIn('at most 2 searches and 1 page read', prompt)
         self.assertIn('Answering from search results', prompt)
         self.assertIn('Multi-step execution', prompt)
         self.assertIn('Current date and time:', prompt)
@@ -310,6 +311,28 @@ class VoiceFallbackNoticeTests(unittest.TestCase):
         speaker = StubSpeaker(on_voice_fallback=lambda text: 1 / 0)
         speaker._apply_voice(FakeSapiSpeaker(), 'id', None, None)
         self.assertTrue(speaker._voice_fallback_notified)
+
+
+class PromptRuleTests(unittest.TestCase):
+    def test_deep_digging_rules_are_gone_and_the_budget_rule_is_present(self):
+        prompt = agent_module.SYSTEM_PROMPT
+
+        self.assertIn('Searching:', prompt)
+        self.assertIn('at most 2 searches and 1 page read', prompt)
+        self.assertIn('If a tool says its budget is used', prompt)
+        self.assertIn('Separate what is confirmed from rumor', prompt)
+        for gone in ('Keep going until', 'second independent source',
+                     "Don't stop at one search"):
+            self.assertNotIn(gone, prompt)
+
+    def test_kept_prompt_blocks_are_unchanged(self):
+        prompt = build_system_prompt('en')
+        self.assertIn('Persona and voice:', prompt)
+        self.assertIn('How to answer:', prompt)
+        self.assertIn('Staying current (search by default):', prompt)
+        self.assertIn('Answering from search results:', prompt)
+        self.assertIn('until the goal is achieved or a tool budget runs out',
+                      prompt)
 
 
 if __name__ == '__main__':

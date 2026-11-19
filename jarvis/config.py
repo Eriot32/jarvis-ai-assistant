@@ -56,7 +56,7 @@ DEFAULT_CONFIG = {
     'max_history': 50,
     # Maximum autonomous steps (LLM rounds) per request before the
     # controller stops and reports. Raise in config.json for longer tasks.
-    'agent_max_iterations': 20,
+    'agent_max_iterations': 10,
     # Off by default. When True and the model answers without a tool call,
     # AgentController makes one small structured routing call; if it names a
     # tool, that same turn is rerun with the tool forced. Never loops.
