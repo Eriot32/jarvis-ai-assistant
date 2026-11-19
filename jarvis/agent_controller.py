@@ -355,6 +355,7 @@ class AgentController:
     def _finish(agent, model_input, report, extra_messages=None):
         """Record the task input, tool traffic, and final report in history."""
         try:
+            agent._compact_tool_history()
             agent.conversation_history.append({'role': 'user', 'content': model_input})
             agent._save_message('user', model_input)
             for message in extra_messages or ():

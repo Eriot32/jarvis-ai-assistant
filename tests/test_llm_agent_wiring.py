@@ -14,7 +14,7 @@ import threading
 import unittest
 from unittest import mock
 
-from jarvis.agent import JarvisAgent
+from jarvis.agent import TOOL_RESULT_HISTORY_LIMIT, JarvisAgent
 from jarvis.llm.base import LLMResponse, ProviderError, ToolCall, Usage
 from jarvis.llm.credentials import CredentialStoreError
 from jarvis.llm.manager import PROVIDER_REGISTRY, ProviderNotConfigured
@@ -488,6 +488,90 @@ class ModelPickerProbeTest(unittest.TestCase):
             'gpt-test', api_key='sk-test', provider='openai')
         self.assertFalse(ok)
         self.assertIn('Google Gemini', message)
+
+
+class HistoryCompactionTests(unittest.TestCase):
+    """Tool results from completed turns stop being resent in full."""
+
+    def setUp(self):
+        self.agent = JarvisAgent(
+            api_key='sk-test', base_url='', model='test-model', provider='openai'
+        )
+        self.agent.memory = mock.Mock()
+        self.long_result = 'x' * (TOOL_RESULT_HISTORY_LIMIT * 3)
+
+    def _completed_turn(self):
+        return [
+            {'role': 'user', 'content': 'old question'},
+            {'role': 'assistant', 'content': None, 'tool_calls': [{
+                'id': 'c1', 'type': 'function',
+                'function': {'name': 'search_web', 'arguments': '{}'},
+            }]},
+            {'role': 'tool', 'tool_call_id': 'c1', 'content': self.long_result},
+            {'role': 'assistant', 'content': 'old answer'},
+        ]
+
+    def test_earlier_tool_results_are_clipped_with_a_marker(self):
+        self.agent.conversation_history = self._completed_turn()
+
+        self.agent._compact_tool_history()
+
+        self.assertEqual(
+            self.agent.conversation_history[2]['content'],
+            self.long_result[:TOOL_RESULT_HISTORY_LIMIT] + ' [trimmed]',
+        )
+        self.assertEqual(
+            [m['role'] for m in self.agent.conversation_history],
+            ['user', 'assistant', 'tool', 'assistant'],
+        )
+
+    def test_short_tool_results_are_left_alone(self):
+        history = self._completed_turn()
+        history[2]['content'] = 'brief result'
+        self.agent.conversation_history = history
+
+        self.agent._compact_tool_history()
+
+        self.assertEqual(
+            self.agent.conversation_history[2]['content'], 'brief result')
+
+    def test_tool_call_pairing_survives_compaction(self):
+        self.agent.conversation_history = self._completed_turn()
+
+        self.agent._compact_tool_history()
+
+        self.assertEqual(
+            self.agent.conversation_history[1]['tool_calls'][0]['id'],
+            self.agent.conversation_history[2]['tool_call_id'],
+        )
+
+    def test_the_current_turn_result_is_never_clipped(self):
+        # The controller compacts first, then records the fresh turn.
+        self.agent.conversation_history = self._completed_turn()
+        self.agent._compact_tool_history()
+
+        current = {'role': 'tool', 'tool_call_id': 'c2', 'content': self.long_result}
+        self.agent.conversation_history.append(current)
+
+        self.assertEqual(current['content'], self.long_result)
+
+    def test_persistent_memory_is_not_rewritten(self):
+        self.agent.conversation_history = self._completed_turn()
+
+        self.agent._compact_tool_history()
+
+        self.assertEqual(self.agent.memory.mock_calls, [])
+
+    def test_trim_history_still_drops_an_orphaned_tool_message(self):
+        self.agent.conversation_history = [
+            {'role': 'tool', 'tool_call_id': 'c1', 'content': self.long_result},
+            {'role': 'user', 'content': 'new question'},
+        ]
+
+        self.agent._trim_history()
+
+        self.assertEqual(
+            [m['role'] for m in self.agent.conversation_history], ['user'])
 
 
 if __name__ == '__main__':

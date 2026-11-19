@@ -284,6 +284,9 @@ class FakeAgent:
     def _save_message(self, role, content):
         self.saved.append((role, content))
 
+    def _compact_tool_history(self):
+        pass
+
     def _trim_history(self):
         if len(self.conversation_history) > self.max_history:
             self.conversation_history = self.conversation_history[-self.max_history:]

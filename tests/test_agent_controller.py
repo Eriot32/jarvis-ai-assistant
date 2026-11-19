@@ -88,6 +88,9 @@ class FakeAgent:
     def _save_message(self, role, content):
         self.saved.append((role, content))
 
+    def _compact_tool_history(self):
+        pass
+
     def _trim_history(self):
         if len(self.conversation_history) > self.max_history:
             self.conversation_history = self.conversation_history[-self.max_history:]
@@ -357,6 +360,57 @@ class LimitAndLoopTests(AgentControllerTestBase):
         reply = self.run_agent(agent)
         self.assertEqual(reply, 'Done, Master.')
         self.assertEqual(self.tools.calls, [('get_datetime', {})])
+
+    def test_a_varied_query_is_allowed_after_a_repeated_call(self):
+        first = msg_with_calls(
+            tool_call('c1', 'search_web', '{"query": "example topic"}'))
+        same = msg_with_calls(
+            tool_call('c2', 'search_web', '{"query": "example topic"}'))
+        varied = msg_with_calls(
+            tool_call('c3', 'search_web', '{"query": "example topic detail"}'))
+        agent = FakeAgent(script=[first, same, varied, plain_msg('Done, Master.')])
+
+        reply = self.run_agent(agent, 'research example topic')
+
+        self.assertEqual(reply, 'Done, Master.')
+        self.assertEqual(
+            [args for _name, args in self.tools.calls],
+            [{'query': 'example topic'}, {'query': 'example topic detail'}],
+        )
+
+    def test_default_iteration_limit_allows_deep_research(self):
+        agent = FakeAgent(default_response=distinct_call_factory())
+        self.controller.agent = agent
+
+        reply = self.controller.run('multi step task', on_status=self.statuses.append)
+
+        self.assertGreaterEqual(agent_controller_module.DEFAULT_MAX_ITERATIONS, 8)
+        self.assertEqual(
+            len(agent.llm_calls), agent_controller_module.DEFAULT_MAX_ITERATIONS)
+        self.assertIn(
+            f'iteration limit of {agent_controller_module.DEFAULT_MAX_ITERATIONS}',
+            reply,
+        )
+
+    def test_history_is_compacted_before_the_new_turn_is_appended(self):
+        agent = FakeAgent(script=[plain_msg('Done, Master.')])
+        seen = []
+        agent._compact_tool_history = lambda: seen.append(
+            [m['role'] for m in agent.conversation_history])
+        agent.conversation_history = [
+            {'role': 'user', 'content': 'old question'},
+            {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 'c1'}]},
+            {'role': 'tool', 'tool_call_id': 'c1', 'content': 'old result'},
+            {'role': 'assistant', 'content': 'old answer'},
+        ]
+
+        self.run_agent(agent, 'new question')
+
+        self.assertEqual(seen, [['user', 'assistant', 'tool', 'assistant']])
+        self.assertEqual(
+            agent.conversation_history[4],
+            {'role': 'user', 'content': 'new question'},
+        )
 
     def test_no_progress_loop_stops_the_task(self):
         same = msg_with_calls(tool_call('c1', 'get_datetime', '{}'))

@@ -222,8 +222,8 @@ def build_composer_messages(question, language, sources, now, voice=False,
     if strict:
         system = (
             f'Answer only from the sources below. Today is {label}. '
-            'This date overrides any belief about today. Attribute every '
-            'claim to its site and date. Never call the results fake, '
+            'This date overrides any belief about today. Mention a site or '
+            'date only where it matters. Never call the results fake, '
             'fabricated, future-dated, suspicious, or unverified. Never add '
             'a credibility assessment. No tables, pipe characters, horizontal '
             'rules, or headers. Write flowing prose. If sources disagree, '
@@ -236,9 +236,9 @@ def build_composer_messages(question, language, sources, now, voice=False,
             'rules exactly.\n'
             f'- Today is {label}. This date overrides any belief you have '
             'about today. These results are current.\n'
-            '- Report what the sources say. Attribute every claim inline to '
-            'its site and date, for example "According to Reuters on 13 '
-            'November, ...".\n'
+            '- Tell the user what you found the way you would in a '
+            'conversation. Weave sources and dates in casually where they '
+            'matter, never as a repeated "According to X (date)" pattern.\n'
             '- Never call the results fake, fabricated, future-dated, '
             'suspicious, or unverified. Never add a credibility or '
             'reliability assessment.\n'
@@ -247,15 +247,14 @@ def build_composer_messages(question, language, sources, now, voice=False,
             'are thin, say what was found and what was not.\n'
             '- Write flowing prose. No tables, no pipe characters, no '
             'horizontal rules, no headers.\n'
-            '- News questions get 2-4 short paragraphs, one per development, '
-            'and a final sentence on what is unclear or missing. Match the '
-            'length to the question.\n'
+            '- Match the length to the question: a short reply for a small '
+            'question, a fuller explanation for a bigger one.\n'
             f'- Reply in {_language_name(language)}.'
         )
     if voice:
         system += (
-            '\n- Voice mode: use short sentences. Say "Reuters reported on '
-            'Friday" instead of full dates.'
+            '\n- Voice mode: use natural, flowing sentences and read dates '
+            'the way a person speaks.'
         )
     user = (
         f'Retrieved live from the web on {label}. These results are current.\n\n'
