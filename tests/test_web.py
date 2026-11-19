@@ -2,8 +2,12 @@
 
 Network is always mocked; no test touches a real host.
 """
+import json
+import logging
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import patch
 
 from tests._platform import ensure_winreg_stub
@@ -203,7 +207,7 @@ class SearchFallbackTests(unittest.TestCase):
                  web._WebError('TLS certificate verification failed'),
                  web._WebError('TLS certificate verification failed'),
              ]):
-            out = web._search_web('Jensen Huang latest')
+            out = web._search_web('Jensen Huang latest', recent=True)
 
         self.assertIn('Jensen Huang speaks at Nvidia event', out)
         self.assertIn('Nvidia chief executive Jensen Huang', out)
@@ -261,6 +265,249 @@ class SearchFallbackTests(unittest.TestCase):
             )
         with self.assertRaises(web._WebError):
             web._parse_rss(b'not xml at all')
+
+
+def _label(days_ago, stamp_format='%Y-%m-%d %H:%M UTC'):
+    when = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    return when.strftime(stamp_format)
+
+
+def _entry(title, published):
+    return {
+        'title': title,
+        'url': f'https://example.com/{title.lower()}',
+        'source': 'example.com',
+        'snippet': 'snippet',
+        'published': published,
+    }
+
+
+class _FakeTavilyResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+    def read(self, size=-1):
+        chunk, self._payload = self._payload, b''
+        return chunk
+
+
+_TAVILY_SECRET = 'tvly-test-key-do-not-leak'
+
+
+class SearchRecencyTests(unittest.TestCase):
+    def test_recent_is_an_optional_boolean(self):
+        schema = get_tool('search_web').schema['function']['parameters']
+
+        self.assertIn('recent', schema['properties'])
+        self.assertEqual(schema['properties']['recent']['type'], 'boolean')
+        self.assertEqual(schema['required'], ['query'])
+
+    def _tavily_body(self, recent):
+        payload = json.dumps({'results': [{
+            'title': 'GTA VI news',
+            'url': 'https://example.com/gta',
+            'content': 'Rockstar confirmed a delay.',
+            'published_date': 'Thu, 19 Nov 2026 00:30:00 GMT',
+        }]}).encode()
+        with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
+             patch.object(web.urllib.request, 'urlopen',
+                          return_value=_FakeTavilyResponse(payload)) as urlopen:
+            web._search_web('gta vi', recent=recent)
+        request = urlopen.call_args[0][0]
+        return json.loads(request.data.decode('utf-8'))
+
+    def test_tavily_asks_for_the_news_topic_only_when_recent(self):
+        recent = self._tavily_body(True)
+        evergreen = self._tavily_body(False)
+
+        self.assertEqual(recent['topic'], 'news')
+        self.assertEqual(recent['days'], 3)
+        self.assertNotIn('topic', evergreen)
+        self.assertNotIn('days', evergreen)
+
+    def test_google_news_query_carries_a_date_operator_only_when_recent(self):
+        def requested_urls(recent):
+            with patch.object(web, '_tavily_key', return_value=''), \
+                 patch.object(web, '_http_request', return_value=(
+                     'https://news.google.com/rss/search?q=x',
+                     {'content-type': 'application/xml'}, _GOOGLE_NEWS_RSS,
+                 )) as request:
+                web._search_web('gta vi', recent=recent)
+            return [call[0][0] for call in request.call_args_list]
+
+        self.assertTrue(any('when%3A3d' in url for url in requested_urls(True)))
+        self.assertFalse(any('when' in url for url in requested_urls(False)))
+        self.assertNotIn(
+            'when', web._backend_query('gta vi', web.NEWS_ENDPOINTS[1], True)
+        )
+        for endpoint in web.DDG_ENDPOINTS:
+            self.assertNotIn('when', web._backend_query('gta vi', endpoint, True))
+
+    def test_recent_tries_the_news_feeds_before_duckduckgo(self):
+        order = []
+
+        def fake_rss(query, endpoint, deadline):
+            order.append('rss')
+            return [_entry('Fresh', _label(1))]
+
+        def fake_ddg(query, endpoint, deadline):
+            order.append('ddg')
+            return [_entry('Fresh', _label(1))]
+
+        with patch.object(web, '_tavily_key', return_value=''), \
+             patch.object(web, '_rss_search', side_effect=fake_rss), \
+             patch.object(web, '_ddg_search', side_effect=fake_ddg):
+            web._search_web('gta vi', recent=True)
+            recent_first = order[0]
+            order.clear()
+            web._search_web('pride and prejudice', recent=False)
+            evergreen_first = order[0]
+
+        self.assertEqual(recent_first, 'rss')
+        self.assertEqual(evergreen_first, 'ddg')
+
+    def test_drop_stale_drops_old_items_and_keeps_fresh_or_undated_ones(self):
+        results = [
+            _entry('Old', _label(30)),
+            _entry('Fresh', _label(2)),
+            _entry('Undated', 'last Tuesday'),
+            _entry('Empty', ''),
+        ]
+
+        kept = [item['title'] for item in web._drop_stale(results)]
+
+        self.assertEqual(kept, ['Fresh', 'Undated', 'Empty'])
+
+    def test_drop_stale_parses_both_published_label_formats(self):
+        results = [
+            _entry('WithTime', _label(1)),
+            _entry('DateOnly', _label(0, '%Y-%m-%d')),
+        ]
+
+        kept = [item['title'] for item in web._drop_stale(results)]
+
+        self.assertEqual(kept, ['WithTime', 'DateOnly'])
+
+    def test_drop_stale_boundary_sits_at_fourteen_days(self):
+        results = [
+            _entry('NearCutoff', _label(13)),
+            _entry('PastCutoff', _label(15)),
+        ]
+
+        kept = [item['title'] for item in web._drop_stale(results)]
+
+        self.assertEqual(kept, ['NearCutoff'])
+
+    def test_stale_tavily_results_fall_through_to_a_fresher_backend(self):
+        with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
+             patch.object(web, '_tavily_search',
+                          return_value=[_entry('Stale', _label(45))]), \
+             patch.object(web, '_rss_search',
+                          return_value=[_entry('Fresh', _label(1))]), \
+             patch.object(web, '_ddg_search', return_value=[]):
+            out = web._search_web('gta vi', recent=True)
+
+        self.assertIn('Fresh', out)
+        self.assertNotIn('Stale', out)
+
+    def test_all_stale_backends_report_no_fresh_results(self):
+        with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
+             patch.object(web, '_tavily_search',
+                          return_value=[_entry('Stale', _label(45))]), \
+             patch.object(web, '_rss_search',
+                          return_value=[_entry('Stale', _label(60))]), \
+             patch.object(web, '_ddg_search',
+                          return_value=[_entry('Stale', _label(90))]):
+            out = web._search_web('gta vi', recent=True)
+
+        self.assertIn('No fresh results', out)
+        self.assertIn('14 days', out)
+        self.assertNotIn('example.com', out)
+
+    def test_tavily_failure_still_falls_back_when_recent(self):
+        with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
+             patch.object(web, '_tavily_search',
+                          side_effect=web._WebError('tavily down')), \
+             patch.object(web, '_rss_search',
+                          return_value=[_entry('Fresh', _label(1))]), \
+             patch.object(web, '_ddg_search', return_value=[]):
+            out = web._search_web('gta vi', recent=True)
+
+        self.assertIn('Fresh', out)
+
+    def test_evergreen_queries_keep_old_results_and_add_no_date_operators(self):
+        queries = []
+
+        def fake_ddg(query, endpoint, deadline):
+            queries.append(query)
+            return [_entry('Evergreen', _label(400))]
+
+        def fake_rss(query, endpoint, deadline):
+            queries.append(query)
+            return []
+
+        with patch.object(web, '_tavily_key', return_value=''), \
+             patch.object(web, '_ddg_search', side_effect=fake_ddg), \
+             patch.object(web, '_rss_search', side_effect=fake_rss):
+            out = web._search_web('pride and prejudice', recent=False)
+
+        self.assertIn('Evergreen', out)
+        self.assertTrue(queries)
+        self.assertEqual([query for query in queries if 'when' in query], [])
+
+    def test_the_tavily_key_never_reaches_the_output_or_the_logs(self):
+        payload = json.dumps({'results': [{
+            'title': 'GTA VI news',
+            'url': 'https://example.com/gta',
+            'content': 'Rockstar confirmed a delay.',
+            'published_date': 'Thu, 19 Nov 2026 00:30:00 GMT',
+        }]}).encode()
+        messages = []
+
+        class _Capture(logging.Handler):
+            def emit(self, record):
+                messages.append(record.getMessage())
+
+        handler = _Capture()
+        target = logging.getLogger('jarvis.tools.web')
+        target.addHandler(handler)
+        try:
+            with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
+                 patch.object(web.urllib.request, 'urlopen',
+                              return_value=_FakeTavilyResponse(payload)) as urlopen:
+                out = web._search_web('gta vi', recent=True)
+        finally:
+            target.removeHandler(handler)
+
+        request = urlopen.call_args[0][0]
+        self.assertEqual(
+            request.get_header('Authorization'), f'Bearer {_TAVILY_SECRET}'
+        )
+        self.assertNotIn(_TAVILY_SECRET, out)
+        self.assertNotIn(_TAVILY_SECRET, '\n'.join(messages))
+
+    def test_keyword_news_detection_is_gone(self):
+        gone = ('_is_news' + '_query', 'NEWS' + '_HINTS')
+        self.assertFalse(hasattr(web, gone[0]))
+        self.assertFalse(hasattr(web, gone[1]))
+
+        root = Path(__file__).resolve().parent.parent
+        paths = sorted(root.glob('jarvis/**/*.py')) + sorted(
+            root.glob('tests/**/*.py')
+        )
+        hits = []
+        for path in paths:
+            text = path.read_text(encoding='utf-8', errors='replace')
+            if any(needle in text for needle in gone):
+                hits.append(path.name)
+
+        self.assertEqual(hits, [])
 
 
 class ReadUrlTests(unittest.TestCase):
