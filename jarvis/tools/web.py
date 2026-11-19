@@ -536,12 +536,16 @@ def _tavily_key():
         return ''
 
 
-def _tavily_search(query, key, deadline):
-    payload = json.dumps({
+def _tavily_search(query, key, deadline, news=False):
+    body = {
         'query': query,
         'max_results': MAX_RESULTS,
         'search_depth': 'basic',
-    }).encode('utf-8')
+    }
+    if news:
+        body['topic'] = 'news'
+        body['days'] = 3
+    payload = json.dumps(body).encode('utf-8')
     request = urllib.request.Request(
         TAVILY_URL, data=payload, method='POST', headers={
             'Authorization': f'Bearer {key}',
@@ -735,16 +739,19 @@ def _search_web(query):
 
     for endpoints, search in groups:
         for endpoint in endpoints:
-            name = _endpoint_name(endpoint)
-            try:
-                results = search(query, endpoint, deadline)
-            except Exception as exc:
-                failures.append(f'{name} ({_failure_label(exc)})')
-                logger.warning('web search: %s failed', name, exc_info=True)
-                continue
-            succeeded = True
-            if results:
-                return _format_results(query, results)
+            name = _is_news_query(query)
+            
+            key = _tavily_key()
+            if key:
+                try:
+                    results = search(query, endpoint, deadline)
+                except Exception as exc:
+                    failures.append(f'{name} ({_failure_label(exc)})')
+                    logger.warning('web search: %s failed', name, exc_info=True)
+                    continue
+                succeeded = True
+                if results:
+                    return _format_results(query, results)
 
     if succeeded:
         return f'No web results found for "{_clip(query, 120)}", Master.'

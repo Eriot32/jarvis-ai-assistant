@@ -389,5 +389,106 @@ class ConnectionProbeTest(unittest.TestCase):
         self.assertEqual(probe.kwargs['max_retries'], 0)
 
 
+class ModelPickerProbeTest(unittest.TestCase):
+    """The settings model picker has two independent probe stages."""
+
+    class FakeProvider:
+        instances = []
+
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.discovered = False
+            self.model_tested = False
+            self.completed = False
+            self.instances.append(self)
+
+        def discover_models(self):
+            self.discovered = True
+            return True, 'Connection OK (2 text models available).', [
+                {'id': 'gemini-3-pro', 'name': 'Gemini 3 Pro'},
+                {'id': 'gemini-3-flash', 'name': 'Gemini 3 Flash'},
+            ]
+
+        def test_model(self):
+            self.model_tested = True
+            return True, f'{self.kwargs.get("model")} can generate content.'
+
+        def test_connection(self):
+            return True, 'Connection OK (2 text models available).'
+
+        def complete(self, *args, **kwargs):
+            self.completed = True
+
+    def setUp(self):
+        self.FakeProvider.instances = []
+
+    def _agent(self, model=''):
+        return JarvisAgent(
+            api_key='g-key', base_url='', model=model, provider='gemini')
+
+    def test_gemini_fetch_models_only_discovers(self):
+        with mock.patch.dict(
+                'jarvis.agent.PROVIDER_REGISTRY',
+                {'gemini': self.FakeProvider}):
+            ok, message, models = self._agent().fetch_models(
+                api_key='g-key', provider='gemini')
+        self.assertTrue(ok)
+        self.assertIn('2 text models', message)
+        self.assertEqual([model['id'] for model in models],
+                         ['gemini-3-pro', 'gemini-3-flash'])
+        probe = self.FakeProvider.instances[-1]
+        self.assertTrue(probe.discovered)
+        self.assertFalse(probe.model_tested)
+        self.assertFalse(probe.completed)
+        self.assertEqual(probe.kwargs['timeout_ms'], 12_000)
+        self.assertEqual(probe.kwargs['max_retries'], 0)
+        self.assertNotIn('timeout', probe.kwargs)
+
+    def test_fetch_models_requires_a_key(self):
+        ok, message, models = self._agent().fetch_models(
+            api_key='', provider='gemini')
+        self.assertFalse(ok)
+        self.assertIn('API key', message)
+        self.assertEqual(models, [])
+
+    def test_fetch_models_is_gemini_only(self):
+        ok, message, models = self._agent().fetch_models(
+            api_key='sk-test', provider='openai')
+        self.assertFalse(ok)
+        self.assertIn('Google Gemini', message)
+        self.assertEqual(models, [])
+        self.assertEqual(self.FakeProvider.instances, [])
+
+    def test_test_model_uses_the_selected_model(self):
+        with mock.patch.dict(
+                'jarvis.agent.PROVIDER_REGISTRY',
+                {'gemini': self.FakeProvider}):
+            ok, message = self._agent().test_model(
+                'gemini-3-flash', api_key='g-key', provider='gemini')
+        self.assertTrue(ok)
+        self.assertIn('gemini-3-flash', message)
+        probe = self.FakeProvider.instances[-1]
+        self.assertTrue(probe.model_tested)
+        self.assertFalse(probe.discovered)
+        self.assertFalse(probe.completed)
+        self.assertEqual(probe.kwargs['model'], 'gemini-3-flash')
+        # Validation must match how chat runs it: provider default timeout
+        # and retries, not the fail-fast discovery probe budget.
+        self.assertNotIn('timeout_ms', probe.kwargs)
+        self.assertNotIn('max_retries', probe.kwargs)
+
+    def test_test_model_requires_a_model_id(self):
+        ok, message = self._agent().test_model(
+            '', api_key='g-key', provider='gemini')
+        self.assertFalse(ok)
+        self.assertIn('model', message.lower())
+
+    def test_test_model_is_gemini_only(self):
+        ok, message = self._agent().test_model(
+            'gpt-test', api_key='sk-test', provider='openai')
+        self.assertFalse(ok)
+        self.assertIn('Google Gemini', message)
+
+
 if __name__ == '__main__':
     unittest.main()

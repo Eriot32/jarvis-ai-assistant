@@ -462,11 +462,202 @@ class ConnectionTestTest:
         self.assertNotIn('socket blew up', message)
 
 
+class DiscoverModelsTest:
+    def test_discovery_returns_models_without_generating(self):
+        client = DiscoveryClient(pages=[[
+            listed_model('models/gemini-3-pro', 'Gemini 3 Pro')]])
+        ok, message, models = make_provider(client=client).discover_models()
+        self.assertTrue(ok)
+        self.assertIn('1 text models', message)
+        self.assertEqual(models, [{'id': 'gemini-3-pro', 'name': 'Gemini 3 Pro'}])
+        self.assertEqual(client.generated, [])
+
+    def test_auth_failure_returns_no_models_and_no_key(self):
+        error = genai_errors.ClientError(
+            401, {'error': {'message': 'bad key g-key-123'}})
+        ok, message, models = make_provider(
+            client=DiscoveryClient(error=error)).discover_models()
+        self.assertFalse(ok)
+        self.assertEqual(models, [])
+        self.assertNotIn('g-key-123', message)
+
+    def test_empty_discovery_is_reported_as_a_failure(self):
+        ok, message, models = make_provider(
+            client=DiscoveryClient(pages=[[]])).discover_models()
+        self.assertFalse(ok)
+        self.assertEqual(models, [])
+        self.assertIn('no text-generation models', message.lower())
+
+    def test_connection_test_stays_discovery_only(self):
+        client = DiscoveryClient(pages=[[listed_model('models/gemini-3-pro')]])
+        make_provider(client=client).test_connection()
+        self.assertEqual(client.generated, [])
+
+
+class SelectedModelTest:
+    def _provider(self, client, model='gemini-3-pro'):
+        return make_provider(client=client, model=model)
+
+    def test_smallest_generation_request_validates_the_model(self):
+        client = CapturingClient(response=raw_response([part(text='p')]))
+        ok, message = self._provider(client).test_model()
+        self.assertTrue(ok)
+        self.assertIn('gemini-3-pro', message)
+        kwargs = client.kwargs
+        self.assertEqual(kwargs['model'], 'gemini-3-pro')
+        self.assertNotIn('config', kwargs)
+        self.assertEqual(
+            kwargs['contents'][0].parts[0].text,
+            'Explain how AI works in a few words')
+
+    def test_generation_only_needs_the_client_without_discovery(self):
+        client = CapturingClient(response=raw_response([part(text='p')]))
+        ok, _ = self._provider(client).test_model()
+        self.assertTrue(ok)
+        self.assertFalse(hasattr(client.models, 'list'))
+
+    def test_unknown_model_is_explained(self):
+        error = genai_errors.ClientError(
+            404, {'error': {'message': 'model not found'}})
+        ok, message = self._provider(
+            CapturingClient(error=error)).test_model()
+        self.assertFalse(ok)
+        self.assertIn('model', message.lower())
+
+    def test_auth_failure_is_redacted(self):
+        error = genai_errors.ClientError(
+            401, {'error': {'message': 'bad key g-key-123'}})
+        ok, message = self._provider(
+            CapturingClient(error=error)).test_model()
+        self.assertFalse(ok)
+        self.assertIn('api key', message.lower())
+        self.assertNotIn('g-key-123', message)
+
+    def test_rate_limit_is_reported(self):
+        error = genai_errors.ClientError(429, {'error': {'message': 'quota'}})
+        ok, message = self._provider(
+            CapturingClient(error=error)).test_model()
+        self.assertFalse(ok)
+        self.assertIn('rate limit', message.lower())
+
+    def test_timeout_is_reported_as_a_network_error(self):
+        request = httpx2.Request(
+            'POST', 'https://generativelanguage.googleapis.com/v1beta/models')
+        error = httpx2.ReadTimeout('timed out', request=request)
+        ok, message = self._provider(
+            CapturingClient(error=error)).test_model()
+        self.assertFalse(ok)
+        self.assertIn('network', message.lower())
+
+    def test_blocked_or_empty_response_is_not_a_pass(self):
+        client = CapturingClient(response=raw_response([], finish='SAFETY'))
+        ok, message = self._provider(client).test_model()
+        self.assertFalse(ok)
+        self.assertIn('no content', message.lower())
+
+
 class GeminiAdapterTest(SerializationTest, RequestBuildingTest,
                         ResponseParsingTest, ErrorClassificationTest,
                         TimeoutAndRetryTest, ModelDiscoveryTest,
-                        ConnectionTestTest, unittest.TestCase):
+                        ConnectionTestTest, DiscoverModelsTest,
+                        SelectedModelTest, unittest.TestCase):
     pass
+
+
+class HTTPStatusCodeClassificationTest(unittest.TestCase):
+    """Every documented HTTP status maps to the right error kind."""
+
+    def _kind(self, code):
+        if code < 500:
+            exc = genai_errors.ClientError(code, {"error": {"message": "boom"}})
+        else:
+            exc = genai_errors.ServerError(code, {"error": {"message": "down"}})
+        return make_provider().classify_exception(exc).kind
+
+    def test_all_four_hundred_statuses_are_classified(self):
+        expectations = {
+            400: "invalid_request",
+            401: "auth",
+            403: "auth",
+            404: "invalid_request",
+            408: "invalid_request",
+            429: "rate_limit",
+        }
+        for code, expected in expectations.items():
+            with self.subTest(code=code):
+                self.assertEqual(self._kind(code), expected)
+
+    def test_all_five_hundred_statuses_are_classified(self):
+        for code in (500, 502, 503, 504):
+            with self.subTest(code=code):
+                self.assertEqual(self._kind(code), "server")
+
+    def test_every_status_message_keeps_the_api_key_redacted(self):
+        for code in (400, 401, 403, 404, 408, 429, 500, 502, 503, 504):
+            with self.subTest(code=code):
+                if code < 500:
+                    exc = genai_errors.ClientError(
+                        code, {"error": {"message": "leaked g-key-123"}})
+                else:
+                    exc = genai_errors.ServerError(
+                        code, {"error": {"message": "leaked g-key-123"}})
+                error = make_provider().classify_exception(exc)
+                self.assertNotIn("g-key-123", str(error))
+                self.assertNotIn("g-key-123",
+                                 getattr(error, "user_message", str(error)))
+
+
+class RealisticResponseTest(unittest.TestCase):
+    """SDK responses shaped like the ones the live API sends."""
+
+    def test_long_markdown_response_is_kept_intact(self):
+        text = (
+            "# Report\n\n| item | value |\n|---|---|\n| cpu | 42 |\n\n"
+            + "```python\n" + "print('x')\n" * 6 + "```\n\n"
+            + "- \"quoted\" item\n" * 8
+            + r"$$\int_0^1 x^2\,dx = \tfrac{1}{3}$$\n"
+        )
+        for _ in range(200):
+            text += "Repetitive pipeline note that keeps the response large.\n"
+        self.assertGreater(len(text), 3000)
+        parsed = make_provider().parse_response(
+            raw_response([part(text=text)], finish="STOP"))
+        self.assertEqual(parsed.text, text)
+        self.assertEqual(parsed.status, "ok")
+        self.assertEqual(parsed.finish_reason, "stop")
+
+    def test_multiple_parts_are_joined_in_order(self):
+        first, second = "First sentence.", "tail " * 2000
+        parsed = make_provider().parse_response(
+            raw_response([part(text=first), part(text=second)], finish="STOP"))
+        self.assertEqual(parsed.text, first + "\n" + second)
+
+    def test_empty_parts_report_empty_status(self):
+        parsed = make_provider().parse_response(raw_response([], finish="SAFETY"))
+        self.assertEqual(parsed.status, "empty")
+        parsed = make_provider().parse_response(raw_response([part()], finish="SAFETY"))
+        self.assertEqual(parsed.status, "empty")
+
+    def test_usage_metadata_and_max_tokens_finish_are_normalized(self):
+        usage = genai_types.GenerateContentResponseUsageMetadata.model_construct(
+            prompt_token_count=17,
+            candidates_token_count=4096,
+            total_token_count=4113)
+        parsed = make_provider().parse_response(
+            raw_response([part(text="ok")], finish="MAX_TOKENS", usage=usage))
+        self.assertEqual(parsed.finish_reason, "length")
+        self.assertEqual(parsed.usage.input_tokens, 17)
+        self.assertEqual(parsed.usage.output_tokens, 4096)
+        self.assertEqual(parsed.usage.total_tokens, 4113)
+
+    def test_tool_call_parts_and_finish_reason_are_normalized(self):
+        raw = raw_response(
+            [fc_part("open_application", {"app_name": "Notepad"}, "call_7")],
+            finish="STOP")
+        parsed = make_provider().parse_response(raw)
+        self.assertEqual(parsed.finish_reason, "tool_calls")
+        self.assertEqual([call.name for call in parsed.tool_calls],
+                         ["open_application"])
 
 
 if __name__ == "__main__":

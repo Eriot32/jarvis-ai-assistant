@@ -154,21 +154,55 @@ class GeminiProvider:
         display = str(getattr(model, 'display_name', '') or '').strip()
         return {'id': model_id, 'name': display or model_id}
 
+    def discover_models(self):
+        """Verify connectivity and auth, returning ``(ok, message, models)``.
+
+        Discovery is enough to prove the key works and spends no tokens.
+        """
+        try:
+            models = self.list_models()
+        except ProviderError as exc:
+            return False, _CONNECTION_MESSAGES.get(
+                exc.kind, 'Could not verify the Gemini connection.'), []
+        if not models:
+            return False, ('Connected, but no text-generation models are '
+                           'available for this key.'), []
+        return True, f'Connection OK ({len(models)} text models available).', models
+
     def test_connection(self):
         """Verify connectivity and auth via model discovery (no tokens).
 
         Returns ``(ok, message)`` with a sanitized message; the API key is
         never included.  This fails unless the API actually answered.
         """
+        ok, message, _models = self.discover_models()
+        return ok, message
+
+    def test_model(self):
+        """Prove the selected model can generate, not just appear in a list.
+
+        Uses the documented generateContent request with the selected
+        model. This call makes a real generation and consumes API quota;
+        callers must not run it automatically.
+        """
         try:
-            models = self.list_models()
-        except ProviderError as exc:
+            raw = self.client.models.generate_content(
+                model=self.model,
+                contents=[genai_types.Content(
+                    role=_USER_ROLE,
+                    parts=[genai_types.Part(
+                        text='Explain how AI works in a few words')])])
+        except Exception as exc:
+            error = self.classify_exception(exc)
             return False, _CONNECTION_MESSAGES.get(
-                exc.kind, 'Could not verify the Gemini connection.')
-        if not models:
-            return False, ('Connected, but no text-generation models are '
-                           'available for this key.')
-        return True, f'Connection OK ({len(models)} text models available).'
+                error.kind, 'Could not verify the selected model.')
+        try:
+            parsed = self.parse_response(raw)
+        except ProviderError:
+            return False, f'{self.model} returned no content.'
+        if parsed.status != 'ok':
+            return False, f'{self.model} returned no content.'
+        return True, f'{self.model} can generate content.'
 
     # ------------------------------------------------------------------
     # Serialization: canonical messages -> Gemini contents

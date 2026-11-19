@@ -207,6 +207,72 @@ class JarvisAgent:
                 text = text[:180] + '...'
             return False, f'Connection failed: {text}'
 
+    def fetch_models(self, api_key=None, base_url=None, provider=None):
+        """Discover Gemini models without generating content (no tokens)."""
+        provider_id = (provider if provider is not None else self.provider_id) or ''
+        provider_id = provider_id.strip().lower()
+        api_key = (api_key if api_key is not None else self.api_key) or ''
+        base_url = (base_url if base_url is not None else self.base_url) or ''
+        if provider_id != 'gemini':
+            return False, 'Model discovery is only available for Google Gemini.', []
+        if not api_key.strip():
+            return False, 'An API key is required before testing.', []
+        provider_cls = PROVIDER_REGISTRY.get(provider_id)
+        if provider_cls is None:
+            return False, f'Unknown provider: {provider_id}.', []
+        try:
+            probe = provider_cls(
+                api_key=api_key.strip(),
+                model='',
+                base_url=base_url.strip() or None,
+                timeout_ms=12_000,
+                max_retries=0,
+            )
+            return probe.discover_models()
+        except ProviderError as exc:
+            return False, f'Connection failed: {exc}', []
+        except Exception as exc:
+            text = str(exc) or exc.__class__.__name__
+            if len(text) > 180:
+                text = text[:180] + '...'
+            return False, f'Connection failed: {text}', []
+
+    def test_model(self, model, api_key=None, base_url=None, provider=None):
+        """Validate one Gemini model with a minimal generation request.
+
+        Runs on the provider's normal timeout and retry budget, so a slow
+        but healthy model is not rejected by the fail-fast probe settings.
+        """
+        provider_id = (provider if provider is not None else self.provider_id) or ''
+        provider_id = provider_id.strip().lower()
+        api_key = (api_key if api_key is not None else self.api_key) or ''
+        base_url = (base_url if base_url is not None else self.base_url) or ''
+        model = (model or '').strip()
+        if provider_id != 'gemini':
+            return False, ('Selected-model validation is only available for '
+                           'Google Gemini.')
+        if not api_key.strip():
+            return False, 'An API key is required before testing.'
+        if not model:
+            return False, 'A model ID is required before testing.'
+        provider_cls = PROVIDER_REGISTRY.get(provider_id)
+        if provider_cls is None:
+            return False, f'Unknown provider: {provider_id}.'
+        try:
+            probe = provider_cls(
+                api_key=api_key.strip(),
+                model=model,
+                base_url=base_url.strip() or None,
+            )
+            return probe.test_model()
+        except ProviderError as exc:
+            return False, f'Connection failed: {exc}'
+        except Exception as exc:
+            text = str(exc) or exc.__class__.__name__
+            if len(text) > 180:
+                text = text[:180] + '...'
+            return False, f'Connection failed: {text}'
+
     def _create_chat_completion(self, messages, on_delta=None, cancel_event=None,
                                 tools=_DEFAULT_TOOLS, tool_choice='auto'):
         """Call the configured provider and return a canonical LLMResponse.
