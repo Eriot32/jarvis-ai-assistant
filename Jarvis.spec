@@ -53,7 +53,7 @@ datas = [
 ]
 binaries = []
 hiddenimports = [
-    'jarvis.jarvis_ui', 'jarvis.ui.webview_app', 'jarvis.audio_visualizer', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation', 'jarvis.tts',
+    'jarvis.ui.webview_app', 'jarvis.audio_visualizer', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation', 'jarvis.tts',
     'jarvis.llm', 'jarvis.llm.base', 'jarvis.llm.manager', 'jarvis.llm.credentials', 'jarvis.llm.capabilities',
     'jarvis.llm.providers.openai', 'jarvis.llm.providers.groq', 'jarvis.llm.providers.openrouter',
     'jarvis.llm.providers.gemini',
@@ -61,8 +61,6 @@ hiddenimports = [
     'pyttsx3.drivers.sapi5', 'pythoncom', 'win32com', 'win32crypt', 'win32cred',
     'win32gui', 'win32con', 'win32api', 'win32process', 'psutil',
 ]
-tmp_ret = collect_all('customtkinter')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('imageio_ffmpeg')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('edge_tts')

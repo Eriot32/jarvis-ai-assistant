@@ -1,5 +1,4 @@
-"""Modular UI package for the J.A.R.V.I.S. executive interface.
+"""Webview UI package for the J.A.R.V.I.S. interface.
 
-``jarvis.jarvis_ui`` remains the public entry point (a thin facade over
-``jarvis.ui.main_window``) so existing callers keep working unchanged.
+The pywebview host and JavaScript bridge live in ``jarvis.ui.webview_app``.
 """

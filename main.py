@@ -155,7 +155,6 @@ def main():
     parser = argparse.ArgumentParser(description="J.A.R.V.I.S. Desktop Assistant")
     parser.add_argument("--cli", action="store_true", help="Run in command line interface mode")
     parser.add_argument("--no-voice", action="store_true", help="Launch UI without microphone voice loop")
-    parser.add_argument("--legacy-ui", action="store_true", help="Launch legacy CustomTkinter development fallback UI")
     args = parser.parse_args()
 
     _migrate_legacy_credentials()
@@ -164,12 +163,8 @@ def main():
         run_cli_mode()
     else:
         _ensure_single_instance()
-        if args.legacy_ui:
-            from jarvis.jarvis_ui import run_executive_deck
-            run_executive_deck()
-        else:
-            from jarvis.jarvis_ui import run_webview_app
-            run_webview_app(start_voice=not args.no_voice)
+        from jarvis.ui.webview_app import run_webview_app
+        run_webview_app(start_voice=not args.no_voice)
 
 
 if __name__ == "__main__":

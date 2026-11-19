@@ -61,8 +61,8 @@ Dependencies are pinned exactly (see `requirements.txt`); PyAudio was removed fr
 Voice input / typed command
         │
         ▼
-┌──────────────────────────────┐  Chat viewport, audio meter, PTT, quick
-│ ui/ package   (CustomTkinter)│  actions, settings + app-scan dialogs
+┌──────────────────────────────┐  PyWebView shell, chat viewport, audio
+│ ui/webview_app.py            │  visualizer, PTT, quick actions, settings
 └──────────┬───────────────────┘
            ▼
 ┌──────────────────────────────┐      ┌──────────────────────────────┐
@@ -207,7 +207,7 @@ If Inno Setup 6 is not installed the script stops after step 2 (exit code 2) and
 python -m PyInstaller --noconfirm Jarvis.spec
 ```
 
-Output: `dist/Jarvis/Jarvis.exe` (one-folder bundle). Spec highlights: hidden imports for pywin32/pyttsx3 drivers, `collect_all` for customtkinter, imageio-ffmpeg and edge-tts, Pocketsphinx models and non-Windows FLAC binaries stripped. The FLAC `get_flac_data` monkey-patch in `voice.py` is required for packaged builds (`[WinError 50]`) — do not remove it. Add `app_index.py` (and any new native-importing module) to both the `datas` list and `hiddenimports` when extending.
+Output: `dist/Jarvis/Jarvis.exe` (one-folder bundle). Spec highlights: hidden imports for pywin32/pyttsx3 drivers, `collect_all` for imageio-ffmpeg and edge-tts plus pywebview/pythonnet platform imports, Pocketsphinx models and non-Windows FLAC binaries stripped. The FLAC `get_flac_data` monkey-patch in `voice.py` is required for packaged builds (`[WinError 50]`) — do not remove it. Add `app_index.py` (and any new native-importing module) to both the `datas` list and `hiddenimports` when extending.
 
 ## Troubleshooting
 
@@ -232,7 +232,6 @@ jarvis-ai-assistant/
 ├── build_release.ps1       Release pipeline
 ├── requirements.txt        Exact runtime dependency pins
 ├── requirements-build.txt  Build tooling
-├── smoke_ui.py             Windows UI smoke test
 ├── tests/
 │   └── test_step2b.py      Cross-platform tests with mocked Windows boundaries
 ├── jarvis/
@@ -246,12 +245,8 @@ jarvis-ai-assistant/
 │   │   └── providers/      openai, gemini, groq, openrouter
 │   ├── app_index.py        App catalog scanner and system map
 │   ├── config.py           Config loader/writer
-│   ├── jarvis_ui.py        Thin facade re-exporting the UI entry points
-│   ├── ui/                 Modular CustomTkinter desktop UI
-│   │   ├── main_window.py  Deck composition and command dispatch
-│   │   ├── theme.py        Shared color palette
-│   │   ├── components/     Header, controls, command bar, chat, avatar
-│   │   └── dialogs/        Settings, app-scan, mic-calibration modals
+│   ├── ui/                 PyWebView host + JavaScript bridge
+│   │   └── webview_app.py  Window glue, bridge API, event dispatch
 │   ├── memory.py           SQLite conversation and note storage
 │   ├── translation.py      Language detection and reply-language policy
 │   ├── tts.py              Neural TTS (edge-tts), speech cleanup, MCI playback
