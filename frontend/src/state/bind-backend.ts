@@ -33,6 +33,9 @@ export function bindBackend(store: Store, backend: Backend): () => void {
       case 'placement':
         store.set({ placement: e.placement });
         break;
+      case 'navigate':
+        store.set({ view: e.view });
+        break;
       case 'toast':
         // Routed by main.ts; kept here for exhaustiveness.
         break;

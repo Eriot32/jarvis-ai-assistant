@@ -302,6 +302,12 @@ class WebviewBridgeTest(unittest.TestCase):
         self.assertTrue(res['ok'])
         self.assertEqual(self.api.get_initial_state()['placement'], 'floating')
 
+        # Activating dashboard from floating companion emits navigate(home) without destroying floating placement.
+        dash_res = self.api.activate_dashboard()
+        self.assertTrue(dash_res['ok'])
+        self.assertTrue(any(e.get('type') == 'navigate' and e.get('view') == 'home' for e in self.events))
+        self.assertEqual(self.api.get_initial_state()['placement'], 'floating')
+
         res2 = self.api.set_placement('center')
         self.assertTrue(res2['ok'])
         self.assertEqual(self.api.get_initial_state()['placement'], 'center')

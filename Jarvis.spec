@@ -46,6 +46,8 @@ with open(VERSION_FILE, 'w', encoding='utf-8') as _vf:
     )
 
 datas = [
+    ('vtuber-assets/while-silent.webm', 'vtuber-assets'),
+    ('vtuber-assets/while-talking-or-answering.webm', 'vtuber-assets'),
     ('vtuber-assets/while-silent.mp4', 'vtuber-assets'),
     ('vtuber-assets/while-talking-or-answering.mp4', 'vtuber-assets'),
 ]

@@ -423,9 +423,9 @@
     box-shadow: 0 0 0 1px color-mix(in oklab, var(--state) 38%, transparent), 0 0 26px -6px color-mix(in oklab, var(--state) 32%, transparent);
   }
   .avatar-stage[data-visual="muted"] .portrait-video { filter: saturate(.6) brightness(.85); }
-  .portrait-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 34%; opacity: 0; transition: opacity .25s, filter .3s; }
-  .portrait-video-idle { object-position: 50% 38%; }
-  .portrait-video-talk { object-position: 50% 25%; }
+  .portrait-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 27%; opacity: 0; transition: opacity .25s, filter .3s; }
+  .portrait-video-idle { object-position: 50% 27%; }
+  .portrait-video-talk { object-position: 50% 27%; }
   .portrait-video.is-on { opacity: 1; }
   .portrait-fallback { position: absolute; inset: 0; display: none; place-items: center; font: 700 42px var(--font-display); color: var(--color-purple); }
   .portrait-fallback.is-on { display: grid; }
@@ -738,21 +738,275 @@
   .toast-success .toast-dot { background: var(--color-green); }
   .toast-error .toast-dot { background: var(--color-danger); }
 
-  /* ---------- Floating Companion Avatar Window ---------- */
-  body.is-floating { background: var(--desktop-backdrop); }
-  .float-shell {
-    position: relative; display: grid; place-items: center;
-    height: calc(100vh - 16px); margin: 8px; padding: 10px; box-sizing: border-box;
-    border-radius: 24px;
-    background:
-      radial-gradient(240px 200px at 50% 35%, rgba(167, 139, 250, 0.16), transparent 70%),
-      var(--app-shell);
-    border: 1px solid var(--app-shell-edge);
-    box-shadow: 0 18px 44px -12px rgba(0, 0, 0, 0.75);
+  /* ---------- Transparent Desktop Companion Window (`floating.html`) ---------- */
+  html:has(body.is-floating),
+  body.is-floating {
+    background: transparent !important;
+    background-image: none !important;
   }
-  .float-shell .avatar-stage { --stage-size: min(calc(100vw - 44px), calc(100vh - 68px)); }
-  .float-dock { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 10px; opacity: .65; background: var(--glass); border: 1px solid var(--glass-border); }
-  .float-shell:hover .float-dock, .float-dock:focus-visible { opacity: 1; background: var(--glass-hover); }
+  .companion-stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 6px 10px 10px;
+    box-sizing: border-box;
+    background: transparent;
+  }
+  .companion-character {
+    position: relative;
+    width: min(260px, calc(100vw - 20px));
+    height: min(390px, calc(100vh - 74px));
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    outline: none;
+    flex: none;
+  }
+  .companion-character:focus-visible {
+    outline: none;
+  }
+  .companion-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: 50% 100%;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .22s ease, filter .28s ease;
+  }
+  .companion-video.is-on { opacity: 1; }
+  .companion-stage[data-visual="muted"] .companion-video.is-on {
+    filter: saturate(.75) brightness(.9);
+  }
+
+  /* Compact Horizontal 3-Icon Control Dock (140x48px, 40x40px buttons) */
+  .companion-dock {
+    position: relative;
+    margin-top: 6px;
+    width: 140px;
+    height: 48px;
+    padding: 4px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border-radius: 999px;
+    background: rgba(20, 16, 34, 0.94);
+    border: 1px solid rgba(196, 167, 255, 0.34);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+    pointer-events: none;
+    transition:
+      opacity .18s cubic-bezier(.2, .8, .2, 1),
+      transform .18s cubic-bezier(.2, .8, .2, 1);
+    z-index: 25;
+  }
+  .companion-dock.is-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+
+  .dock-btn {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--color-dim);
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .08s ease;
+  }
+  .dock-btn:hover:not(:disabled) {
+    background: rgba(167, 139, 250, 0.18);
+    color: var(--color-text);
+    border-color: rgba(196, 167, 255, 0.26);
+  }
+  .dock-btn:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+  .dock-btn.is-active {
+    background: rgba(167, 139, 250, 0.28);
+    color: var(--color-purple-bright);
+    border-color: rgba(196, 167, 255, 0.42);
+  }
+  .dock-btn.is-muted {
+    color: var(--color-muted);
+  }
+  .dock-icon {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  /* Colored status dot on Microphone button: Green = enabled, Muted red/grey = disabled */
+  .dock-mic-dot {
+    position: absolute;
+    right: 7px;
+    bottom: 7px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-green);
+    box-shadow: 0 0 6px var(--color-green), 0 0 0 1.5px rgba(24, 19, 39, 0.95);
+    transition: background-color .18s ease, box-shadow .18s ease;
+  }
+  .dock-mic-dot.is-muted {
+    background: var(--color-danger);
+    box-shadow: 0 0 0 1.5px rgba(24, 19, 39, 0.95);
+  }
+
+  /* Hover tooltips above dock buttons (no permanent text labels) */
+  .dock-tooltip {
+    position: absolute;
+    bottom: calc(100% + 7px);
+    left: 50%;
+    transform: translate(-50%, 4px);
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(16, 13, 27, 0.95);
+    border: 1px solid rgba(196, 167, 255, 0.24);
+    color: var(--color-text);
+    font: 600 11px/1.1 var(--font-sans);
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .14s ease, transform .14s ease;
+    z-index: 40;
+  }
+  .dock-btn:hover .dock-tooltip,
+  .dock-btn:focus-visible .dock-tooltip {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  /* Separate Compact Chat Popover */
+  .companion-chat-popover {
+    position: absolute;
+    left: 50%;
+    bottom: 126px;
+    transform: translate(-50%, 8px) scale(0.96);
+    width: min(286px, calc(100vw - 20px));
+    padding: 11px 12px 10px;
+    box-sizing: border-box;
+    border-radius: 18px;
+    background: rgba(18, 14, 31, 0.96);
+    border: 1px solid rgba(196, 167, 255, 0.34);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      opacity .18s cubic-bezier(.2, .8, .2, 1),
+      transform .18s cubic-bezier(.2, .8, .2, 1);
+    z-index: 35;
+  }
+  .companion-chat-popover.is-open {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+    pointer-events: auto;
+  }
+  .companion-chat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .companion-chat-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: 650 11.5px/1 var(--font-display);
+    letter-spacing: 0.10em;
+    color: var(--color-purple-bright);
+  }
+  .companion-chat-close {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 8px;
+    border: 0;
+    background: transparent;
+    color: var(--color-dim);
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background-color .15s, color .15s;
+  }
+  .companion-chat-close:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--color-text);
+  }
+  .companion-chat-reply {
+    max-height: 96px;
+    overflow-y: auto;
+    padding: 7px 9px;
+    border-radius: 11px;
+    background: rgba(11, 9, 20, 0.68);
+    border: 1px solid rgba(226, 215, 255, 0.10);
+    color: var(--color-text);
+    font-size: 12.5px;
+    line-height: 1.45;
+    user-select: text;
+  }
+  .companion-chat-reply.is-pending {
+    color: var(--color-dim);
+  }
+  .companion-chat-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 3px 3px 10px;
+    border-radius: 999px;
+    background: rgba(11, 9, 20, 0.85);
+    border: 1px solid rgba(196, 167, 255, 0.22);
+  }
+  .companion-chat-form:focus-within {
+    border-color: rgba(196, 167, 255, 0.48);
+    box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.18);
+  }
+  .companion-chat-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--color-text);
+    font: 12.5px/1.3 var(--font-sans);
+  }
+  .companion-chat-input::placeholder { color: var(--color-muted); }
+  .companion-chat-input:focus-visible { outline: none; }
+  .companion-chat-send {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 999px;
+    border: 0;
+    background: linear-gradient(135deg, #a78bfa, #7c5ce6);
+    color: #fff;
+    display: inline-grid;
+    place-items: center;
+    cursor: pointer;
+    flex: none;
+    transition: transform .08s, background-color .15s;
+  }
+  .companion-chat-send.is-stop {
+    background: var(--color-danger);
+  }
+  .companion-chat-send:active { transform: scale(0.94); }
 
   /* ---------- Dev demo panel ---------- */
   .demo-panel {
@@ -760,8 +1014,7 @@
     padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--color-canvas);
     color: var(--color-muted); font-size: 11px; border: 1px solid var(--glass-border);
   }
-  body.is-floating .demo-panel { position: fixed; left: 16px; bottom: 16px; z-index: 20; }
-  body.is-floating .float-shell:has(~ .demo-panel) { padding-bottom: 44px; }
+  body.is-floating .demo-panel { position: fixed; right: 8px; top: 8px; z-index: 50; opacity: 0.75; }
 
   /* ---------- Responsive Breakpoints (900px / 800x600) ---------- */
   @media (max-width: 960px) {

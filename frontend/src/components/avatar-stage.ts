@@ -5,8 +5,8 @@ import type { AudioFeed, AudioProducer } from '../services/audio-feed';
 import { RadialVisualizer } from './radial-visualizer';
 
 const CLIPS = {
-  idle: './media/while-silent.mp4',
-  talking: './media/while-talking-or-answering.mp4',
+  idle: './media/while-silent.webm',
+  talking: './media/while-talking-or-answering.webm',
 };
 
 export interface AvatarStageOptions {

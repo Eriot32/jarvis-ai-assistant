@@ -44,6 +44,8 @@ const ICONS: Record<string, string> = {
   chat: '<path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-6.5A8 8 0 1 1 21 12Z"/>',
   arrowUp: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   floatWin: '<rect x="3" y="5" width="13" height="11" rx="2"/><path d="M10 19h8a3 3 0 0 0 3-3V9"/>',
+  messageCircle: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  layoutDashboard: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
 };
 
 export function icon(name: keyof typeof ICONS | string, cls = 'size-4'): SVGSVGElement {

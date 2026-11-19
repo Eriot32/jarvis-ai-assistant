@@ -87,6 +87,84 @@ class JarvisBridgeAPI:
     def scan_apps(self):
         return self._app.scan_apps()
 
+    def activate_dashboard(self):
+        return self._app.activate_dashboard()
+
+
+def _apply_transparent_window_style(win) -> bool:
+    """Apply native DWM per-pixel transparency so the floating companion is transparent AND clickable.
+
+    PyWebView 6.x sets ``WebView2.DefaultBackgroundColor = Color.Transparent`` when
+    ``transparent=True``, but leaves WinForms ``Form.BackColor`` as ``SystemColors.Control``
+    (#F0F0F0) and enables Windows 11 DWM Mica backdrop. Using ``Form.TransparencyKey``
+    punches out pixels via GDI colorkey but makes the entire WebView2 surface click-through
+    (``WindowFromPoint`` misses the window). Instead, extending the DWM frame into the
+    client area (``MARGINS(-1, -1, -1, -1)``) with a black WinForms backing color and
+    disabling DWM backdrop/rounding/border gives true per-pixel WebView2 alpha while keeping
+    clicks and drag-to-move working on the character, dock, and chat popover.
+    """
+    form = getattr(win, 'native', None)
+    if form is None:
+        return False
+    try:
+        import ctypes
+        from System import Action
+        from System.Drawing import Color
+    except Exception:
+        return False
+
+    class _Margins(ctypes.Structure):
+        _fields_ = [
+            ('cxLeftWidth', ctypes.c_int),
+            ('cxRightWidth', ctypes.c_int),
+            ('cyTopHeight', ctypes.c_int),
+            ('cyBottomHeight', ctypes.c_int),
+        ]
+
+    def _configure():
+        form.TransparencyKey = Color.Empty
+        form.BackColor = Color.Black
+        try:
+            form.ShowInTaskbar = False
+        except Exception:
+            pass
+        try:
+            wv = getattr(getattr(form, 'browser', None), 'webview', None)
+            if wv is not None:
+                wv.DefaultBackgroundColor = Color.Transparent
+        except Exception:
+            pass
+        try:
+            hwnd = form.Handle.ToInt32()
+            dwmapi = ctypes.windll.dwmapi
+            val_none = ctypes.c_int(1)
+            # DWMWA_SYSTEMBACKDROP_TYPE (38) = DWMSBT_NONE (1)
+            dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(val_none), 4)
+            # DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_DONOTROUND (1)
+            dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(val_none), 4)
+            # DWMWA_BORDER_COLOR (34) = DWMWA_COLOR_NONE (0xFFFFFFFE)
+            border_none = ctypes.c_uint(0xFFFFFFFE)
+            dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border_none), 4)
+            # Extend DWM glass sheet across entire client area for true per-pixel alpha
+            margins = _Margins(-1, -1, -1, -1)
+            dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
+        except Exception:
+            pass
+        try:
+            form.Refresh()
+        except Exception:
+            pass
+
+    try:
+        if getattr(form, 'InvokeRequired', False):
+            form.Invoke(Action(_configure))
+        else:
+            _configure()
+        return True
+    except Exception as exc:
+        logger.debug('Could not apply transparent window style: %s', exc)
+        return False
+
 
 class JarvisWebviewApp:
     """Owns the backend services, conversation state, and PyWebView windows."""
@@ -485,6 +563,34 @@ class JarvisWebviewApp:
             'message': 'Avatar moved to floating window.' if want == 'floating' else 'Avatar docked.',
         }
 
+    def activate_dashboard(self):
+        """Bring the main dashboard window to the foreground on the Home view.
+
+        Preserves the floating companion window (does not destroy or dock it)
+        so both windows continue to coexist independently.
+        """
+        win = self._main_window
+        if win is not None:
+            try:
+                win.restore()
+            except Exception:
+                pass
+            try:
+                win.show()
+            except Exception:
+                pass
+            try:
+                import ctypes
+                user32 = ctypes.windll.user32
+                hwnd = user32.FindWindowW(None, 'J.A.R.V.I.S. — Executive Terminal')
+                if hwnd:
+                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    user32.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+        self._emit({'type': 'navigate', 'view': 'home'})
+        return {'ok': True, 'message': 'Dashboard activated.'}
+
     def _open_floating_window(self):
         if self._floating_window is not None or self._main_window is None:
             return
@@ -496,14 +602,20 @@ class JarvisWebviewApp:
                 'J.A.R.V.I.S. — Avatar',
                 floating_url,
                 js_api=self.bridge,
-                width=320,
-                height=360,
-                min_size=(220, 260),
-                resizable=True,
+                width=340,
+                height=520,
+                min_size=(260, 380),
+                resizable=False,
+                frameless=True,
+                easy_drag=False,
+                transparent=True,
                 on_top=True,
-                background_color='#0b0912',
+                background_color='#010203',
             )
             self._floating_window = win
+
+            def _on_apply_transparency():
+                _apply_transparent_window_style(win)
 
             def _on_closed():
                 self._floating_window = None
@@ -512,6 +624,7 @@ class JarvisWebviewApp:
                         self._placement = 'center'
                     self._emit({'type': 'placement', 'placement': 'center'})
 
+            win.events.loaded += _on_apply_transparency
             win.events.closed += _on_closed
         except Exception as exc:
             logger.warning('Could not open floating avatar window: %s', exc)

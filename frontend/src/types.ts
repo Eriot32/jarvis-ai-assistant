@@ -91,6 +91,7 @@ export type BackendEvent =
   | { type: 'message_done'; id: string }
   | { type: 'mic_muted'; muted: boolean }
   | { type: 'placement'; placement: Placement }
+  | { type: 'navigate'; view: 'home' | 'chat' }
   | { type: 'toast'; level: 'info' | 'success' | 'error'; text: string };
 
 /** Thin bridge surface. Phase 2 maps each call onto existing Python methods. */
@@ -106,6 +107,7 @@ export interface Backend {
   testVoice(): Promise<OpResult>;
   setMode(mode: Mode): Promise<OpResult>;
   setPlacement(placement: Placement): Promise<OpResult>;
+  activateDashboard(): Promise<OpResult>;
   getServiceSettings(): Promise<ServiceSettings>;
   saveServiceSettings(input: ServiceSettingsInput): Promise<OpResult>;
   testConnection(input: ServiceSettingsInput): Promise<OpResult>;

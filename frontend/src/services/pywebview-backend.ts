@@ -20,6 +20,7 @@ interface RawPywebviewApi {
   test_voice(): Promise<OpResult>;
   set_mode(mode: Mode): Promise<OpResult>;
   set_placement(placement: Placement): Promise<OpResult>;
+  activate_dashboard(): Promise<OpResult>;
   get_service_settings(): Promise<ServiceSettings>;
   save_service_settings(input: ServiceSettingsInput): Promise<OpResult>;
   test_connection(input: ServiceSettingsInput): Promise<OpResult>;
@@ -96,6 +97,10 @@ export class PywebviewBackend implements Backend {
 
   setPlacement(placement: Placement): Promise<OpResult> {
     return this.api.set_placement(placement);
+  }
+
+  activateDashboard(): Promise<OpResult> {
+    return this.api.activate_dashboard();
   }
 
   getServiceSettings(): Promise<ServiceSettings> {

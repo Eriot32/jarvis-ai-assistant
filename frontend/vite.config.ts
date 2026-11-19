@@ -6,7 +6,12 @@ import tailwindcss from '@tailwindcss/vite';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const AVATAR_DIR = resolve(ROOT, '..', 'vtuber-assets');
-const AVATAR_CLIPS = ['while-silent.mp4', 'while-talking-or-answering.mp4'];
+const AVATAR_CLIPS = [
+  'while-silent.webm',
+  'while-talking-or-answering.webm',
+  'while-silent.mp4',
+  'while-talking-or-answering.mp4',
+];
 
 /**
  * Avatar clips live in ../vtuber-assets (shared with the legacy UI).
@@ -22,7 +27,7 @@ function avatarMedia(): Plugin {
         if (!AVATAR_CLIPS.includes(name)) return next();
         const file = resolve(AVATAR_DIR, name);
         if (!existsSync(file)) return next();
-        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Type', name.endsWith('.webm') ? 'video/webm' : 'video/mp4');
         res.setHeader('Content-Length', String(statSync(file).size));
         createReadStream(file).pipe(res);
       });

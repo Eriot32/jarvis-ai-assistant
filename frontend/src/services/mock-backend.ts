@@ -179,6 +179,12 @@ export class MockBackend implements Backend {
     return { ok: true, message: placement === 'floating' ? 'Avatar moved to floating window.' : 'Avatar docked.' };
   }
 
+  async activateDashboard(): Promise<OpResult> {
+    await wait(60);
+    this.emit({ type: 'navigate', view: 'home' });
+    return { ok: true, message: 'Dashboard activated.' };
+  }
+
   async getServiceSettings(): Promise<ServiceSettings> {
     await wait(80);
     return { ...this.settings };
