@@ -26,6 +26,7 @@ matches production; setUp resets the dispatch state between tests.
 """
 
 import threading
+import tkinter as tk
 import unittest
 from types import SimpleNamespace
 
@@ -212,12 +213,15 @@ def tearDownDeck():
 
 
 def bubble_texts(deck):
-    """Return [(sender_label, body_label), ...] for every chat bubble."""
+    """Return [(sender_label, body_text), ...] for every chat bubble."""
     entries = []
     for row in deck.chat_viewport.winfo_children():
         sender = body = None
         for bubble in row.winfo_children():
             for label in bubble.winfo_children():
+                if isinstance(label, tk.Text):
+                    body = label.get("1.0", "end-1c")
+                    continue
                 text = str(label.cget("text"))
                 if text.startswith("\u25c8"):  # hollow diamond sender tag
                     sender = text
