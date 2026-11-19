@@ -104,7 +104,8 @@ class FakeAgent:
         self.closed = False
         self.reply = 'Certainly, Master.'
 
-    def process(self, text, on_tool_callback=None, is_voice_command=False, on_status=None):
+    def process(self, text, on_tool_callback=None, is_voice_command=False, on_status=None,
+                cancel_event=None, max_iterations=None):
         if on_status:
             on_status('AGENT_WAITING_MODEL')
         if on_tool_callback:
@@ -181,7 +182,6 @@ class WebviewBridgeTest(unittest.TestCase):
         self.assertFalse(state['micMuted'])
         self.assertIn('Windows Default', state['speakers'])
         self.assertIn('Headphones (USB Audio)', state['speakers'])
-        self.assertEqual(state['mode'], 'Chat')
         self.assertEqual(state['placement'], 'center')
         self.assertTrue(state['configured'])
         self.assertEqual(len(state['messages']), 1)
@@ -191,7 +191,7 @@ class WebviewBridgeTest(unittest.TestCase):
         done = threading.Event()
         self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)
 
-        res = self.api.send_message('hello jarvis', 'Chat')
+        res = self.api.send_message('hello jarvis')
         self.assertTrue(res['ok'])
         self.assertTrue(done.wait(timeout=2.0))
 
@@ -224,12 +224,12 @@ class WebviewBridgeTest(unittest.TestCase):
             release.wait(timeout=3.0)
             return 'stale agent output'
 
-        self.app.agent_controller.run = slow_run
-        self.api.send_message('long task', 'Agent')
+        self.app.agent.process = slow_run
+        self.api.send_message('long task')
         self.assertTrue(entered.wait(timeout=2.0))
 
         # Double-submit while busy is rejected cleanly.
-        busy_res = self.api.send_message('second task', 'Agent')
+        busy_res = self.api.send_message('second task')
         self.assertFalse(busy_res['ok'])
 
         stop_res = self.api.stop_generation()
@@ -276,6 +276,8 @@ class WebviewBridgeTest(unittest.TestCase):
         serialized = str(settings)
         self.assertNotIn('sk-secret-never-expose', serialized)
         self.assertTrue(settings['hasApiKey'])
+        self.assertEqual(settings['language'], 'auto')
+        self.assertIn('id', {item['id'] for item in settings['languages']})
 
         # Test connection using stored key when apiKey is omitted.
         ok_test = self.api.test_connection({
@@ -291,11 +293,14 @@ class WebviewBridgeTest(unittest.TestCase):
             'model': 'gpt-4.1-mini',
             'endpoint': 'https://api.openai.com/v1',
             'apiKey': 'sk-new-openai-key',
+            'language': 'id',
         })
         self.assertTrue(save_res['ok'])
         self.assertEqual(self.store.get_key('openai'), 'sk-new-openai-key')
         self.assertEqual(self.app.config['provider'], 'openai')
         self.assertEqual(self.app.config['api_key'], '')
+        self.assertEqual(self.app.config['language'], 'id')
+        self.assertEqual(self.app.agent.language, 'id')
 
     def test_placement_switches_between_center_and_floating(self):
         res = self.api.set_placement('floating')

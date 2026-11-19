@@ -30,6 +30,7 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
   });
   const keyWrap = h('div', { class: 'relative' }, key, reveal);
   const endpoint = h('input', { id: 'set-endpoint', class: 'input', type: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'Optional — leave blank for the provider default' });
+  const language = h('select', { id: 'set-language', class: 'select w-full' });
   const keyHelp = h('p', { class: 'field-help', id: 'set-key-help' });
 
   const connLine = h('p', { class: 'conn-line', role: 'status', 'aria-live': 'polite' });
@@ -64,6 +65,7 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
         field('set-model', 'Model', model),
         keyField,
         field('set-endpoint', 'Endpoint', endpoint, 'Only needed for self-hosted or proxy endpoints.'),
+        field('set-language', 'Language', language, 'Language Jarvis uses when replying.'),
         connLine,
         h('div', { class: 'btn-row' }, btnSave, btnTest),
       ),
@@ -89,6 +91,8 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
     provider.value = s.provider || NOT_CONFIGURED;
     model.value = s.model;
     endpoint.value = s.endpoint;
+    language.replaceChildren(...s.languages.map((l) => h('option', { value: l.id }, l.label)));
+    language.value = s.language || 'auto';
     key.value = '';
     const updateKeyHint = () => {
       const sel = s.providers.find((p) => p.id === provider.value);
@@ -105,6 +109,7 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
     provider: provider.value,
     model: model.value,
     endpoint: endpoint.value,
+    language: language.value,
     ...(key.value ? { apiKey: key.value } : {}),
   });
 

@@ -1,4 +1,4 @@
-import type { ChatMessage, Mode, Placement, StatusKey } from '../types';
+import type { ChatMessage, Placement, StatusKey } from '../types';
 
 export type ConnectionStatus = 'unknown' | 'testing' | 'connected' | 'error';
 export type ViewTab = 'home' | 'chat';
@@ -11,7 +11,6 @@ export interface AppState {
   micBusy: boolean;
   speakers: string[];
   selectedSpeaker: string;
-  mode: Mode;
   placement: Placement;
   isGenerating: boolean;
   messages: ChatMessage[];
@@ -57,7 +56,6 @@ export function initialAppState(): AppState {
     micBusy: false,
     speakers: ['Windows Default'],
     selectedSpeaker: 'Windows Default',
-    mode: 'Chat',
     placement: 'center',
     isGenerating: false,
     messages: [],

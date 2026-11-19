@@ -3,7 +3,6 @@ import type {
   BackendEvent,
   ChatMessage,
   InitialState,
-  Mode,
   OpResult,
   Placement,
   ServiceSettings,
@@ -14,9 +13,14 @@ import type {
 const PROVIDERS = [
   { id: 'openai', label: 'OpenAI' },
   { id: 'gemini', label: 'Google Gemini' },
-  { id: 'anthropic', label: 'Anthropic Claude' },
   { id: 'groq', label: 'Groq' },
   { id: 'openrouter', label: 'OpenRouter' },
+];
+
+const LANGUAGES = [
+  { id: 'auto', label: 'Auto (follow my message)' },
+  { id: 'id', label: 'Indonesian' },
+  { id: 'en', label: 'English' },
 ];
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -37,6 +41,8 @@ export class MockBackend implements Backend {
     provider: 'openrouter',
     model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
     endpoint: '',
+    language: 'auto',
+    languages: LANGUAGES,
     hasApiKey: true,
     providers: PROVIDERS,
     dataDir: 'C:\\Users\\Master\\AppData\\Local\\Jarvis\\data',
@@ -66,14 +72,13 @@ export class MockBackend implements Backend {
       micMuted: this.muted,
       speakers: ['Windows Default', 'Speakers (Realtek Audio)', 'Headphones (USB Audio)'],
       selectedSpeaker: 'Windows Default',
-      mode: 'Chat',
       placement: 'center',
       configured: true,
       messages: [{ id: nextId(), role: 'jarvis', text: "Hi, Master. I'm here and ready whenever you are." }],
     };
   }
 
-  async sendMessage(text: string, mode: Mode): Promise<OpResult> {
+  async sendMessage(text: string): Promise<OpResult> {
     const clean = text.trim();
     if (!clean) return { ok: false, message: 'Empty instruction.' };
     if (this.generating) return { ok: false, message: 'A response is already running.' };
@@ -81,23 +86,20 @@ export class MockBackend implements Backend {
     this.cancel = false;
     this.emit({ type: 'message', message: { id: nextId(), role: 'master', text: clean } });
     this.emit({ type: 'generating', active: true });
-    this.status(mode === 'Agent' ? 'AGENT_THINKING' : 'PROCESSING_AUDIO');
+    this.status('AGENT_THINKING');
 
     const id = nextId();
     const pending: ChatMessage = { id, role: 'jarvis', text: '', pending: true };
     this.emit({ type: 'message', message: pending });
-    void this.stream(id, this.fakeReply(clean, mode));
+    void this.stream(id, this.fakeReply(clean));
     return { ok: true, message: 'Sent.' };
   }
 
-  private fakeReply(text: string, mode: Mode): string {
+  private fakeReply(text: string): string {
     if (/calc|[\d)]\s*[-+*/%]/i.test(text)) {
       return 'Certainly, Master. 450 % 60 is 30, and 60 × 50 is 3,000, so the result is 30 × 3,000 = 90,000.';
     }
-    if (mode === 'Agent') {
-      return 'On it, Master. I checked the system, opened the requested app, and everything is running smoothly.';
-    }
-    return `Understood, Master. This is a mock reply to “${text.slice(0, 60)}”. The real agent arrives in Phase 2.`;
+    return `Understood, Master. This is a mock reply to “${text.slice(0, 60)}”.`;
   }
 
   private async stream(id: string, reply: string): Promise<void> {
@@ -169,10 +171,6 @@ export class MockBackend implements Backend {
     return { ok: true, message: 'Voice test played.' };
   }
 
-  async setMode(mode: Mode): Promise<OpResult> {
-    return { ok: true, message: `${mode} mode.` };
-  }
-
   async setPlacement(placement: Placement): Promise<OpResult> {
     await wait(100);
     this.emit({ type: 'placement', placement });
@@ -199,6 +197,7 @@ export class MockBackend implements Backend {
       provider: input.provider,
       model: input.model.trim(),
       endpoint: input.endpoint.trim(),
+      language: input.language || 'auto',
       hasApiKey: this.settings.hasApiKey || !!input.apiKey,
     };
     return { ok: true, message: 'Saved. Key stored in Windows Credential Manager.' };

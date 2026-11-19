@@ -1,7 +1,6 @@
 /**
  * Shared UI contract. Mirrors existing Python behaviour (see jarvis/ui/*):
  * - status keys match avatar.set_status() keys
- * - mode matches the Chat/Agent segmented button
  * - placement matches the "Center panel"/"Floating window" dropdown
  */
 
@@ -26,7 +25,6 @@ export type StatusKey =
 /** Visual family a status maps to; drives ring colour and motion. */
 export type VisualState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'muted' | 'error';
 
-export type Mode = 'Chat' | 'Agent';
 export type Placement = 'center' | 'floating';
 export type Role = 'jarvis' | 'master' | 'system';
 
@@ -48,6 +46,8 @@ export interface ServiceSettings {
   provider: string;
   model: string;
   endpoint: string;
+  language: string;
+  languages: Array<{ id: string; label: string }>;
   hasApiKey: boolean;
   providers: ProviderOption[];
   dataDir: string;
@@ -57,6 +57,7 @@ export interface ServiceSettingsInput {
   provider: string;
   model: string;
   endpoint: string;
+  language: string;
   /** Only present when the user typed a new key. Empty = keep existing. */
   apiKey?: string;
 }
@@ -66,7 +67,6 @@ export interface InitialState {
   micMuted: boolean;
   speakers: string[];
   selectedSpeaker: string;
-  mode: Mode;
   placement: Placement;
   messages: ChatMessage[];
   configured: boolean;
@@ -98,14 +98,13 @@ export type BackendEvent =
 export interface Backend {
   readonly kind: 'mock' | 'pywebview';
   getInitialState(): Promise<InitialState>;
-  sendMessage(text: string, mode: Mode): Promise<OpResult>;
+  sendMessage(text: string): Promise<OpResult>;
   stopGeneration(): Promise<OpResult>;
   pushToTalk(): Promise<OpResult>;
   setMicMuted(muted: boolean): Promise<OpResult & { muted: boolean }>;
   testMicrophone(): Promise<OpResult>;
   setSpeaker(name: string): Promise<OpResult>;
   testVoice(): Promise<OpResult>;
-  setMode(mode: Mode): Promise<OpResult>;
   setPlacement(placement: Placement): Promise<OpResult>;
   activateDashboard(): Promise<OpResult>;
   getServiceSettings(): Promise<ServiceSettings>;

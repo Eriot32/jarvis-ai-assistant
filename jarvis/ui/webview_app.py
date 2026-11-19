@@ -15,12 +15,12 @@ import time
 
 from jarvis import app_index
 from jarvis.agent import JarvisAgent
-from jarvis.agent_controller import AgentController, TaskSequence
+from jarvis.agent_controller import TaskSequence
 from jarvis.audio_visualizer import AudioVisualizerTap
 from jarvis.config import DATA_DIR, load_config, save_config
 from jarvis.llm.credentials import CredentialStore, CredentialStoreError
-from jarvis.llm.manager import PROVIDER_REGISTRY, apply_settings
-from jarvis.ui.dialogs.settings_modal import PROVIDER_LABELS
+from jarvis.llm.manager import PROVIDER_LABELS, PROVIDER_REGISTRY, apply_settings
+from jarvis.translation import LANGUAGE_LABELS
 from jarvis.voice import ButlerSpeaker, JarvisVoiceDaemon, MicrophoneManager
 
 logger = logging.getLogger('jarvis.ui.webview')
@@ -48,8 +48,8 @@ class JarvisBridgeAPI:
     def get_initial_state(self):
         return self._app.get_initial_state()
 
-    def send_message(self, text, mode='Chat'):
-        return self._app.send_message(text, mode)
+    def send_message(self, text):
+        return self._app.send_message(text)
 
     def stop_generation(self):
         return self._app.stop_generation()
@@ -68,9 +68,6 @@ class JarvisBridgeAPI:
 
     def test_voice(self):
         return self._app.test_voice()
-
-    def set_mode(self, mode):
-        return self._app.set_mode(mode)
 
     def set_placement(self, placement):
         return self._app.set_placement(placement)
@@ -219,13 +216,11 @@ class JarvisWebviewApp:
             on_chunk=self._on_mic_chunk,
         )
 
-        self.agent_controller = AgentController(self.agent)
         self.task_sequence = TaskSequence()
         self._agent_cancel = None
         self._is_busy = False
         self._ptt_busy = False
         self._scan_busy = False
-        self._mode = 'Chat'
         self._placement = 'center'
         self._status = 'MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING'
 
@@ -326,34 +321,21 @@ class JarvisWebviewApp:
         with self._lock:
             messages = [dict(m) for m in self._messages]
             status = self._status
-            mode = self._mode
             placement = self._placement
         return {
             'status': status,
             'micMuted': bool(self.voice_daemon.is_muted),
             'speakers': list(self._speakers),
             'selectedSpeaker': self._selected_speaker,
-            'mode': mode,
             'placement': placement,
             'messages': messages,
             'configured': bool(self.agent.configured),
         }
 
-    def set_mode(self, mode):
-        clean = str(mode or '').strip()
-        if clean not in ('Chat', 'Agent'):
-            return {'ok': False, 'message': 'Invalid operating mode.'}
-        with self._lock:
-            self._mode = clean
-        return {'ok': True, 'message': f'{clean} mode.'}
-
-    def send_message(self, text, mode=None):
+    def send_message(self, text):
         clean = str(text or '').strip()
         if not clean:
             return {'ok': False, 'message': 'Empty instruction.'}
-        if mode in ('Chat', 'Agent'):
-            with self._lock:
-                self._mode = mode
         return self._dispatch_instruction(clean, is_voice_command=False)
 
     def _dispatch_instruction(self, text, is_voice_command=False):
@@ -361,7 +343,6 @@ class JarvisWebviewApp:
             if self._is_busy:
                 return {'ok': False, 'message': 'A response is already running.'}
             self._is_busy = True
-            agent_mode = self._mode == 'Agent'
             seq = self.task_sequence.next()
             cancel_event = threading.Event()
             self._agent_cancel = cancel_event
@@ -382,24 +363,15 @@ class JarvisWebviewApp:
         def _worker():
             start_time = time.time()
             try:
-                if agent_mode:
-                    response = self.agent_controller.run(
-                        text,
-                        on_status=_on_status,
-                        on_tool_callback=_on_tool,
-                        cancel_event=cancel_event,
-                        max_iterations=int(self.config.get('agent_max_iterations', 20)),
-                        is_voice_command=is_voice_command,
-                    )
-                    spoken_response = response
-                else:
-                    response = self.agent.process(
-                        text,
-                        on_tool_callback=_on_tool,
-                        is_voice_command=is_voice_command,
-                        on_status=_on_status,
-                    )
-                    spoken_response = self.agent.last_spoken_response or response
+                response = self.agent.process(
+                    text,
+                    on_tool_callback=_on_tool,
+                    is_voice_command=is_voice_command,
+                    on_status=_on_status,
+                    cancel_event=cancel_event,
+                    max_iterations=int(self.config.get('agent_max_iterations', 20)),
+                )
+                spoken_response = self.agent.last_spoken_response or response
             except Exception as exc:
                 logger.warning('Command processing error: %s', exc)
                 response = f'I ran into an unexpected issue, Master: {exc}'
@@ -673,6 +645,8 @@ class JarvisWebviewApp:
             'endpoint': self.config.get('base_url') or '',
             'hasApiKey': current_has_key,
             'providers': providers,
+            'language': self.config.get('language') or 'auto',
+            'languages': [{'id': key, 'label': label} for key, label in LANGUAGE_LABELS.items()],
             'dataDir': DATA_DIR,
         }
 
@@ -695,6 +669,12 @@ class JarvisWebviewApp:
             return {'ok': False, 'message': message}
 
         self.agent.reconfigure(base_url=endpoint, model=model, provider=provider)
+        language = str(settings.get('language') or 'auto').strip().lower()
+        if language not in LANGUAGE_LABELS:
+            language = 'auto'
+        self.config['language'] = language
+        self.agent.language = language
+        save_config(self.config)
         try:
             if not was_configured:
                 self.speaker.speak_async('Connection saved, Master. All systems online. Time to wake up.')

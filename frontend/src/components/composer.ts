@@ -1,5 +1,5 @@
 import { h, icon } from '../dom';
-import type { Backend, Mode } from '../types';
+import type { Backend } from '../types';
 import type { Store } from '../state/store';
 import { toast, withBusy } from './toast';
 
@@ -8,21 +8,10 @@ const PLACEHOLDER = 'Ask J.A.R.V.I.S. anything…';
 /**
  * Floating rounded glass composer card.
  * Top row: sparkle icon + auto-growing textarea.
- * Bottom bar: Chat/Agent mode pills + keyboard hint on left, PTT Speak + Send/Stop on right.
+ * Bottom bar: keyboard hint on left, PTT Speak + Send/Stop on right.
  * (No duplicate Settings button inside the composer.)
  */
 export function createComposer(store: Store, backend: Backend): HTMLElement {
-  const modeBtns = (['Chat', 'Agent'] as Mode[]).map((m) => {
-    const b = h('button', { class: 'seg-btn', type: 'button', role: 'radio', 'aria-checked': 'false' }, m);
-    b.addEventListener('click', async () => {
-      if (store.get().mode === m) return;
-      const res = await backend.setMode(m).catch(() => null);
-      if (res?.ok) store.set({ mode: m });
-      else toast(res?.message ?? 'Could not switch mode.', 'error');
-    });
-    return b;
-  });
-  const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Operating mode' }, ...modeBtns);
 
   const input = h('textarea', {
     class: 'composer-input',
@@ -62,7 +51,7 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
     input.value = '';
     grow();
     sync();
-    const res = await backend.sendMessage(text, s.mode).catch(() => null);
+    const res = await backend.sendMessage(text).catch(() => null);
     if (!res?.ok) {
       input.value = text;
       grow();
@@ -104,11 +93,6 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   }
 
   store.subscribe((s) => {
-    modeBtns.forEach((b, i) => {
-      const on = (['Chat', 'Agent'] as Mode[])[i] === s.mode;
-      b.setAttribute('aria-checked', String(on));
-      b.classList.toggle('is-on', on);
-    });
     btnPtt.title = s.micMuted ? 'Microphone is muted' : 'Push to talk';
     sync();
   });
@@ -123,7 +107,7 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   const bottomRow = h(
     'div',
     { class: 'composer-bottom' },
-    h('div', { class: 'composer-left-tools' }, seg, h('span', { class: 'composer-hint hide-md' }, 'Enter to send · Shift+Enter for new line')),
+    h('div', { class: 'composer-left-tools' }, h('span', { class: 'composer-hint hide-md' }, 'Enter to send · Shift+Enter for new line')),
     h('div', { class: 'composer-right-tools' }, btnPtt, btnAction),
   );
 

@@ -19,6 +19,13 @@ PROVIDER_REGISTRY = {
     'openrouter': OpenRouterProvider,
 }
 
+PROVIDER_LABELS = {
+    'openai': 'OpenAI',
+    'gemini': 'Google Gemini',
+    'groq': 'Groq',
+    'openrouter': 'OpenRouter',
+}
+
 
 def apply_settings(config, credential_store, provider, model, base_url, api_key):
     """Validate and persist provider settings (settings modal Save, M2.1 §7).

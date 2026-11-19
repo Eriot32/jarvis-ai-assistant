@@ -2,7 +2,6 @@ import type {
   Backend,
   BackendEvent,
   InitialState,
-  Mode,
   OpResult,
   Placement,
   ServiceSettings,
@@ -11,14 +10,13 @@ import type {
 
 interface RawPywebviewApi {
   get_initial_state(): Promise<InitialState>;
-  send_message(text: string, mode: Mode): Promise<OpResult>;
+  send_message(text: string): Promise<OpResult>;
   stop_generation(): Promise<OpResult>;
   push_to_talk(): Promise<OpResult>;
   set_mic_muted(muted: boolean): Promise<OpResult & { muted: boolean }>;
   test_microphone(): Promise<OpResult>;
   set_speaker(name: string): Promise<OpResult>;
   test_voice(): Promise<OpResult>;
-  set_mode(mode: Mode): Promise<OpResult>;
   set_placement(placement: Placement): Promise<OpResult>;
   activate_dashboard(): Promise<OpResult>;
   get_service_settings(): Promise<ServiceSettings>;
@@ -63,8 +61,8 @@ export class PywebviewBackend implements Backend {
     return this.api.get_initial_state();
   }
 
-  sendMessage(text: string, mode: Mode): Promise<OpResult> {
-    return this.api.send_message(text, mode);
+  sendMessage(text: string): Promise<OpResult> {
+    return this.api.send_message(text);
   }
 
   stopGeneration(): Promise<OpResult> {
@@ -89,10 +87,6 @@ export class PywebviewBackend implements Backend {
 
   testVoice(): Promise<OpResult> {
     return this.api.test_voice();
-  }
-
-  setMode(mode: Mode): Promise<OpResult> {
-    return this.api.set_mode(mode);
   }
 
   setPlacement(placement: Placement): Promise<OpResult> {

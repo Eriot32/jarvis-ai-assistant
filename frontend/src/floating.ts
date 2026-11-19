@@ -215,7 +215,7 @@ async function boot(): Promise<void> {
     popInput.value = '';
     popReply.textContent = 'Thinking, Master…';
     popReply.classList.add('is-pending');
-    const res = await backend.sendMessage(text, s.mode).catch(() => null);
+    const res = await backend.sendMessage(text).catch(() => null);
     if (!res?.ok) {
       popReply.textContent = res?.message ?? 'Could not send message.';
       popReply.classList.remove('is-pending');
