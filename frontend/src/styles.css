@@ -701,25 +701,83 @@
   }
   .msg-who { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; font: 650 11px/1.2 var(--font-sans); letter-spacing: .08em; }
   .msg-body { white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.55; }
-  .msg-inline-code {
-    padding: 1px 6px;
+
+  /* ---------- Markdown inside bot messages ---------- */
+  .msg-jarvis .msg-body { white-space: normal; overflow-wrap: anywhere; }
+  .msg-jarvis .msg-body > :first-child { margin-top: 0; }
+  .msg-jarvis .msg-body > :last-child { margin-bottom: 0; }
+  .msg-jarvis .msg-body p { margin: 0 0 8px; }
+  .msg-jarvis .msg-body h1, .msg-jarvis .msg-body h2,
+  .msg-jarvis .msg-body h3, .msg-jarvis .msg-body h4 { margin: 12px 0 6px; font-size: 15px; font-weight: 650; line-height: 1.35; }
+  .msg-jarvis .msg-body ul, .msg-jarvis .msg-body ol { margin: 0 0 8px; padding-left: 20px; list-style: disc; }
+  .msg-jarvis .msg-body ol { list-style: decimal; }
+  .msg-jarvis .msg-body li { margin: 2px 0; }
+  .msg-jarvis .msg-body a { color: var(--color-cyan); text-decoration: underline; text-underline-offset: 2px; }
+  .msg-jarvis .msg-body blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--color-purple); color: var(--color-dim); }
+  .msg-jarvis .msg-body hr { margin: 12px 0; border: 0; border-top: 1px solid var(--color-line); }
+
+  .msg-body :not(pre) > code {
+    padding: 1px 5px;
     border-radius: 6px;
     background: rgba(167, 139, 250, 0.16);
     border: 1px solid rgba(196, 167, 255, 0.22);
     font: 12.5px/1.4 var(--font-mono);
     color: var(--color-purple-bright);
   }
-  .msg-code {
+
+  .code-block {
     margin: 8px 0 4px;
-    padding: 10px 12px;
     border-radius: 12px;
     background: rgba(10, 8, 18, 0.82);
     border: 1px solid var(--glass-border);
-    overflow-x: auto;
-    font: 12.5px/1.5 var(--font-mono);
+    overflow: hidden;
+  }
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px 5px 12px;
+    border-bottom: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.04);
+    font: 600 11px/1.4 var(--font-mono);
+    letter-spacing: .04em;
+    color: var(--color-muted);
+  }
+  .copy-btn {
+    padding: 3px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--color-line);
+    background: transparent;
+    color: var(--color-dim);
+    font: 600 11px/1.4 var(--font-sans);
+    cursor: pointer;
+    transition: color .16s, border-color .16s, background .16s;
+  }
+  .copy-btn:hover { color: var(--color-text); border-color: var(--color-line-strong); background: var(--color-hover); }
+  .copy-btn:focus-visible { outline: 2px solid var(--color-purple); outline-offset: 1px; }
+  .code-block pre { margin: 0; padding: 12px; overflow-x: auto; }
+  .code-block code {
+    display: block;
+    background: transparent;
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre;
+    tab-size: 4;
     color: #e9e4ff;
   }
-  .msg-code code { font-family: inherit; white-space: pre; }
+  .msg-jarvis .msg-body table {
+    display: block;
+    max-width: 100%;
+    margin: 8px 0;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .msg-jarvis .msg-body th, .msg-jarvis .msg-body td { border: 1px solid var(--color-line); padding: 5px 9px; text-align: left; }
+  .msg-jarvis .msg-body th { background: var(--color-raised); font-weight: 650; }
+  .katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
   .msg-jarvis {
     align-self: flex-start;
     background: var(--glass);

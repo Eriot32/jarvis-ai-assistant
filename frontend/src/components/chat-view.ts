@@ -1,55 +1,9 @@
 import { h, icon } from '../dom';
+import { bindCopy, renderMarkdown } from '../markdown';
 import type { ChatMessage } from '../types';
 import type { Store } from '../state/store';
 
 const NEAR_BOTTOM_PX = 90;
-
-/**
- * Render plain text with fenced code blocks (```...```) and inline code (`...`)
- * using safe DOM nodes only (no innerHTML).
- */
-function renderFormattedText(container: HTMLElement, text: string): void {
-  const frag = document.createDocumentFragment();
-  const fenceRe = /```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  const appendInline = (chunk: string) => {
-    if (!chunk) return;
-    const inlineRe = /`([^`\n]+)`/g;
-    let idx = 0;
-    let m: RegExpExecArray | null;
-    while ((m = inlineRe.exec(chunk)) !== null) {
-      if (m.index > idx) {
-        frag.append(document.createTextNode(chunk.slice(idx, m.index)));
-      }
-      frag.append(h('code', { class: 'msg-inline-code' }, m[1]));
-      idx = m.index + m[0].length;
-    }
-    if (idx < chunk.length) {
-      frag.append(document.createTextNode(chunk.slice(idx)));
-    }
-  };
-
-  while ((match = fenceRe.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      appendInline(text.slice(lastIndex, match.index));
-    }
-    const lang = match[1]?.trim();
-    const code = match[2].replace(/\n$/, '');
-    const pre = h(
-      'pre',
-      { class: 'msg-code', ...(lang ? { 'data-lang': lang } : {}) },
-      h('code', {}, code),
-    );
-    frag.append(pre);
-    lastIndex = match.index + match[0].length;
-  }
-  if (lastIndex < text.length) {
-    appendInline(text.slice(lastIndex));
-  }
-  container.replaceChildren(frag);
-}
 
 function fillBody(body: HTMLElement, m: ChatMessage): void {
   if (m.pending && !m.text) {
@@ -57,8 +11,12 @@ function fillBody(body: HTMLElement, m: ChatMessage): void {
       h('span', { class: 'typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('span', { class: 'msg-pending' }, 'J.A.R.V.I.S. is thinking…'),
     );
+    return;
+  }
+  if (m.role === 'jarvis') {
+    body.innerHTML = renderMarkdown(m.text);
   } else {
-    renderFormattedText(body, m.text);
+    body.textContent = m.text;
   }
 }
 
@@ -98,7 +56,30 @@ export function createChatView(store: Store): HTMLElement {
     list,
   );
 
-  const nodes = new Map<string, { el: HTMLElement; body: HTMLElement; text: string; pending: boolean }>();
+  const nodes = new Map<string, { el: HTMLElement; body: HTMLElement; msg: ChatMessage }>();
+  const queued = new Set<string>();
+  let frame = 0;
+  let pinnedBottom = true;
+
+  const paint = (id: string) => {
+    const node = nodes.get(id);
+    if (!node) return;
+    node.el.classList.toggle('is-pending', !!node.msg.pending);
+    fillBody(node.body, node.msg);
+  };
+
+  /** One render per animation frame keeps long streaming replies cheap. */
+  const flush = () => {
+    frame = 0;
+    for (const id of queued) paint(id);
+    queued.clear();
+    if (pinnedBottom) scroller.scrollTop = scroller.scrollHeight;
+  };
+
+  const schedule = (id: string) => {
+    queued.add(id);
+    if (!frame) frame = requestAnimationFrame(flush);
+  };
 
   const scrollToBottom = (smooth: boolean) => {
     const motion = document.documentElement.dataset.motion;
@@ -123,15 +104,19 @@ export function createChatView(store: Store): HTMLElement {
       if (!cached) {
         const created = createBubble(m);
         el = created.el;
-        nodes.set(m.id, { el, body: created.body, text: m.text, pending: !!m.pending });
+        nodes.set(m.id, { el, body: created.body, msg: m });
         addedNew = true;
       } else {
         el = cached.el;
-        if (cached.text !== m.text || cached.pending !== !!m.pending) {
-          el.classList.toggle('is-pending', !!m.pending);
-          fillBody(cached.body, m);
-          cached.text = m.text;
-          cached.pending = !!m.pending;
+        const changed = cached.msg.text !== m.text || !!cached.msg.pending !== !!m.pending;
+        cached.msg = m;
+        if (changed) {
+          if (m.role === 'jarvis' && m.pending) {
+            schedule(m.id);
+          } else {
+            queued.delete(m.id);
+            paint(m.id);
+          }
         }
       }
       const expected: Element | null = anchor ? anchor.nextElementSibling : list.firstElementChild;
@@ -140,6 +125,7 @@ export function createChatView(store: Store): HTMLElement {
     }
     for (const [id, n] of nodes) {
       if (!seen.has(id)) {
+        queued.delete(id);
         n.el.remove();
         nodes.delete(id);
       }
@@ -150,13 +136,14 @@ export function createChatView(store: Store): HTMLElement {
     }
   });
 
-  let pinnedBottom = true;
   scroller.addEventListener('scroll', () => {
     pinnedBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_BOTTOM_PX;
   });
   new ResizeObserver(() => {
     if (pinnedBottom) scroller.scrollTop = scroller.scrollHeight;
   }).observe(scroller);
+
+  bindCopy(scroller);
 
   return h('section', { class: 'chat', 'aria-label': 'Conversation' }, scroller);
 }
