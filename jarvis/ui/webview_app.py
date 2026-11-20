@@ -12,6 +12,9 @@ import os
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 from jarvis import app_index
 from jarvis.agent import JarvisAgent
@@ -1210,22 +1213,55 @@ class JarvisWebviewApp:
             pass
 
 
+def _dev_server_url():
+    """Return `JARVIS_DEV_URL` when it names a reachable http(s) dev server."""
+    if getattr(sys, 'frozen', False):
+        return None
+    url = (os.environ.get('JARVIS_DEV_URL') or '').strip()
+    if not url:
+        return None
+
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+        raise ValueError(
+            f'JARVIS_DEV_URL must be an http:// or https:// URL, got {url!r}.'
+        )
+
+    try:
+        with urllib.request.urlopen(url, timeout=2):
+            pass
+    except urllib.error.HTTPError:
+        pass  # any HTTP response proves the server is listening
+    except (urllib.error.URLError, OSError) as exc:
+        raise RuntimeError(
+            f'Dev server not reachable at {url}. '
+            'Run "npm run dev" inside frontend/ first.'
+        ) from exc
+
+    logger.info('Dev mode: loading %s', url)
+    return url
+
+
 def run_webview_app(start_voice=True):
     """Launch the primary PyWebView desktop interface."""
     import webview
 
-    dist = resolve_frontend_dist()
-    index_html = os.path.join(dist, 'index.html')
-    if not os.path.isfile(index_html):
-        raise FileNotFoundError(
-            f'Compiled frontend not found at {index_html}. '
-            'Run "npm run build" inside frontend/ first.'
-        )
+    dev_url = _dev_server_url()
+    if dev_url:
+        page = dev_url
+    else:
+        index_html = os.path.join(resolve_frontend_dist(), 'index.html')
+        if not os.path.isfile(index_html):
+            raise FileNotFoundError(
+                f'Compiled frontend not found at {index_html}. '
+                'Run "npm run build" inside frontend/ first.'
+            )
+        page = index_html
 
     app = JarvisWebviewApp(start_voice=start_voice)
     win = webview.create_window(
         'J.A.R.V.I.S. — Executive Terminal',
-        index_html,
+        page,
         js_api=app.bridge,
         width=1180,
         height=800,
@@ -1240,4 +1276,4 @@ def run_webview_app(start_voice=True):
         target=app.start_background_services, daemon=True
     ).start()
     win.events.closed += app.shutdown
-    webview.start(gui='edgechromium', http_server=True)
+    webview.start(gui='edgechromium', http_server=True, debug=bool(dev_url))
