@@ -1,7 +1,20 @@
 import { h, icon } from '../dom';
-import type { Backend, ServiceSettings, ServiceSettingsInput } from '../types';
+import type {
+  AppearanceSettings,
+  Backend,
+  BackgroundMode,
+  MotionPreference,
+  ServiceSettings,
+  ServiceSettingsInput,
+} from '../types';
 import type { Store } from '../state/store';
-import { withBusy } from './toast';
+import {
+  APPEARANCE_PRESETS,
+  DEFAULT_APPEARANCE,
+  applyAppearanceToDom,
+  normalizeAppearance,
+} from '../state/appearance';
+import { toast, withBusy } from './toast';
 
 const NOT_CONFIGURED = '';
 
@@ -15,12 +28,33 @@ function field(id: string, label: string, control: HTMLElement, help?: string): 
   );
 }
 
-/** Right-side slide-over replacing the legacy AI Service Settings window. */
-export function createSettingsDrawer(store: Store, backend: Backend): { el: HTMLElement; open: () => void; close: () => void } {
+/** Right-side slide-over for Appearance, AI Service Settings (incl. Language), and Apps. */
+export function createSettingsDrawer(
+  store: Store,
+  backend: Backend,
+): { el: HTMLElement; open: () => void; close: () => void } {
   const provider = h('select', { id: 'set-provider', class: 'select w-full' });
-  const model = h('input', { id: 'set-model', class: 'input', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'e.g. gpt-4.1-mini' });
-  const key = h('input', { id: 'set-key', class: 'input pr-10', type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'set-key-help' });
-  const reveal = h('button', { class: 'input-addon', type: 'button', 'aria-label': 'Show API key', 'aria-pressed': 'false' }, icon('eye'));
+  const model = h('input', {
+    id: 'set-model',
+    class: 'input',
+    type: 'text',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    placeholder: 'e.g. gpt-4.1-mini',
+  });
+  const key = h('input', {
+    id: 'set-key',
+    class: 'input pr-10',
+    type: 'password',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    'aria-describedby': 'set-key-help',
+  });
+  const reveal = h(
+    'button',
+    { class: 'input-addon', type: 'button', 'aria-label': 'Show API key', 'aria-pressed': 'false' },
+    icon('eye'),
+  );
   reveal.addEventListener('click', () => {
     const show = key.type === 'password';
     key.type = show ? 'text' : 'password';
@@ -29,10 +63,16 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
     reveal.setAttribute('aria-label', show ? 'Hide API key' : 'Show API key');
   });
   const keyWrap = h('div', { class: 'relative' }, key, reveal);
-  const endpoint = h('input', { id: 'set-endpoint', class: 'input', type: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'Optional — leave blank for the provider default' });
+  const endpoint = h('input', {
+    id: 'set-endpoint',
+    class: 'input',
+    type: 'url',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    placeholder: 'Optional — leave blank for the provider default',
+  });
   const language = h('select', { id: 'set-language', class: 'select w-full' });
   const keyHelp = h('p', { class: 'field-help', id: 'set-key-help' });
-
   const connLine = h('p', { class: 'conn-line', role: 'status', 'aria-live': 'polite' });
 
   const btnSave = h('button', { class: 'btn btn-primary', type: 'button' }, icon('check'), 'Save');
@@ -40,9 +80,243 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
   const btnScan = h('button', { class: 'btn btn-secondary', type: 'button' }, icon('apps'), 'Scan my apps');
   const dataDir = h('code', { class: 'data-path' });
 
+  // --- Appearance -> Window Background ---
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const commitAppearance = (next: AppearanceSettings, persist: boolean) => {
+    const clean = normalizeAppearance(next);
+    applyAppearanceToDom(clean);
+    store.set({ appearance: clean });
+    void backend.previewAppearance(clean).catch(() => null);
+    if (persist) {
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        void backend.saveAppearance(clean).catch(() => null);
+      }, 120);
+    }
+  };
+
+  const presetBtns = APPEARANCE_PRESETS.map((preset) => {
+    const b = h(
+      'button',
+      { class: 'preset-btn', type: 'button', 'data-preset': preset.id },
+      h('span', { class: `preset-swatch preset-swatch-${preset.id}`, 'aria-hidden': 'true' }),
+      h(
+        'span',
+        { class: 'preset-meta' },
+        h('span', { class: 'preset-name' }, preset.name),
+        h('span', { class: 'preset-desc' }, preset.description),
+      ),
+    );
+    b.addEventListener('click', () => {
+      const curMotion = store.get().appearance.motion;
+      commitAppearance({ ...preset.settings, motion: curMotion }, true);
+    });
+    return { preset, btn: b };
+  });
+  const presetGrid = h(
+    'div',
+    { class: 'preset-grid', role: 'group', 'aria-label': 'Appearance presets' },
+    ...presetBtns.map((p) => p.btn),
+  );
+
+  const MODES: { id: BackgroundMode; label: string }[] = [
+    { id: 'solid', label: 'Solid' },
+    { id: 'frosted', label: 'Frosted Glass' },
+    { id: 'transparent', label: 'Transparent' },
+  ];
+  const modeBtns = MODES.map((m) => {
+    const b = h(
+      'button',
+      { class: 'seg-btn', type: 'button', role: 'radio', 'aria-checked': 'false', 'data-bg-mode': m.id },
+      m.label,
+    );
+    b.addEventListener('click', () => {
+      const cur = store.get().appearance;
+      let opacity = cur.opacity;
+      let blur = cur.blur;
+      if (m.id === 'solid') {
+        opacity = 100;
+        blur = 0;
+      } else if (m.id === 'frosted') {
+        if (opacity >= 98) opacity = 82;
+        if (blur === 0) blur = 18;
+      } else if (m.id === 'transparent') {
+        if (opacity >= 95) opacity = 70;
+      }
+      commitAppearance({ ...cur, mode: m.id, opacity, blur }, true);
+    });
+    return { id: m.id, btn: b };
+  });
+  const modeSeg = h(
+    'div',
+    { class: 'seg seg-full', role: 'radiogroup', 'aria-label': 'Window background mode' },
+    ...modeBtns.map((m) => m.btn),
+  );
+
+  const opacityVal = h('span', { class: 'slider-value' }, '100%');
+  const opacityInput = h('input', {
+    id: 'set-bg-opacity',
+    class: 'range-slider',
+    type: 'range',
+    min: '50',
+    max: '100',
+    step: '1',
+    value: '100',
+  });
+  opacityInput.addEventListener('input', () => {
+    const val = Number(opacityInput.value);
+    opacityVal.textContent = `${val}%`;
+    commitAppearance({ ...store.get().appearance, opacity: val }, false);
+  });
+  opacityInput.addEventListener('change', () => {
+    commitAppearance({ ...store.get().appearance, opacity: Number(opacityInput.value) }, true);
+  });
+
+  const blurVal = h('span', { class: 'slider-value' }, '0 px');
+  const blurInput = h('input', {
+    id: 'set-bg-blur',
+    class: 'range-slider',
+    type: 'range',
+    min: '0',
+    max: '30',
+    step: '1',
+    value: '0',
+  });
+  blurInput.addEventListener('input', () => {
+    const val = Number(blurInput.value);
+    blurVal.textContent = `${val} px`;
+    commitAppearance({ ...store.get().appearance, blur: val }, false);
+  });
+  blurInput.addEventListener('change', () => {
+    commitAppearance({ ...store.get().appearance, blur: Number(blurInput.value) }, true);
+  });
+
+  const gradVal = h('span', { class: 'slider-value' }, '70%');
+  const gradInput = h('input', {
+    id: 'set-bg-gradient',
+    class: 'range-slider',
+    type: 'range',
+    min: '0',
+    max: '100',
+    step: '5',
+    value: '70',
+  });
+  gradInput.addEventListener('input', () => {
+    const val = Number(gradInput.value);
+    gradVal.textContent = `${val}%`;
+    commitAppearance({ ...store.get().appearance, gradientIntensity: val }, false);
+  });
+  gradInput.addEventListener('change', () => {
+    commitAppearance({ ...store.get().appearance, gradientIntensity: Number(gradInput.value) }, true);
+  });
+
+  const makeToggleRow = (id: string, label: string, onChange: (checked: boolean) => void) => {
+    const input = h('input', { id, class: 'toggle-input', type: 'checkbox' });
+    input.addEventListener('change', () => onChange(input.checked));
+    const row = h(
+      'label',
+      { class: 'toggle-row', for: id },
+      h('span', { class: 'toggle-label' }, label),
+      h('span', { class: 'toggle-switch' }, input, h('span', { class: 'toggle-track', 'aria-hidden': 'true' })),
+    );
+    return { row, input };
+  };
+
+  const glowToggle = makeToggleRow('set-bg-glow', 'Purple ambient glow', (checked) => {
+    commitAppearance({ ...store.get().appearance, ambientGlow: checked }, true);
+  });
+  const borderToggle = makeToggleRow('set-bg-border', 'Subtle glass border', (checked) => {
+    commitAppearance({ ...store.get().appearance, glassBorder: checked }, true);
+  });
+
+  const MOTIONS: { id: MotionPreference; label: string }[] = [
+    { id: 'full', label: 'Full' },
+    { id: 'reduced', label: 'Reduced' },
+    { id: 'minimal', label: 'Minimal' },
+  ];
+  const motionBtns = MOTIONS.map((m) => {
+    const b = h(
+      'button',
+      { class: 'seg-btn', type: 'button', role: 'radio', 'aria-checked': 'false', 'data-motion-pref': m.id },
+      m.label,
+    );
+    b.addEventListener('click', () => {
+      commitAppearance({ ...store.get().appearance, motion: m.id }, true);
+    });
+    return { id: m.id, btn: b };
+  });
+  const motionSeg = h(
+    'div',
+    { class: 'seg seg-full', role: 'radiogroup', 'aria-label': 'Animation motion preference' },
+    ...motionBtns.map((m) => m.btn),
+  );
+
+  const btnResetAppearance = h('button', { class: 'btn btn-secondary', type: 'button' }, 'Restore default appearance');
+  btnResetAppearance.addEventListener('click', async () => {
+    const res = await backend.resetAppearance().catch(() => null);
+    const next = normalizeAppearance(res?.appearance ?? DEFAULT_APPEARANCE);
+    applyAppearanceToDom(next);
+    store.set({ appearance: next });
+    toast('Appearance restored to default.', 'info');
+  });
+
+  const sliderField = (id: string, label: string, readout: HTMLElement, input: HTMLInputElement) =>
+    h(
+      'div',
+      { class: 'field slider-field' },
+      h('div', { class: 'slider-head' }, h('label', { class: 'field-label', for: id }, label), readout),
+      input,
+    );
+
+  const appearanceCard = h(
+    'section',
+    { class: 'card appearance-card' },
+    h('h3', { class: 'card-title' }, 'Appearance · Window Background'),
+    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Presets'), presetGrid),
+    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Background mode'), modeSeg),
+    sliderField('set-bg-opacity', 'Background opacity', opacityVal, opacityInput),
+    sliderField('set-bg-blur', 'Glass blur', blurVal, blurInput),
+    sliderField('set-bg-gradient', 'Ambient gradient intensity', gradVal, gradInput),
+    h('div', { class: 'toggle-group' }, glowToggle.row, borderToggle.row),
+    h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Motion & transitions'), motionSeg),
+    h('div', { class: 'btn-row' }, btnResetAppearance),
+  );
+
+  const syncAppearanceUi = (cfg: AppearanceSettings) => {
+    opacityInput.value = String(cfg.opacity);
+    opacityVal.textContent = `${cfg.opacity}%`;
+    blurInput.value = String(cfg.blur);
+    blurVal.textContent = `${cfg.blur} px`;
+    gradInput.value = String(cfg.gradientIntensity);
+    gradVal.textContent = `${cfg.gradientIntensity}%`;
+    glowToggle.input.checked = cfg.ambientGlow;
+    borderToggle.input.checked = cfg.glassBorder;
+
+    for (const m of modeBtns) {
+      const on = m.id === cfg.mode;
+      m.btn.setAttribute('aria-checked', String(on));
+      m.btn.classList.toggle('is-on', on);
+    }
+    for (const m of motionBtns) {
+      const on = m.id === cfg.motion;
+      m.btn.setAttribute('aria-checked', String(on));
+      m.btn.classList.toggle('is-on', on);
+    }
+    for (const p of presetBtns) {
+      const ps = p.preset.settings;
+      const active =
+        cfg.mode === ps.mode &&
+        cfg.opacity === ps.opacity &&
+        cfg.blur === ps.blur &&
+        cfg.ambientGlow === ps.ambientGlow &&
+        cfg.glassBorder === ps.glassBorder;
+      p.btn.classList.toggle('is-active', active);
+    }
+  };
+
   const btnClose = h('button', { class: 'btn btn-icon', type: 'button', 'aria-label': 'Close settings' }, icon('close'));
   const overlay = h('div', { class: 'drawer-overlay', 'aria-hidden': 'true' });
-
   const keyField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'set-key' }, 'API key'), keyWrap, keyHelp);
 
   const panel = h(
@@ -51,12 +325,18 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
     h(
       'header',
       { class: 'drawer-head' },
-      h('div', {}, h('h2', { id: 'drawer-title', class: 'drawer-title' }, 'AI Service Settings'), h('p', { class: 'drawer-sub' }, 'Pick a provider, then add your model ID and API key.')),
+      h(
+        'div',
+        {},
+        h('h2', { id: 'drawer-title', class: 'drawer-title' }, 'Settings'),
+        h('p', { class: 'drawer-sub' }, 'Configure window glass appearance, AI provider, and apps.'),
+      ),
       btnClose,
     ),
     h(
       'div',
       { class: 'drawer-body' },
+      appearanceCard,
       h(
         'section',
         { class: 'card' },
@@ -140,13 +420,14 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
     connLine.textContent = '';
     connLine.className = 'conn-line';
     store.set({ settingsOpen: true });
+    syncAppearanceUi(store.get().appearance);
     try {
       fill(await backend.getServiceSettings());
     } catch {
       connLine.textContent = 'Could not load settings.';
       connLine.className = 'conn-line is-err';
     }
-    provider.focus();
+    panel.focus();
   };
   const close = () => {
     if (!store.get().settingsOpen || busy()) return;
@@ -165,18 +446,26 @@ export function createSettingsDrawer(store: Store, backend: Backend): { el: HTML
   });
   panel.addEventListener('keydown', (e) => {
     if (e.key === 'Tab') {
-      const f = [...panel.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]')].filter((x) => !x.hasAttribute('disabled'));
+      const f = [...panel.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]')].filter(
+        (x) => !x.hasAttribute('disabled'),
+      );
       if (!f.length) return;
       const first = f[0];
       const last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     }
   });
 
   store.subscribe((s) => {
     el.classList.toggle('is-open', s.settingsOpen);
     el.inert = !s.settingsOpen;
+    syncAppearanceUi(s.appearance);
   });
 
   return { el, open: () => void open(), close };

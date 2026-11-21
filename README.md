@@ -55,6 +55,15 @@ python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
 
 Dependencies are pinned exactly (see `requirements.txt`); PyAudio was removed from the stack (it was never imported and has no Python 3.14 wheel). GUI mode still terminates any running `Jarvis.exe` first (`_ensure_single_instance`) so two voice daemons never overlap.
 
+### Dev mode: hot reload in two terminals
+
+```powershell
+cd frontend; npm run dev                                    # terminal 1
+$env:JARVIS_DEV_URL="http://localhost:5173"; python main.py # terminal 2
+```
+
+Needs a reachable `http://`/`https://` URL, otherwise startup errors out instead of opening a blank window. Unset it for `frontend/dist`; PyInstaller builds ignore it.
+
 ## How it works
 
 ```

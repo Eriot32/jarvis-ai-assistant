@@ -42,21 +42,26 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   btnPtt.addEventListener('click', () => void withBusy(btnPtt, () => backend.pushToTalk(), { silentOk: true }));
 
   const btnAction = h('button', { class: 'btn btn-send', type: 'button' });
+  let submitting = false;
 
   const submit = async () => {
     const s = store.get();
-    if (s.isGenerating) return;
+    if (s.isGenerating || submitting) return;
     const text = input.value.trim();
     if (!text) return;
-    input.value = '';
-    grow();
-    sync();
-    const res = await backend.sendMessage(text).catch(() => null);
-    if (!res?.ok) {
-      input.value = text;
-      grow();
+    submitting = true;
+    btnAction.disabled = true;
+    try {
+      const res = await backend.sendMessage(text).catch(() => null);
+      if (res?.ok) {
+        input.value = '';
+        grow();
+      } else {
+        toast(res?.message ?? 'Could not send.', 'error');
+      }
+    } finally {
+      submitting = false;
       sync();
-      toast(res?.message ?? 'Could not send.', 'error');
     }
   };
 

@@ -4,10 +4,13 @@ Uses stubbed voice hardware, a fake credential store, and a gated agent/controll
 so tests never touch real audio devices, Windows Credential Manager, or network.
 """
 
+import os
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
 
+from jarvis.history.store import ChatHistoryStore
 from jarvis.ui.webview_app import JarvisBridgeAPI, JarvisWebviewApp
 
 
@@ -157,6 +160,10 @@ class WebviewBridgeTest(unittest.TestCase):
         self.save_patch.start()
         self.apply_save_patch.start()
 
+        self._hist_tmp = tempfile.TemporaryDirectory()
+        self.history_store = ChatHistoryStore(
+            db_path=os.path.join(self._hist_tmp.name, 'chat_history.sqlite3')
+        )
         self.store = FakeStore({'openrouter': 'sk-secret-never-expose'})
         self.app = JarvisWebviewApp(
             start_voice=False,
@@ -165,13 +172,16 @@ class WebviewBridgeTest(unittest.TestCase):
             daemon_cls=FakeDaemon,
             agent_cls=FakeAgent,
             credential_store=self.store,
+            history_store=self.history_store,
         )
+        self.app.agent.conversation_history = []
         self.events = []
         self.app.subscribe(self.events.append)
         self.api: JarvisBridgeAPI = self.app.bridge
 
     def tearDown(self):
         self.app.shutdown()
+        self._hist_tmp.cleanup()
         self.cfg_patch.stop()
         self.save_patch.stop()
         self.apply_save_patch.stop()
@@ -316,6 +326,122 @@ class WebviewBridgeTest(unittest.TestCase):
         res2 = self.api.set_placement('center')
         self.assertTrue(res2['ok'])
         self.assertEqual(self.api.get_initial_state()['placement'], 'center')
+
+    def test_appearance_preview_save_clamp_and_reset(self):
+        init = self.api.get_initial_state()
+        self.assertEqual(init['appearance']['mode'], 'solid')
+        self.assertEqual(init['appearance']['opacity'], 100)
+        self.assertEqual(init['appearance']['blur'], 0)
+
+        saved_before = len(self.saved_configs)
+        prev = self.api.preview_appearance({
+            'mode': 'frosted',
+            'opacity': 12,
+            'blur': 99,
+            'ambientGlow': False,
+            'glassBorder': True,
+            'gradientIntensity': 150,
+            'motion': 'reduced',
+        })
+        self.assertTrue(prev['ok'])
+        self.assertEqual(prev['appearance']['mode'], 'frosted')
+        self.assertEqual(prev['appearance']['opacity'], 50)
+        self.assertEqual(prev['appearance']['blur'], 30)
+        self.assertEqual(prev['appearance']['gradientIntensity'], 100)
+        self.assertEqual(prev['appearance']['motion'], 'reduced')
+        self.assertEqual(len(self.saved_configs), saved_before)
+
+        save = self.api.save_appearance({
+            'mode': 'transparent',
+            'opacity': 68,
+            'blur': 26,
+            'ambientGlow': True,
+            'glassBorder': False,
+            'gradientIntensity': 55,
+            'motion': 'minimal',
+        })
+        self.assertTrue(save['ok'])
+        self.assertGreater(len(self.saved_configs), saved_before)
+        self.assertEqual(self.api.get_appearance()['mode'], 'transparent')
+        self.assertEqual(self.api.get_appearance()['opacity'], 68)
+        self.assertEqual(self.api.get_appearance()['blur'], 26)
+        self.assertFalse(self.api.get_appearance()['glassBorder'])
+
+        reset = self.api.reset_appearance()
+        self.assertTrue(reset['ok'])
+        self.assertEqual(reset['appearance']['mode'], 'solid')
+        self.assertEqual(reset['appearance']['opacity'], 100)
+        self.assertEqual(reset['appearance']['blur'], 0)
+        self.assertEqual(reset['appearance']['motion'], 'full')
+
+    def test_chat_history_crud_and_conversation_isolation(self):
+        # 1. Send message in first conversation
+        done1 = threading.Event()
+        unsub1 = self.app.subscribe(lambda e: done1.set() if e.get('type') == 'generating' and not e.get('active') else None)
+        res1 = self.api.send_message('First conversation about Python')
+        self.assertTrue(res1['ok'])
+        conv1_id = res1['conversationId']
+        self.assertTrue(done1.wait(timeout=2.0))
+        unsub1()
+
+        # 2. Start New Chat -> clean context, separate conversation ID
+        new_res = self.api.create_conversation()
+        self.assertTrue(new_res['ok'])
+        self.assertEqual(self.app.agent.conversation_history, [])
+
+        done2 = threading.Event()
+        unsub2 = self.app.subscribe(lambda e: done2.set() if e.get('type') == 'generating' and not e.get('active') else None)
+        res2 = self.api.send_message('Second conversation about Rust')
+        self.assertTrue(res2['ok'])
+        conv2_id = res2['conversationId']
+        self.assertNotEqual(conv1_id, conv2_id)
+        self.assertTrue(done2.wait(timeout=2.0))
+        unsub2()
+
+        # 3. Switch back to conv1 -> exact messages and agent context restored (no mixing!)
+        loaded1 = self.api.get_conversation(conv1_id)
+        self.assertTrue(loaded1['ok'])
+        self.assertEqual(loaded1['conversation']['title'], 'First conversation about Python')
+        ctx_texts = [m['content'] for m in self.app.agent.conversation_history]
+        self.assertTrue(any('Python' in t for t in ctx_texts))
+        self.assertFalse(any('Rust' in t for t in ctx_texts))
+
+        # 4. Rename, Pin, Search, Delete
+        self.assertTrue(self.api.rename_conversation(conv1_id, 'Python Study')['ok'])
+        self.assertTrue(self.api.pin_conversation(conv1_id, True)['ok'])
+        listed = self.api.list_conversations()
+        self.assertEqual(listed[0]['id'], conv1_id)
+        self.assertEqual(listed[0]['title'], 'Python Study')
+        self.assertTrue(listed[0]['isPinned'])
+
+        found = self.api.search_conversations('Rust')
+        self.assertEqual([c['id'] for c in found], [conv2_id])
+
+        # 5. Switching conversations mid-generation must NOT contaminate the target conversation
+        entered = threading.Event()
+        release = threading.Event()
+
+        def slow_process(text, on_tool_callback=None, is_voice_command=False,
+                         on_status=None, cancel_event=None, max_iterations=10):
+            entered.set()
+            release.wait(timeout=2.0)
+            return 'late answer for conv1'
+
+        self.app.agent.process = slow_process
+        self.api.send_message('slow turn in conv1')
+        self.assertTrue(entered.wait(timeout=2.0))
+
+        # Switch to conv2 while conv1 is still generating
+        self.assertTrue(self.api.get_conversation(conv2_id)['ok'])
+        release.set()
+        threading.Event().wait(0.05)
+
+        conv2_msgs = [m['text'] for m in self.api.get_initial_state()['messages']]
+        self.assertFalse(any('late answer for conv1' in t for t in conv2_msgs))
+
+        # Delete active conversation -> returns to empty Home cleanly
+        self.assertTrue(self.api.delete_conversation(conv2_id)['ok'])
+        self.assertEqual([c['id'] for c in self.api.list_conversations()], [conv1_id])
 
 
 if __name__ == '__main__':

@@ -27,12 +27,49 @@ export type VisualState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'mute
 
 export type Placement = 'center' | 'floating';
 export type Role = 'jarvis' | 'master' | 'system';
+export type BackgroundMode = 'solid' | 'frosted' | 'transparent';
+export type MotionPreference = 'full' | 'reduced' | 'minimal';
+
+export interface AppearanceSettings {
+  mode: BackgroundMode;
+  opacity: number;
+  blur: number;
+  ambientGlow: boolean;
+  glassBorder: boolean;
+  gradientIntensity: number;
+  motion: MotionPreference;
+}
+
+export interface AppearanceResult extends OpResult {
+  appearance: AppearanceSettings;
+  nativeBackdrop?: boolean;
+}
 
 export interface ChatMessage {
   id: string;
   role: Role;
   text: string;
   pending?: boolean;
+  status?: 'complete' | 'streaming' | 'interrupted' | 'failed';
+  createdAt?: string;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  lastMessageAt?: string | null;
+  isPinned: boolean;
+  isArchived?: boolean;
+  mode?: string;
+  messageCount: number;
+  preview: string;
+  matchExcerpt?: string;
+}
+
+export interface ConversationDetail extends ConversationSummary {
+  messages: ChatMessage[];
 }
 
 export interface ProviderOption {
@@ -70,6 +107,9 @@ export interface InitialState {
   placement: Placement;
   messages: ChatMessage[];
   configured: boolean;
+  appearance?: AppearanceSettings;
+  conversations?: ConversationSummary[];
+  activeConversationId?: string | null;
 }
 
 export interface OpResult {
@@ -92,6 +132,8 @@ export type BackendEvent =
   | { type: 'mic_muted'; muted: boolean }
   | { type: 'placement'; placement: Placement }
   | { type: 'navigate'; view: 'home' | 'chat' }
+  | { type: 'conversations'; conversations: ConversationSummary[]; activeConversationId: string | null }
+  | { type: 'conversation_loaded'; conversationId: string | null; messages: ChatMessage[]; view: 'home' | 'chat' }
   | { type: 'toast'; level: 'info' | 'success' | 'error'; text: string };
 
 /** Thin bridge surface. Phase 2 maps each call onto existing Python methods. */
@@ -111,5 +153,16 @@ export interface Backend {
   saveServiceSettings(input: ServiceSettingsInput): Promise<OpResult>;
   testConnection(input: ServiceSettingsInput): Promise<OpResult>;
   scanApps(): Promise<OpResult>;
+  getAppearance(): Promise<AppearanceSettings>;
+  previewAppearance(input: AppearanceSettings): Promise<AppearanceResult>;
+  saveAppearance(input: AppearanceSettings): Promise<AppearanceResult>;
+  resetAppearance(): Promise<AppearanceResult>;
+  createConversation(): Promise<OpResult & { conversationId?: string | null; messages?: ChatMessage[] }>;
+  listConversations(query?: string): Promise<ConversationSummary[]>;
+  getConversation(conversationId: string): Promise<OpResult & { conversation?: ConversationDetail }>;
+  renameConversation(conversationId: string, title: string): Promise<OpResult & { conversation?: ConversationSummary }>;
+  pinConversation(conversationId: string, pinned: boolean): Promise<OpResult & { conversation?: ConversationSummary }>;
+  deleteConversation(conversationId: string): Promise<OpResult>;
+  searchConversations(query: string): Promise<ConversationSummary[]>;
   on(handler: (event: BackendEvent) => void): () => void;
 }

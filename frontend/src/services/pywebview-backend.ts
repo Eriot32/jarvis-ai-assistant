@@ -1,6 +1,11 @@
 import type {
+  AppearanceResult,
+  AppearanceSettings,
   Backend,
   BackendEvent,
+  ChatMessage,
+  ConversationDetail,
+  ConversationSummary,
   InitialState,
   OpResult,
   Placement,
@@ -23,6 +28,17 @@ interface RawPywebviewApi {
   save_service_settings(input: ServiceSettingsInput): Promise<OpResult>;
   test_connection(input: ServiceSettingsInput): Promise<OpResult>;
   scan_apps(): Promise<OpResult>;
+  get_appearance(): Promise<AppearanceSettings>;
+  preview_appearance(input: AppearanceSettings): Promise<AppearanceResult>;
+  save_appearance(input: AppearanceSettings): Promise<AppearanceResult>;
+  reset_appearance(): Promise<AppearanceResult>;
+  create_conversation(): Promise<OpResult & { conversationId?: string | null; messages?: ChatMessage[] }>;
+  list_conversations(query?: string): Promise<ConversationSummary[]>;
+  get_conversation(conversationId: string): Promise<OpResult & { conversation?: ConversationDetail }>;
+  rename_conversation(conversationId: string, title: string): Promise<OpResult & { conversation?: ConversationSummary }>;
+  pin_conversation(conversationId: string, pinned: boolean): Promise<OpResult & { conversation?: ConversationSummary }>;
+  delete_conversation(conversationId: string): Promise<OpResult>;
+  search_conversations(query: string): Promise<ConversationSummary[]>;
 }
 
 declare global {
@@ -111,6 +127,50 @@ export class PywebviewBackend implements Backend {
 
   scanApps(): Promise<OpResult> {
     return this.api.scan_apps();
+  }
+
+  getAppearance(): Promise<AppearanceSettings> {
+    return this.api.get_appearance();
+  }
+
+  previewAppearance(input: AppearanceSettings): Promise<AppearanceResult> {
+    return this.api.preview_appearance(input);
+  }
+
+  saveAppearance(input: AppearanceSettings): Promise<AppearanceResult> {
+    return this.api.save_appearance(input);
+  }
+
+  resetAppearance(): Promise<AppearanceResult> {
+    return this.api.reset_appearance();
+  }
+
+  createConversation(): Promise<OpResult & { conversationId?: string | null; messages?: ChatMessage[] }> {
+    return this.api.create_conversation();
+  }
+
+  listConversations(query?: string): Promise<ConversationSummary[]> {
+    return this.api.list_conversations(query);
+  }
+
+  getConversation(conversationId: string): Promise<OpResult & { conversation?: ConversationDetail }> {
+    return this.api.get_conversation(conversationId);
+  }
+
+  renameConversation(conversationId: string, title: string): Promise<OpResult & { conversation?: ConversationSummary }> {
+    return this.api.rename_conversation(conversationId, title);
+  }
+
+  pinConversation(conversationId: string, pinned: boolean): Promise<OpResult & { conversation?: ConversationSummary }> {
+    return this.api.pin_conversation(conversationId, pinned);
+  }
+
+  deleteConversation(conversationId: string): Promise<OpResult> {
+    return this.api.delete_conversation(conversationId);
+  }
+
+  searchConversations(query: string): Promise<ConversationSummary[]> {
+    return this.api.search_conversations(query);
   }
 }
 

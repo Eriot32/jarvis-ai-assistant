@@ -1,14 +1,46 @@
 import { h, icon } from '../dom';
-import type { Backend, Placement } from '../types';
+import type { Backend, ConversationSummary, Placement } from '../types';
 import type { Store } from '../state/store';
 import { toast, withBusy } from './toast';
 
+type DateBucket = 'Pinned' | 'Today' | 'Yesterday' | 'Previous 7 days' | 'Earlier';
+
+const BUCKET_ORDER: DateBucket[] = ['Pinned', 'Today', 'Yesterday', 'Previous 7 days', 'Earlier'];
+
+function classifyBucket(c: ConversationSummary, now: Date): DateBucket {
+  if (c.isPinned) return 'Pinned';
+  const raw = c.lastMessageAt || c.updatedAt || c.createdAt;
+  const dt = raw ? new Date(raw) : now;
+  if (Number.isNaN(dt.getTime())) return 'Earlier';
+
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startYesterday = startToday - 86_400_000;
+  const startWeek = startToday - 7 * 86_400_000;
+  const ts = dt.getTime();
+  if (ts >= startToday) return 'Today';
+  if (ts >= startYesterday) return 'Yesterday';
+  if (ts >= startWeek) return 'Previous 7 days';
+  return 'Earlier';
+}
+
+function formatShortTime(raw?: string | null): string {
+  if (!raw) return '';
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) return '';
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (dt.getTime() >= startToday) {
+    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  return dt.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
 /**
- * Slim floating left navigation rail.
- * - Workspace: Home (erased the Conversation item per user mark).
- * - Controls: single authoritative home for Mic mute, Audio output device
- *   selection, Avatar placement (Center panel / Floating window), and Settings
- *   (no duplicates in the header, composer, or quick cards).
+ * Slim floating left navigation rail with:
+ * - Brand + compact New Chat button
+ * - Home navigation
+ * - Scrollable local Chat History (search, date grouping, pin, inline rename, delete confirmation)
+ * - Existing Controls section (Mic mute, Audio output device, Avatar placement, Settings)
  */
 export function createSidebar(store: Store, backend: Backend, onOpenSettings: () => void): HTMLElement {
   const brand = h(
@@ -17,6 +49,22 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     h('div', { class: 'brand-mark', 'aria-hidden': 'true' }, icon('spark', 'size-4')),
     h('span', { class: 'rail-brand-text' }, 'J.A.R.V.I.S.'),
   );
+
+  const btnNewChat = h(
+    'button',
+    { class: 'rail-new-chat', type: 'button', 'data-action': 'new-chat', title: 'New Chat (Ctrl+K)', 'aria-label': 'New Chat' },
+    h('span', { class: 'rail-icon' }, icon('plus', 'size-4')),
+    h('span', { class: 'rail-label' }, 'New Chat'),
+  );
+  btnNewChat.addEventListener('click', async () => {
+    const res = await backend.createConversation().catch(() => null);
+    if (!res?.ok) {
+      toast(res?.message ?? 'Could not start a new chat.', 'error');
+      return;
+    }
+    const textarea = document.querySelector<HTMLTextAreaElement>('.composer-input');
+    setTimeout(() => textarea?.focus(), 60);
+  });
 
   const btnHome = h(
     'button',
@@ -29,11 +77,281 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
   const navGroup = h(
     'nav',
     { class: 'rail-nav', 'aria-label': 'Workspace navigation' },
+    btnNewChat,
     h('span', { class: 'rail-section-label' }, 'Workspace'),
     btnHome,
   );
 
-  // --- Controls menu (single place for hardware/display/settings controls) ---
+  // --- Chat History Section ---
+  let searchQuery = '';
+  let searchResults: ConversationSummary[] | null = null;
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let openMenuId: string | null = null;
+  let confirmDeleteId: string | null = null;
+  let renamingId: string | null = null;
+
+  const searchInput = h('input', {
+    class: 'history-search-input',
+    type: 'search',
+    placeholder: 'Search chats…',
+    'aria-label': 'Search chat history',
+    autocomplete: 'off',
+  });
+  const searchWrap = h(
+    'div',
+    { class: 'history-search' },
+    h('span', { class: 'history-search-icon', 'aria-hidden': 'true' }, icon('search', 'size-3.5')),
+    searchInput,
+  );
+
+  const historyList = h('div', { class: 'history-list', role: 'list', 'aria-label': 'Chat history' });
+
+  const closeMenus = () => {
+    if (openMenuId !== null || confirmDeleteId !== null) {
+      openMenuId = null;
+      confirmDeleteId = null;
+      renderHistory();
+    }
+  };
+  document.addEventListener('click', closeMenus);
+
+  const runSearch = async (q: string) => {
+    const clean = q.trim();
+    if (!clean) {
+      searchResults = null;
+      renderHistory();
+      return;
+    }
+    try {
+      const found = await backend.searchConversations(clean);
+      if (searchQuery.trim() === clean) {
+        searchResults = found;
+        renderHistory();
+      }
+    } catch {
+      // keep existing view on transient error
+    }
+  };
+
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value;
+    if (searchTimer) clearTimeout(searchTimer);
+    if (!searchQuery.trim()) {
+      searchResults = null;
+      renderHistory();
+      return;
+    }
+    searchTimer = setTimeout(() => void runSearch(searchQuery), 140);
+  });
+
+  function renderHistory(): void {
+    const s = store.get();
+    const items = searchResults !== null ? searchResults : s.conversations;
+    historyList.replaceChildren();
+
+    if (!items.length) {
+      const emptyMsg = searchQuery.trim()
+        ? 'No matching chats.'
+        : 'No saved chats yet.';
+      const emptyEl = h(
+        'div',
+        { class: 'history-empty' },
+        h('p', { class: 'history-empty-text' }, emptyMsg),
+      );
+      historyList.append(emptyEl);
+      return;
+    }
+
+    const now = new Date();
+    const grouped = new Map<DateBucket, ConversationSummary[]>();
+    for (const c of items) {
+      const bucket = classifyBucket(c, now);
+      const arr = grouped.get(bucket) ?? [];
+      arr.push(c);
+      grouped.set(bucket, arr);
+    }
+
+    for (const bucket of BUCKET_ORDER) {
+      const list = grouped.get(bucket);
+      if (!list || !list.length) continue;
+
+      historyList.append(h('div', { class: 'history-group-label' }, bucket));
+      for (const c of list) {
+        const isActive = c.id === s.activeConversationId && s.view === 'chat';
+        const isRenaming = renamingId === c.id;
+        const isMenuOpen = openMenuId === c.id;
+        const isConfirming = confirmDeleteId === c.id;
+
+        const row = h('div', {
+          class: `history-row${isActive ? ' is-active' : ''}${c.isPinned ? ' is-pinned' : ''}`,
+          role: 'listitem',
+          'data-conv-id': c.id,
+        });
+
+        if (isRenaming) {
+          const editInput = h('input', {
+            class: 'history-rename-input',
+            type: 'text',
+            value: c.title,
+            'aria-label': 'Rename conversation',
+          });
+          const commitRename = async () => {
+            const nextTitle = editInput.value.trim();
+            renamingId = null;
+            if (nextTitle && nextTitle !== c.title) {
+              const res = await backend.renameConversation(c.id, nextTitle).catch(() => null);
+              if (!res?.ok) toast(res?.message ?? 'Could not rename chat.', 'error');
+            }
+            renderHistory();
+          };
+          editInput.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void commitRename();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              renamingId = null;
+              renderHistory();
+            }
+          });
+          editInput.addEventListener('blur', () => void commitRename());
+          editInput.addEventListener('click', (e) => e.stopPropagation());
+          row.append(editInput);
+          setTimeout(() => {
+            editInput.focus();
+            editInput.select();
+          }, 0);
+        } else {
+          const selectBtn = h(
+            'button',
+            {
+              class: 'history-select',
+              type: 'button',
+              title: `${c.title}${c.lastMessageAt ? ` · ${formatShortTime(c.lastMessageAt)}` : ''}`,
+            },
+            h(
+              'span',
+              { class: 'history-title-line' },
+              c.isPinned ? h('span', { class: 'history-pin-mark', 'aria-label': 'Pinned' }, icon('pin', 'size-3')) : null,
+              h('span', { class: 'history-title' }, c.title),
+            ),
+            c.matchExcerpt
+              ? h('span', { class: 'history-excerpt' }, c.matchExcerpt)
+              : h('span', { class: 'history-time' }, formatShortTime(c.lastMessageAt || c.updatedAt)),
+          );
+          selectBtn.addEventListener('click', async () => {
+            closeMenus();
+            const res = await backend.getConversation(c.id).catch(() => null);
+            if (!res?.ok) toast(res?.message ?? 'Could not open conversation.', 'error');
+          });
+
+          const moreBtn = h(
+            'button',
+            {
+              class: 'history-more-btn',
+              type: 'button',
+              'aria-label': `Conversation actions for ${c.title}`,
+              'aria-expanded': String(isMenuOpen),
+              title: 'More actions',
+            },
+            icon('moreHorizontal', 'size-3.5'),
+          );
+          moreBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            confirmDeleteId = null;
+            openMenuId = openMenuId === c.id ? null : c.id;
+            renderHistory();
+          });
+
+          row.append(selectBtn, moreBtn);
+
+          if (isMenuOpen) {
+            const menu = h('div', { class: 'history-menu', role: 'menu' });
+            menu.addEventListener('click', (e) => e.stopPropagation());
+
+            if (isConfirming) {
+              const btnConfirmDel = h(
+                'button',
+                { class: 'history-menu-item is-danger', type: 'button', role: 'menuitem', 'data-menu-action': 'confirm-delete' },
+                icon('trash', 'size-3.5'),
+                'Confirm delete',
+              );
+              btnConfirmDel.addEventListener('click', async () => {
+                openMenuId = null;
+                confirmDeleteId = null;
+                const res = await backend.deleteConversation(c.id).catch(() => null);
+                if (!res?.ok) toast(res?.message ?? 'Could not delete chat.', 'error');
+                else if (searchQuery.trim()) void runSearch(searchQuery);
+              });
+              const btnCancelDel = h(
+                'button',
+                { class: 'history-menu-item', type: 'button', role: 'menuitem' },
+                icon('close', 'size-3.5'),
+                'Cancel',
+              );
+              btnCancelDel.addEventListener('click', () => {
+                confirmDeleteId = null;
+                renderHistory();
+              });
+              menu.append(btnConfirmDel, btnCancelDel);
+            } else {
+              const btnRename = h(
+                'button',
+                { class: 'history-menu-item', type: 'button', role: 'menuitem', 'data-menu-action': 'rename' },
+                icon('edit', 'size-3.5'),
+                'Rename',
+              );
+              btnRename.addEventListener('click', () => {
+                openMenuId = null;
+                renamingId = c.id;
+                renderHistory();
+              });
+
+              const btnPin = h(
+                'button',
+                { class: 'history-menu-item', type: 'button', role: 'menuitem', 'data-menu-action': 'pin' },
+                icon('pin', 'size-3.5'),
+                c.isPinned ? 'Unpin' : 'Pin',
+              );
+              btnPin.addEventListener('click', async () => {
+                openMenuId = null;
+                const res = await backend.pinConversation(c.id, !c.isPinned).catch(() => null);
+                if (!res?.ok) toast(res?.message ?? 'Could not update pin.', 'error');
+                else if (searchQuery.trim()) void runSearch(searchQuery);
+              });
+
+              const btnDel = h(
+                'button',
+                { class: 'history-menu-item is-danger', type: 'button', role: 'menuitem', 'data-menu-action': 'delete' },
+                icon('trash', 'size-3.5'),
+                'Delete',
+              );
+              btnDel.addEventListener('click', () => {
+                confirmDeleteId = c.id;
+                renderHistory();
+              });
+
+              menu.append(btnRename, btnPin, btnDel);
+            }
+            row.append(menu);
+          }
+        }
+
+        historyList.append(row);
+      }
+    }
+  }
+
+  const historySection = h(
+    'section',
+    { class: 'rail-history', 'aria-label': 'Chat history' },
+    h('span', { class: 'rail-section-label' }, 'History'),
+    searchWrap,
+    historyList,
+  );
+
+  // --- Controls menu (preserved single authoritative home for hardware/display/settings controls) ---
   const btnMic = h(
     'button',
     { class: 'rail-item rail-util btn-mic', type: 'button', 'aria-pressed': 'false' },
@@ -88,7 +406,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
 
   const btnSettings = h(
     'button',
-    { class: 'rail-item rail-util', type: 'button', 'aria-label': 'Open settings', title: 'AI Service Settings' },
+    { class: 'rail-item rail-util', type: 'button', 'aria-label': 'Open settings', title: 'Settings (Ctrl+,)' },
     h('span', { class: 'rail-icon' }, icon('settings', 'size-4')),
     h('span', { class: 'rail-label' }, 'Settings'),
   );
@@ -104,25 +422,41 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     btnSettings,
   );
 
+  let lastSpeakers = '';
   store.subscribe((s, prev) => {
     btnHome.classList.toggle('is-active', s.view === 'home');
     btnHome.setAttribute('aria-current', s.view === 'home' ? 'page' : 'false');
 
-    const micIcon = btnMic.querySelector('.rail-icon')!;
-    micIcon.replaceChildren(icon(s.micMuted ? 'micOff' : 'mic', 'size-4'));
-    btnMic.querySelector('.rail-label')!.textContent = s.micMuted ? 'Mic off' : 'Mic on';
+    const micIcon = btnMic.querySelector('.rail-icon');
+    const micLbl = btnMic.querySelector('.rail-label');
+    if (micIcon) micIcon.replaceChildren(icon(s.micMuted ? 'micOff' : 'mic', 'size-4'));
+    if (micLbl) micLbl.textContent = s.micMuted ? 'Mic off' : 'Mic on';
     btnMic.classList.toggle('is-muted', s.micMuted);
     btnMic.classList.toggle('is-off', s.micMuted);
-    btnMic.setAttribute('aria-pressed', String(!s.micMuted));
-    btnMic.setAttribute('aria-label', s.micMuted ? 'Microphone muted, click to unmute' : 'Microphone live, click to mute');
-    btnMic.title = s.micMuted ? 'Microphone muted — click to unmute' : 'Microphone live — click to mute';
+    btnMic.setAttribute('aria-pressed', String(s.micMuted));
+    btnMic.title = s.micMuted ? 'Unmute microphone' : 'Mute microphone';
 
-    if (s.speakers !== prev.speakers || speaker.options.length === 0) {
-      speaker.replaceChildren(...s.speakers.map((n) => h('option', { value: n }, n)));
+    const spkKey = s.speakers.join('\0');
+    if (spkKey !== lastSpeakers) {
+      lastSpeakers = spkKey;
+      speaker.replaceChildren(...s.speakers.map((name) => h('option', { value: name }, name)));
     }
     speaker.value = s.selectedSpeaker;
     placement.value = s.placement;
+
+    if (
+      s.conversations !== prev.conversations ||
+      s.activeConversationId !== prev.activeConversationId ||
+      s.view !== prev.view ||
+      s === prev
+    ) {
+      if (searchQuery.trim() && s.conversations !== prev.conversations) {
+        void runSearch(searchQuery);
+      } else {
+        renderHistory();
+      }
+    }
   });
 
-  return h('aside', { class: 'sidebar-rail', 'aria-label': 'Navigation sidebar' }, brand, navGroup, foot);
+  return h('aside', { class: 'sidebar-rail', 'aria-label': 'Sidebar navigation' }, brand, navGroup, historySection, foot);
 }
