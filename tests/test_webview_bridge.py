@@ -443,6 +443,25 @@ class WebviewBridgeTest(unittest.TestCase):
         self.assertTrue(self.api.delete_conversation(conv2_id)['ok'])
         self.assertEqual([c['id'] for c in self.api.list_conversations()], [conv1_id])
 
+    def test_save_language_and_open_external_url_security(self):
+        # Language auto-saves independently without requiring full provider save
+        lang_res = self.api.save_language('id')
+        self.assertTrue(lang_res['ok'])
+        self.assertEqual(lang_res['language'], 'id')
+        self.assertEqual(self.app.config['language'], 'id')
+        self.assertEqual(self.app.agent.language, 'id')
+
+        bad_lang = self.api.save_language('klingon')
+        self.assertFalse(bad_lang['ok'])
+
+        # External link opener blocks unsafe schemes and allows https://
+        self.assertFalse(self.api.open_external_url('javascript:alert(1)')['ok'])
+        self.assertFalse(self.api.open_external_url('file:///C:/Windows/System32')['ok'])
+        with patch('jarvis.ui.webview_app.webbrowser.open', return_value=True) as mock_open:
+            ok_url = self.api.open_external_url('https://developer.mozilla.org/en-US/')
+            self.assertTrue(ok_url['ok'])
+            mock_open.assert_called_once_with('https://developer.mozilla.org/en-US/', new=2)
+
 
 if __name__ == '__main__':
     unittest.main()

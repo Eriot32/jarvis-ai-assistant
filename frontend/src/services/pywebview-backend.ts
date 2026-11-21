@@ -26,6 +26,7 @@ interface RawPywebviewApi {
   activate_dashboard(): Promise<OpResult>;
   get_service_settings(): Promise<ServiceSettings>;
   save_service_settings(input: ServiceSettingsInput): Promise<OpResult>;
+  save_language(language: string): Promise<OpResult & { language?: string }>;
   test_connection(input: ServiceSettingsInput): Promise<OpResult>;
   scan_apps(): Promise<OpResult>;
   get_appearance(): Promise<AppearanceSettings>;
@@ -119,6 +120,13 @@ export class PywebviewBackend implements Backend {
 
   saveServiceSettings(input: ServiceSettingsInput): Promise<OpResult> {
     return this.api.save_service_settings(input);
+  }
+
+  saveLanguage(language: string): Promise<OpResult & { language?: string }> {
+    if (typeof this.api.save_language === 'function') {
+      return this.api.save_language(language);
+    }
+    return Promise.resolve({ ok: true, message: 'Language saved.', language });
   }
 
   testConnection(input: ServiceSettingsInput): Promise<OpResult> {

@@ -12,6 +12,8 @@ import os
 import sys
 import threading
 import time
+import urllib.parse
+import webbrowser
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -82,6 +84,9 @@ class JarvisBridgeAPI:
     def save_service_settings(self, settings):
         return self._app.save_service_settings(settings)
 
+    def save_language(self, language):
+        return self._app.save_language(language)
+
     def test_connection(self, settings):
         return self._app.test_connection(settings)
 
@@ -123,6 +128,9 @@ class JarvisBridgeAPI:
 
     def search_conversations(self, query):
         return self._app.search_conversations(query)
+
+    def open_external_url(self, url):
+        return self._app.open_external_url(url)
 
 
 def _apply_transparent_window_style(win) -> bool:
@@ -574,6 +582,25 @@ class JarvisWebviewApp:
 
     def search_conversations(self, query):
         return self.history.search_conversations(query=str(query or ''))
+
+    def open_external_url(self, url):
+        raw = str(url or '').strip()
+        if not raw:
+            return {'ok': False, 'message': 'Empty URL.'}
+        try:
+            parsed = urllib.parse.urlsplit(raw)
+        except Exception:
+            return {'ok': False, 'message': 'Invalid URL.'}
+        scheme = (parsed.scheme or '').lower()
+        if scheme not in ('http', 'https', 'mailto'):
+            return {'ok': False, 'message': 'Blocked unsafe URL scheme.'}
+        if scheme in ('http', 'https') and not parsed.netloc:
+            return {'ok': False, 'message': 'Invalid URL host.'}
+        try:
+            webbrowser.open(raw, new=2)
+            return {'ok': True, 'message': 'Opened in external browser.'}
+        except Exception as exc:
+            return {'ok': False, 'message': f'Could not open URL: {exc}'}
 
     def get_conversation(self, conversation_id):
         conv = self.history.get_conversation(str(conversation_id or ''))
@@ -1041,6 +1068,19 @@ class JarvisWebviewApp:
         except Exception:
             pass
         return {'ok': True, 'message': message}
+
+    def save_language(self, language):
+        clean = str(language or 'auto').strip().lower()
+        if clean not in LANGUAGE_LABELS:
+            return {'ok': False, 'message': 'Invalid language selection.'}
+        self.config['language'] = clean
+        self.agent.language = clean
+        save_config(self.config)
+        return {
+            'ok': True,
+            'message': f'Language saved ({LANGUAGE_LABELS[clean]}).',
+            'language': clean,
+        }
 
     def test_connection(self, settings):
         if not isinstance(settings, dict):

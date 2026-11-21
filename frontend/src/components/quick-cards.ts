@@ -12,9 +12,18 @@ export function createQuickCards(backend: Backend): HTMLElement {
     title: string,
     desc: string,
     actionLabel: string,
+    ariaActionLabel: string,
     onAction: (btn: HTMLButtonElement) => void,
   ) => {
-    const btn = h('button', { class: 'qcard-btn', type: 'button' }, actionLabel);
+    const btn = h(
+      'button',
+      {
+        class: 'qcard-btn',
+        type: 'button',
+        'aria-label': ariaActionLabel,
+      },
+      actionLabel,
+    );
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       onAction(btn);
@@ -22,7 +31,7 @@ export function createQuickCards(backend: Backend): HTMLElement {
 
     const card = h(
       'article',
-      { class: 'qcard' },
+      { class: 'qcard quick-card' },
       h(
         'div',
         { class: 'qcard-head' },
@@ -32,7 +41,6 @@ export function createQuickCards(backend: Backend): HTMLElement {
       h('h3', { class: 'qcard-title' }, title),
       h('p', { class: 'qcard-desc' }, desc),
     );
-    card.addEventListener('click', () => onAction(btn));
     return card;
   };
 
@@ -41,6 +49,7 @@ export function createQuickCards(backend: Backend): HTMLElement {
     'Microphone Check',
     'Verify your active input hardware and ambient room levels.',
     'Run test',
+    'Run microphone test',
     (btn) => void withBusy(btn, () => backend.testMicrophone()),
   );
 
@@ -49,6 +58,7 @@ export function createQuickCards(backend: Backend): HTMLElement {
     'Voice Output',
     'Play a synthesized greeting on the selected audio output.',
     'Test voice',
+    'Test voice output',
     (btn) => void withBusy(btn, () => backend.testVoice(), { silentOk: true }),
   );
 
@@ -57,6 +67,7 @@ export function createQuickCards(backend: Backend): HTMLElement {
     'Scan My Apps',
     'Refresh the desktop catalog so Jarvis can launch apps by name.',
     'Scan apps',
+    'Scan installed apps',
     (btn) => void withBusy(btn, () => backend.scanApps()),
   );
 

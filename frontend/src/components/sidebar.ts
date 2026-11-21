@@ -38,11 +38,13 @@ function formatShortTime(raw?: string | null): string {
 /**
  * Slim floating left navigation rail with:
  * - Brand + compact New Chat button
- * - Home navigation
- * - Scrollable local Chat History (search, date grouping, pin, inline rename, delete confirmation)
+ * - Home navigation + compact History toggle button (for <=960px slide-over drawer)
+ * - Scrollable local Chat History (search, date grouping, pin, inline rename, delete confirmation, keyboard menu nav)
  * - Existing Controls section (Mic mute, Audio output device, Avatar placement, Settings)
  */
 export function createSidebar(store: Store, backend: Backend, onOpenSettings: () => void): HTMLElement {
+  let historyDrawerOpen = false;
+
   const brand = h(
     'div',
     { class: 'rail-brand' },
@@ -56,15 +58,6 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     h('span', { class: 'rail-icon' }, icon('plus', 'size-4')),
     h('span', { class: 'rail-label' }, 'New Chat'),
   );
-  btnNewChat.addEventListener('click', async () => {
-    const res = await backend.createConversation().catch(() => null);
-    if (!res?.ok) {
-      toast(res?.message ?? 'Could not start a new chat.', 'error');
-      return;
-    }
-    const textarea = document.querySelector<HTMLTextAreaElement>('.composer-input');
-    setTimeout(() => textarea?.focus(), 60);
-  });
 
   const btnHome = h(
     'button',
@@ -72,7 +65,20 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     h('span', { class: 'rail-icon' }, icon('home', 'size-4')),
     h('span', { class: 'rail-label' }, 'Home'),
   );
-  btnHome.addEventListener('click', () => store.set({ view: 'home' }));
+
+  const btnHistoryToggle = h(
+    'button',
+    {
+      class: 'rail-item rail-history-toggle',
+      type: 'button',
+      'data-action': 'toggle-history',
+      title: 'Chat History',
+      'aria-label': 'Toggle chat history',
+      'aria-expanded': 'false',
+    },
+    h('span', { class: 'rail-icon' }, icon('history', 'size-4')),
+    h('span', { class: 'rail-label' }, 'History'),
+  );
 
   const navGroup = h(
     'nav',
@@ -80,6 +86,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     btnNewChat,
     h('span', { class: 'rail-section-label' }, 'Workspace'),
     btnHome,
+    btnHistoryToggle,
   );
 
   // --- Chat History Section ---
@@ -104,16 +111,95 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     searchInput,
   );
 
-  const historyList = h('div', { class: 'history-list', role: 'list', 'aria-label': 'Chat history' });
+  const btnHistoryDrawerClose = h(
+    'button',
+    {
+      class: 'btn btn-icon history-drawer-close',
+      type: 'button',
+      'aria-label': 'Close chat history drawer',
+      title: 'Close history',
+    },
+    icon('close', 'size-3.5'),
+  );
+  const historyDrawerHead = h(
+    'div',
+    { class: 'history-drawer-head' },
+    h('span', { class: 'rail-section-label history-section-title' }, 'History'),
+    btnHistoryDrawerClose,
+  );
 
-  const closeMenus = () => {
+  const historyList = h('div', { class: 'history-list', role: 'list', 'aria-label': 'Chat history' });
+  const historyBackdrop = h('div', { class: 'history-drawer-backdrop', 'aria-hidden': 'true' });
+
+  const setHistoryDrawerOpen = (open: boolean, restoreFocus = false) => {
+    if (historyDrawerOpen === open) return;
+    historyDrawerOpen = open;
+    railEl.classList.toggle('is-history-open', open);
+    btnHistoryToggle.classList.toggle('is-active', open);
+    btnHistoryToggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      setTimeout(() => searchInput.focus(), 40);
+    } else if (restoreFocus) {
+      btnHistoryToggle.focus();
+    }
+  };
+
+  btnHistoryToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHistoryDrawerOpen(!historyDrawerOpen, true);
+  });
+  btnHistoryDrawerClose.addEventListener('click', () => setHistoryDrawerOpen(false, true));
+  historyBackdrop.addEventListener('click', () => setHistoryDrawerOpen(false, true));
+
+  btnNewChat.addEventListener('click', async () => {
+    setHistoryDrawerOpen(false);
+    const res = await backend.createConversation().catch(() => null);
+    if (!res?.ok) {
+      toast(res?.message ?? 'Could not start a new chat.', 'error');
+      return;
+    }
+    const textarea = document.querySelector<HTMLTextAreaElement>('.composer-input');
+    setTimeout(() => textarea?.focus(), 60);
+  });
+
+  btnHome.addEventListener('click', () => {
+    setHistoryDrawerOpen(false);
+    store.set({ view: 'home' });
+  });
+
+  const closeMenus = (restoreTriggerId?: string | null) => {
     if (openMenuId !== null || confirmDeleteId !== null) {
+      const prevId = restoreTriggerId ?? openMenuId;
       openMenuId = null;
       confirmDeleteId = null;
       renderHistory();
+      if (restoreTriggerId && prevId) {
+        const trigger = historyList.querySelector<HTMLButtonElement>(
+          `.history-row[data-conv-id="${prevId}"] .history-more-btn`,
+        );
+        trigger?.focus();
+      }
     }
   };
-  document.addEventListener('click', closeMenus);
+  document.addEventListener('click', () => closeMenus());
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (openMenuId !== null) {
+        e.stopPropagation();
+        closeMenus(openMenuId);
+      } else if (historyDrawerOpen) {
+        e.stopPropagation();
+        setHistoryDrawerOpen(false, true);
+      }
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 960 && historyDrawerOpen) {
+      setHistoryDrawerOpen(false);
+    }
+  });
 
   const runSearch = async (q: string) => {
     const clean = q.trim();
@@ -150,14 +236,8 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     historyList.replaceChildren();
 
     if (!items.length) {
-      const emptyMsg = searchQuery.trim()
-        ? 'No matching chats.'
-        : 'No saved chats yet.';
-      const emptyEl = h(
-        'div',
-        { class: 'history-empty' },
-        h('p', { class: 'history-empty-text' }, emptyMsg),
-      );
+      const emptyMsg = searchQuery.trim() ? 'No matching chats.' : 'No saved chats yet.';
+      const emptyEl = h('div', { class: 'history-empty' }, h('p', { class: 'history-empty-text' }, emptyMsg));
       historyList.append(emptyEl);
       return;
     }
@@ -171,12 +251,17 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
       grouped.set(bucket, arr);
     }
 
+    let renderedIndex = 0;
+    const totalCount = items.length;
+
     for (const bucket of BUCKET_ORDER) {
       const list = grouped.get(bucket);
       if (!list || !list.length) continue;
 
       historyList.append(h('div', { class: 'history-group-label' }, bucket));
       for (const c of list) {
+        renderedIndex++;
+        const flipUp = totalCount >= 3 && renderedIndex === totalCount;
         const isActive = c.id === s.activeConversationId && s.view === 'chat';
         const isRenaming = renamingId === c.id;
         const isMenuOpen = openMenuId === c.id;
@@ -195,7 +280,10 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
             value: c.title,
             'aria-label': 'Rename conversation',
           });
+          let committed = false;
           const commitRename = async () => {
+            if (committed) return;
+            committed = true;
             const nextTitle = editInput.value.trim();
             renamingId = null;
             if (nextTitle && nextTitle !== c.title) {
@@ -211,6 +299,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
               void commitRename();
             } else if (e.key === 'Escape') {
               e.preventDefault();
+              committed = true;
               renamingId = null;
               renderHistory();
             }
@@ -242,6 +331,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
           );
           selectBtn.addEventListener('click', async () => {
             closeMenus();
+            setHistoryDrawerOpen(false);
             const res = await backend.getConversation(c.id).catch(() => null);
             if (!res?.ok) toast(res?.message ?? 'Could not open conversation.', 'error');
           });
@@ -252,6 +342,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
               class: 'history-more-btn',
               type: 'button',
               'aria-label': `Conversation actions for ${c.title}`,
+              'aria-haspopup': 'menu',
               'aria-expanded': String(isMenuOpen),
               title: 'More actions',
             },
@@ -267,13 +358,44 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
           row.append(selectBtn, moreBtn);
 
           if (isMenuOpen) {
-            const menu = h('div', { class: 'history-menu', role: 'menu' });
+            const menu = h('div', {
+              class: `history-menu${flipUp ? ' is-up' : ''}`,
+              role: 'menu',
+              'aria-label': `Actions for ${c.title}`,
+            });
             menu.addEventListener('click', (e) => e.stopPropagation());
+            menu.addEventListener('keydown', (e) => {
+              const menuItems = [...menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')];
+              if (!menuItems.length) return;
+              const idx = menuItems.indexOf(document.activeElement as HTMLButtonElement);
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                menuItems[(idx + 1) % menuItems.length].focus();
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                menuItems[(idx - 1 + menuItems.length) % menuItems.length].focus();
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                menuItems[0].focus();
+              } else if (e.key === 'End') {
+                e.preventDefault();
+                menuItems[menuItems.length - 1].focus();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeMenus(c.id);
+              }
+            });
 
             if (isConfirming) {
               const btnConfirmDel = h(
                 'button',
-                { class: 'history-menu-item is-danger', type: 'button', role: 'menuitem', 'data-menu-action': 'confirm-delete' },
+                {
+                  class: 'history-menu-item is-danger',
+                  type: 'button',
+                  role: 'menuitem',
+                  'data-menu-action': 'confirm-delete',
+                },
                 icon('trash', 'size-3.5'),
                 'Confirm delete',
               );
@@ -323,7 +445,12 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
 
               const btnDel = h(
                 'button',
-                { class: 'history-menu-item is-danger', type: 'button', role: 'menuitem', 'data-menu-action': 'delete' },
+                {
+                  class: 'history-menu-item is-danger',
+                  type: 'button',
+                  role: 'menuitem',
+                  'data-menu-action': 'delete',
+                },
                 icon('trash', 'size-3.5'),
                 'Delete',
               );
@@ -335,6 +462,9 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
               menu.append(btnRename, btnPin, btnDel);
             }
             row.append(menu);
+            setTimeout(() => {
+              menu.querySelector<HTMLButtonElement>('button[role="menuitem"]')?.focus();
+            }, 0);
           }
         }
 
@@ -346,7 +476,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
   const historySection = h(
     'section',
     { class: 'rail-history', 'aria-label': 'Chat history' },
-    h('span', { class: 'rail-section-label' }, 'History'),
+    historyDrawerHead,
     searchWrap,
     historyList,
   );
@@ -410,7 +540,10 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     h('span', { class: 'rail-icon' }, icon('settings', 'size-4')),
     h('span', { class: 'rail-label' }, 'Settings'),
   );
-  btnSettings.addEventListener('click', onOpenSettings);
+  btnSettings.addEventListener('click', () => {
+    setHistoryDrawerOpen(false);
+    onOpenSettings();
+  });
 
   const foot = h(
     'div',
@@ -458,5 +591,14 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     }
   });
 
-  return h('aside', { class: 'sidebar-rail', 'aria-label': 'Sidebar navigation' }, brand, navGroup, historySection, foot);
+  const railEl = h(
+    'aside',
+    { class: 'sidebar-rail', 'aria-label': 'Sidebar navigation' },
+    brand,
+    navGroup,
+    historyBackdrop,
+    historySection,
+    foot,
+  );
+  return railEl;
 }

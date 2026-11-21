@@ -151,6 +151,7 @@ export interface Backend {
   activateDashboard(): Promise<OpResult>;
   getServiceSettings(): Promise<ServiceSettings>;
   saveServiceSettings(input: ServiceSettingsInput): Promise<OpResult>;
+  saveLanguage(language: string): Promise<OpResult & { language?: string }>;
   testConnection(input: ServiceSettingsInput): Promise<OpResult>;
   scanApps(): Promise<OpResult>;
   getAppearance(): Promise<AppearanceSettings>;

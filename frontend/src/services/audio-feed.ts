@@ -12,6 +12,7 @@ export class AudioFeed {
   static readonly STALE_MS = 250;
   private latest: AudioFrame | null = null;
   private at = 0;
+  private listeners = new Set<() => void>();
 
   push(frame: AudioFrame): void {
     if (!frame || !Array.isArray(frame.bands)) return;
@@ -20,6 +21,12 @@ export class AudioFeed {
       bands: frame.bands.map((v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0)),
     };
     this.at = performance.now();
+    for (const cb of this.listeners) cb();
+  }
+
+  subscribe(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
   }
 
   /** Latest frame, or null if no producer has spoken recently. */

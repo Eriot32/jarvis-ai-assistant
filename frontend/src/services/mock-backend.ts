@@ -209,8 +209,8 @@ export class MockBackend implements Backend {
   }
 
   private fakeReply(prompt: string): string {
-    if (/code|typescript|snippet|hello/i.test(prompt)) {
-      return `Right away, Master. Here is a quick example:\n\`\`\`ts\nconst greet = (name: string) => \`Hello, \${name}!\`;\nconsole.log(greet('Master'));\n\`\`\``;
+    if (/code|typescript|snippet|hello|markdown/i.test(prompt)) {
+      return `## TypeScript Overview\nHere is a reference link to [MDN Web Docs](https://developer.mozilla.org) and a quick snippet:\n\`\`\`ts\nconst greet = (name: string) => \`Hello, \${name}!\`;\nconsole.log(greet('Master'));\n\`\`\``;
     }
     return `Right away, Master. I received "${prompt.slice(0, 80)}" and saved it to your local conversation history.`;
   }
@@ -426,10 +426,17 @@ export class MockBackend implements Backend {
       provider: input.provider,
       model: input.model.trim(),
       endpoint: input.endpoint.trim(),
-      language: input.language || 'auto',
+      language: input.language || this.settings.language || 'auto',
       hasApiKey: this.settings.hasApiKey || !!input.apiKey,
     };
     return { ok: true, message: 'Saved. Key stored in Windows Credential Manager.' };
+  }
+
+  async saveLanguage(language: string): Promise<OpResult & { language?: string }> {
+    await wait(60);
+    const valid = LANGUAGES.some((l) => l.id === language) ? language : 'auto';
+    this.settings = { ...this.settings, language: valid };
+    return { ok: true, message: 'Language saved.', language: valid };
   }
 
   async testConnection(input: ServiceSettingsInput): Promise<OpResult> {

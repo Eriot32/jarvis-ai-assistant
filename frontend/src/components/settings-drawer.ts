@@ -18,17 +18,26 @@ import { toast, withBusy } from './toast';
 
 const NOT_CONFIGURED = '';
 
-function field(id: string, label: string, control: HTMLElement, help?: string): HTMLElement {
+function field(id: string, label: string, control: HTMLElement, help?: string, badge?: HTMLElement): HTMLElement {
   return h(
     'div',
     { class: 'field' },
-    h('label', { class: 'field-label', for: id }, label),
+    badge
+      ? h('div', { class: 'field-head' }, h('label', { class: 'field-label', for: id }, label), badge)
+      : h('label', { class: 'field-label', for: id }, label),
     control,
     help ? h('p', { class: 'field-help', id: `${id}-help` }, help) : null,
   );
 }
 
-/** Right-side slide-over for Appearance, AI Service Settings (incl. Language), and Apps. */
+/**
+ * Right-side slide-over for Appearance, AI Service Settings, Language, and Apps.
+ * Hybrid persistence model (Decision 3):
+ * - Appearance: auto-saves immediately + displays "Auto-saved" badge.
+ * - Language: auto-saves immediately on change + displays "Saved" badge.
+ * - AI Provider (Provider, Model, Endpoint, API Key): explicit "Save Provider" action,
+ *   tracks dirty state, shows "Unsaved changes" badge, highlights button, and warns before closing.
+ */
 export function createSettingsDrawer(
   store: Store,
   backend: Backend,
@@ -72,16 +81,89 @@ export function createSettingsDrawer(
     placeholder: 'Optional — leave blank for the provider default',
   });
   const language = h('select', { id: 'set-language', class: 'select w-full' });
+  const langStatusBadge = h('span', { class: 'settings-badge is-saved', hidden: true, 'data-status': 'language-saved' }, 'Saved');
   const keyHelp = h('p', { class: 'field-help', id: 'set-key-help' });
   const connLine = h('p', { class: 'conn-line', role: 'status', 'aria-live': 'polite' });
 
-  const btnSave = h('button', { class: 'btn btn-primary', type: 'button' }, icon('check'), 'Save');
+  const btnSave = h('button', { class: 'btn btn-primary', type: 'button', 'data-action': 'save-provider' }, icon('check'), 'Save Provider');
   const btnTest = h('button', { class: 'btn btn-secondary', type: 'button' }, icon('plug'), 'Test connection');
   const btnScan = h('button', { class: 'btn btn-secondary', type: 'button' }, icon('apps'), 'Scan my apps');
   const dataDir = h('code', { class: 'data-path' });
 
-  // --- Appearance -> Window Background ---
+  // Dirty-state tracking for AI Provider fields (Provider, Model, Endpoint, API Key)
+  let baselineProvider = '';
+  let baselineModel = '';
+  let baselineEndpoint = '';
+  let confirmingClose = false;
+
+  const providerDirtyBadge = h(
+    'span',
+    { class: 'settings-badge is-dirty', hidden: true, 'data-status': 'provider-dirty' },
+    'Unsaved changes',
+  );
+
+  const btnDiscardClose = h(
+    'button',
+    { class: 'btn btn-stop btn-sm', type: 'button', 'data-action': 'discard-close' },
+    'Discard & close',
+  );
+  const btnKeepEditing = h(
+    'button',
+    { class: 'btn btn-secondary btn-sm', type: 'button', 'data-action': 'keep-editing' },
+    'Keep editing',
+  );
+  const unsavedBanner = h(
+    'div',
+    { class: 'unsaved-banner', role: 'alert', hidden: true },
+    h('span', { class: 'unsaved-banner-text' }, 'You have unsaved AI provider changes.'),
+    h('div', { class: 'unsaved-banner-actions' }, btnDiscardClose, btnKeepEditing),
+  );
+
+  const isProviderDirty = (): boolean =>
+    provider.value !== baselineProvider ||
+    model.value.trim() !== baselineModel ||
+    endpoint.value.trim() !== baselineEndpoint ||
+    key.value.trim().length > 0;
+
+  const syncDirtyUi = () => {
+    const dirty = isProviderDirty();
+    providerDirtyBadge.hidden = !dirty;
+    btnSave.classList.toggle('is-dirty', dirty);
+    if (!dirty && confirmingClose) {
+      confirmingClose = false;
+      unsavedBanner.hidden = true;
+    }
+  };
+
+  for (const ctl of [provider, model, endpoint, key]) {
+    ctl.addEventListener('input', syncDirtyUi);
+    ctl.addEventListener('change', syncDirtyUi);
+  }
+
+  // Language auto-saves immediately on change
+  let langBadgeTimer: ReturnType<typeof setTimeout> | null = null;
+  language.addEventListener('change', async () => {
+    const chosen = language.value || 'auto';
+    const res = await backend.saveLanguage(chosen).catch(() => null);
+    if (res?.ok) {
+      langStatusBadge.textContent = 'Saved';
+      langStatusBadge.hidden = false;
+      if (langBadgeTimer) clearTimeout(langBadgeTimer);
+      langBadgeTimer = setTimeout(() => {
+        langStatusBadge.hidden = true;
+      }, 2200);
+    } else {
+      toast(res?.message ?? 'Could not save language.', 'error');
+    }
+  });
+
+  // --- Appearance -> Window Background (Auto-saved immediately) ---
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  const appearanceBadge = h(
+    'span',
+    { class: 'settings-badge is-saved', 'data-status': 'appearance-autosaved' },
+    'Auto-saved',
+  );
 
   const commitAppearance = (next: AppearanceSettings, persist: boolean) => {
     const clean = normalizeAppearance(next);
@@ -89,9 +171,17 @@ export function createSettingsDrawer(
     store.set({ appearance: clean });
     void backend.previewAppearance(clean).catch(() => null);
     if (persist) {
+      appearanceBadge.textContent = 'Saving…';
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
-        void backend.saveAppearance(clean).catch(() => null);
+        void backend
+          .saveAppearance(clean)
+          .then(() => {
+            appearanceBadge.textContent = 'Auto-saved';
+          })
+          .catch(() => {
+            appearanceBadge.textContent = 'Auto-saved';
+          });
       }, 120);
     }
   };
@@ -258,6 +348,7 @@ export function createSettingsDrawer(
     const next = normalizeAppearance(res?.appearance ?? DEFAULT_APPEARANCE);
     applyAppearanceToDom(next);
     store.set({ appearance: next });
+    appearanceBadge.textContent = 'Auto-saved';
     toast('Appearance restored to default.', 'info');
   });
 
@@ -272,7 +363,12 @@ export function createSettingsDrawer(
   const appearanceCard = h(
     'section',
     { class: 'card appearance-card' },
-    h('h3', { class: 'card-title' }, 'Appearance · Window Background'),
+    h(
+      'div',
+      { class: 'card-head' },
+      h('h3', { class: 'card-title' }, 'Appearance · Window Background'),
+      appearanceBadge,
+    ),
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Presets'), presetGrid),
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Background mode'), modeSeg),
     sliderField('set-bg-opacity', 'Background opacity', opacityVal, opacityInput),
@@ -319,6 +415,25 @@ export function createSettingsDrawer(
   const overlay = h('div', { class: 'drawer-overlay', 'aria-hidden': 'true' });
   const keyField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'set-key' }, 'API key'), keyWrap, keyHelp);
 
+  const providerCard = h(
+    'section',
+    { class: 'card provider-card' },
+    h(
+      'div',
+      { class: 'card-head' },
+      h('h3', { class: 'card-title' }, 'AI provider'),
+      providerDirtyBadge,
+    ),
+    field('set-provider', 'Provider', provider),
+    field('set-model', 'Model', model),
+    keyField,
+    field('set-endpoint', 'Endpoint', endpoint, 'Only needed for self-hosted or proxy endpoints.'),
+    field('set-language', 'Language', language, 'Auto-saved immediately when changed.', langStatusBadge),
+    connLine,
+    unsavedBanner,
+    h('div', { class: 'btn-row' }, btnSave, btnTest),
+  );
+
   const panel = h(
     'aside',
     { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'drawer-title', tabindex: '-1' },
@@ -337,18 +452,7 @@ export function createSettingsDrawer(
       'div',
       { class: 'drawer-body' },
       appearanceCard,
-      h(
-        'section',
-        { class: 'card' },
-        h('h3', { class: 'card-title' }, 'AI provider'),
-        field('set-provider', 'Provider', provider),
-        field('set-model', 'Model', model),
-        keyField,
-        field('set-endpoint', 'Endpoint', endpoint, 'Only needed for self-hosted or proxy endpoints.'),
-        field('set-language', 'Language', language, 'Language Jarvis uses when replying.'),
-        connLine,
-        h('div', { class: 'btn-row' }, btnSave, btnTest),
-      ),
+      providerCard,
       h(
         'section',
         { class: 'card' },
@@ -374,10 +478,19 @@ export function createSettingsDrawer(
     language.replaceChildren(...s.languages.map((l) => h('option', { value: l.id }, l.label)));
     language.value = s.language || 'auto';
     key.value = '';
+
+    baselineProvider = provider.value;
+    baselineModel = model.value.trim();
+    baselineEndpoint = endpoint.value.trim();
+    confirmingClose = false;
+    unsavedBanner.hidden = true;
+    syncDirtyUi();
+
     const updateKeyHint = () => {
       const sel = s.providers.find((p) => p.id === provider.value);
       const stored = sel ? !!sel.hasKey : s.hasApiKey;
       key.placeholder = stored ? '•••••••• stored — type to replace' : 'Paste your API key';
+      syncDirtyUi();
     };
     updateKeyHint();
     provider.onchange = updateKeyHint;
@@ -414,11 +527,50 @@ export function createSettingsDrawer(
 
   const busy = () => [btnSave, btnTest].some((b) => b.dataset.busy === '1');
 
+  const forceClose = () => {
+    if (!store.get().settingsOpen || busy()) return;
+    key.value = '';
+    confirmingClose = false;
+    unsavedBanner.hidden = true;
+    store.set({ settingsOpen: false });
+    lastFocus?.focus();
+  };
+
+  const requestClose = () => {
+    if (!store.get().settingsOpen || busy()) return;
+    if (isProviderDirty()) {
+      confirmingClose = true;
+      unsavedBanner.hidden = false;
+      unsavedBanner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      btnDiscardClose.focus();
+      return;
+    }
+    forceClose();
+  };
+
+  btnDiscardClose.addEventListener('click', () => {
+    provider.value = baselineProvider;
+    model.value = baselineModel;
+    endpoint.value = baselineEndpoint;
+    key.value = '';
+    syncDirtyUi();
+    forceClose();
+  });
+
+  btnKeepEditing.addEventListener('click', () => {
+    confirmingClose = false;
+    unsavedBanner.hidden = true;
+    model.focus();
+  });
+
   const open = async () => {
     if (store.get().settingsOpen) return;
     lastFocus = document.activeElement as HTMLElement | null;
     connLine.textContent = '';
     connLine.className = 'conn-line';
+    confirmingClose = false;
+    unsavedBanner.hidden = true;
+    langStatusBadge.hidden = true;
     store.set({ settingsOpen: true });
     syncAppearanceUi(store.get().appearance);
     try {
@@ -429,25 +581,19 @@ export function createSettingsDrawer(
     }
     panel.focus();
   };
-  const close = () => {
-    if (!store.get().settingsOpen || busy()) return;
-    key.value = '';
-    store.set({ settingsOpen: false });
-    lastFocus?.focus();
-  };
 
-  btnClose.addEventListener('click', close);
-  overlay.addEventListener('click', close);
+  btnClose.addEventListener('click', requestClose);
+  overlay.addEventListener('click', requestClose);
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && store.get().settingsOpen) {
       e.stopPropagation();
-      close();
+      requestClose();
     }
   });
   panel.addEventListener('keydown', (e) => {
     if (e.key === 'Tab') {
       const f = [...panel.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]')].filter(
-        (x) => !x.hasAttribute('disabled'),
+        (x) => !x.hasAttribute('disabled') && !x.closest('[hidden]'),
       );
       if (!f.length) return;
       const first = f[0];
@@ -468,5 +614,5 @@ export function createSettingsDrawer(
     syncAppearanceUi(s.appearance);
   });
 
-  return { el, open: () => void open(), close };
+  return { el, open: () => void open(), close: requestClose };
 }

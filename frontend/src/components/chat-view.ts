@@ -14,23 +14,65 @@ function fillBody(body: HTMLElement, m: ChatMessage): void {
     return;
   }
   if (m.role === 'jarvis') {
+    // Preserve active "Copied" button feedback on earlier code blocks while subsequent paragraphs stream
+    const copiedIndices = new Set<number>();
+    body.querySelectorAll<HTMLElement>('.code-block button.copy-btn').forEach((btn, idx) => {
+      if (btn.dataset.copied === '1') copiedIndices.add(idx);
+    });
     body.innerHTML = renderMarkdown(m.text);
+    if (copiedIndices.size > 0) {
+      body.querySelectorAll<HTMLElement>('.code-block button.copy-btn').forEach((btn, idx) => {
+        if (copiedIndices.has(idx)) {
+          btn.textContent = 'Copied';
+          btn.dataset.copied = '1';
+        }
+      });
+    }
   } else {
     body.textContent = m.text;
   }
 }
 
-function createBubble(m: ChatMessage): { el: HTMLElement; body: HTMLElement } {
+function syncStatusBadge(head: HTMLElement, m: ChatMessage): void {
+  const existing = head.querySelector<HTMLElement>('.msg-status-badge');
+  const st = m.status;
+  if (!m.pending && (st === 'interrupted' || st === 'failed')) {
+    const label = st === 'interrupted' ? 'Interrupted' : 'Failed';
+    const cls = `msg-status-badge is-${st}`;
+    if (existing) {
+      existing.className = cls;
+      existing.textContent = label;
+    } else {
+      head.append(h('span', { class: cls, 'data-msg-status': st }, label));
+    }
+  } else if (existing) {
+    existing.remove();
+  }
+}
+
+function createBubble(m: ChatMessage): { el: HTMLElement; head: HTMLElement; body: HTMLElement } {
   const who = m.role === 'master' ? 'Master' : m.role === 'system' ? 'System' : 'J.A.R.V.I.S.';
+  const head = h(
+    'header',
+    { class: 'msg-who' },
+    m.role === 'jarvis' ? icon('spark', 'size-3') : null,
+    h('span', { class: 'msg-who-name' }, who),
+  );
+  syncStatusBadge(head, m);
   const body = h('div', { class: 'msg-body' });
   fillBody(body, m);
+  const st = m.status || (m.pending ? 'streaming' : 'complete');
   const el = h(
     'article',
-    { class: `msg msg-${m.role}${m.pending ? ' is-pending' : ''}`, 'data-id': m.id },
-    h('header', { class: 'msg-who' }, m.role === 'jarvis' ? icon('spark', 'size-3') : null, who),
+    {
+      class: `msg msg-${m.role}${m.pending ? ' is-pending' : ''}${st === 'interrupted' || st === 'failed' ? ` is-${st}` : ''}`,
+      'data-id': m.id,
+      'data-status': st,
+    },
+    head,
     body,
   );
-  return { el, body };
+  return { el, head, body };
 }
 
 /** Scrollable conversation timeline. In-place streaming updates, smooth auto-scroll. */
@@ -56,7 +98,10 @@ export function createChatView(store: Store): HTMLElement {
     list,
   );
 
-  const nodes = new Map<string, { el: HTMLElement; body: HTMLElement; msg: ChatMessage }>();
+  const nodes = new Map<
+    string,
+    { el: HTMLElement; head: HTMLElement; body: HTMLElement; msg: ChatMessage }
+  >();
   const queued = new Set<string>();
   let frame = 0;
   let pinnedBottom = true;
@@ -64,7 +109,12 @@ export function createChatView(store: Store): HTMLElement {
   const paint = (id: string) => {
     const node = nodes.get(id);
     if (!node) return;
+    const st = node.msg.status || (node.msg.pending ? 'streaming' : 'complete');
     node.el.classList.toggle('is-pending', !!node.msg.pending);
+    node.el.classList.toggle('is-interrupted', !node.msg.pending && st === 'interrupted');
+    node.el.classList.toggle('is-failed', !node.msg.pending && st === 'failed');
+    node.el.dataset.status = st;
+    syncStatusBadge(node.head, node.msg);
     fillBody(node.body, node.msg);
   };
 
@@ -104,11 +154,14 @@ export function createChatView(store: Store): HTMLElement {
       if (!cached) {
         const created = createBubble(m);
         el = created.el;
-        nodes.set(m.id, { el, body: created.body, msg: m });
+        nodes.set(m.id, { el, head: created.head, body: created.body, msg: m });
         addedNew = true;
       } else {
         el = cached.el;
-        const changed = cached.msg.text !== m.text || !!cached.msg.pending !== !!m.pending;
+        const changed =
+          cached.msg.text !== m.text ||
+          !!cached.msg.pending !== !!m.pending ||
+          cached.msg.status !== m.status;
         cached.msg = m;
         if (changed) {
           if (m.role === 'jarvis' && m.pending) {
