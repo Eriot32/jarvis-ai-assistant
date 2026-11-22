@@ -9,6 +9,8 @@ import type {
   InitialState,
   OpResult,
   Placement,
+  SearchKeyStatus,
+  SearchProviderId,
   ServiceSettings,
   ServiceSettingsInput,
   StatusKey,
@@ -62,6 +64,10 @@ export class MockBackend implements Backend {
     hasApiKey: true,
     providers: PROVIDERS,
     dataDir: 'C:\\Users\\Master\\AppData\\Local\\Jarvis\\data',
+    searchKeys: {
+      tavily: { set: false, source: '' },
+      serper: { set: false, source: '' },
+    },
   };
 
   constructor() {
@@ -279,6 +285,29 @@ export class MockBackend implements Backend {
     return { ok: true, message: 'Stopped.' };
   }
 
+  async regenerateMessage(messageId?: string): Promise<OpResult> {
+    if (this.generating) return { ok: false, message: 'Wait for this reply to finish first.' };
+    const conv = this.conversations.find((c) => c.id === this.activeConversationId);
+    if (!conv) return { ok: false, message: 'Nothing to regenerate.' };
+    const target = messageId
+      ? conv.messages.findIndex((m) => m.id === messageId)
+      : conv.messages.length - 1;
+    if (target < 0) return { ok: false, message: 'That message is no longer here.' };
+    let index = target;
+    while (index >= 0 && conv.messages[index].role !== 'master') index -= 1;
+    if (index < 0) return { ok: false, message: 'Nothing to regenerate.' };
+    const prompt = conv.messages[index].text;
+    conv.messages = conv.messages.slice(0, index);
+    this.saveHistory();
+    this.emit({
+      type: 'conversation_loaded',
+      conversationId: conv.id,
+      messages: conv.messages,
+      view: 'chat',
+    });
+    return this.sendMessage(prompt);
+  }
+
   async createConversation(): Promise<OpResult & { conversationId?: string | null; messages?: ChatMessage[] }> {
     if (this.generating) await this.stopGeneration();
     this.activeConversationId = null;
@@ -443,6 +472,30 @@ export class MockBackend implements Backend {
     await wait(900);
     if (!input.model.trim()) return { ok: false, message: 'Model ID is required.' };
     return { ok: true, message: `Connected to ${input.provider} (mock).` };
+  }
+
+  async saveSearchKeys(
+    keys: Partial<Record<SearchProviderId, string | null>>,
+  ): Promise<OpResult & { searchKeys?: Record<SearchProviderId, SearchKeyStatus> }> {
+    await wait(120);
+    const next = { ...this.settings.searchKeys };
+    for (const provider of ['tavily', 'serper'] as SearchProviderId[]) {
+      if (!(provider in keys)) continue;
+      const value = keys[provider];
+      next[provider] = value === null ? { set: false, source: '' } : { set: true, source: 'keyring' };
+    }
+    this.settings = { ...this.settings, searchKeys: next };
+    return { ok: true, message: 'Search key saved (mock).', searchKeys: next };
+  }
+
+  async testSearchKey(
+    provider: SearchProviderId,
+  ): Promise<OpResult & { state?: 'valid' | 'invalid' | 'quota' | 'network' }> {
+    await wait(700);
+    if (!this.settings.searchKeys[provider]?.set) {
+      return { ok: false, state: 'invalid', message: `No ${provider} key is set yet.` };
+    }
+    return { ok: true, state: 'valid', message: `${provider} key works (mock).` };
   }
 
   async scanApps(): Promise<OpResult> {

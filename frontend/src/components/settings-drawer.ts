@@ -4,6 +4,8 @@ import type {
   Backend,
   BackgroundMode,
   MotionPreference,
+  SearchKeyStatus,
+  SearchProviderId,
   ServiceSettings,
   ServiceSettingsInput,
 } from '../types';
@@ -434,6 +436,104 @@ export function createSettingsDrawer(
     h('div', { class: 'btn-row' }, btnSave, btnTest),
   );
 
+  // --- Web search keys (Tavily / Serper) ---
+  const searchKeyState: Record<SearchProviderId, boolean> = { tavily: false, serper: false };
+  const searchSetters: Partial<Record<SearchProviderId, (status?: SearchKeyStatus) => void>> = {};
+  const noSearchKeyHint = h(
+    'p',
+    { class: 'field-help', 'data-status': 'search-key-hint' },
+    'Search quality is limited without a key.',
+  );
+  const refreshSearchHint = () => {
+    noSearchKeyHint.hidden = searchKeyState.tavily || searchKeyState.serper;
+  };
+
+  const searchKeyField = (providerId: SearchProviderId, label: string, linkHref: string): HTMLElement => {
+    const input = h('input', {
+      id: `set-${providerId}-key`,
+      class: 'input',
+      type: 'password',
+      autocomplete: 'off',
+      spellcheck: 'false',
+      'aria-describedby': `set-${providerId}-help`,
+    }) as HTMLInputElement;
+    const badge = h('span', { class: 'settings-badge', 'data-status': `${providerId}-key` }, 'Not set');
+    const line = h('p', { class: 'conn-line', role: 'status', 'aria-live': 'polite' });
+    const btnSaveKey = h('button', { class: 'btn btn-secondary btn-sm', type: 'button' }, 'Save key');
+    const btnTestKey = h('button', { class: 'btn btn-secondary btn-sm', type: 'button' }, 'Test');
+    const btnRemoveKey = h('button', { class: 'btn btn-sm', type: 'button', hidden: true }, 'Remove');
+    const help = h(
+      'p',
+      { class: 'field-help', id: `set-${providerId}-help` },
+      h('a', { href: linkHref, target: '_blank', rel: 'noreferrer noopener' }, 'Get free key'),
+      ' — stored in Windows Credential Manager, never in config.json.',
+    );
+    const payload = (value: string | null) =>
+      providerId === 'tavily' ? { tavily: value } : { serper: value };
+    const setStatus = (status?: SearchKeyStatus) => {
+      const isSet = !!status?.set;
+      searchKeyState[providerId] = isSet;
+      badge.textContent = isSet ? 'Set' : 'Not set';
+      badge.classList.toggle('is-saved', isSet);
+      btnRemoveKey.hidden = !isSet;
+      input.placeholder = isSet ? '•••••••• stored — type to replace' : 'Paste your key';
+      refreshSearchHint();
+    };
+    searchSetters[providerId] = setStatus;
+
+    btnSaveKey.addEventListener('click', async () => {
+      const value = input.value.trim();
+      if (!value) {
+        line.textContent = 'Type a key first.';
+        line.className = 'conn-line is-err';
+        return;
+      }
+      const res = await withBusy(btnSaveKey, () => backend.saveSearchKeys(payload(value)));
+      input.value = '';
+      line.textContent = res?.message ?? 'Could not save the key.';
+      line.className = `conn-line ${res?.ok ? 'is-ok' : 'is-err'}`;
+      if (res?.ok) setStatus(res.searchKeys?.[providerId]);
+    });
+    btnTestKey.addEventListener('click', async () => {
+      line.textContent = 'Testing…';
+      line.className = 'conn-line is-busy';
+      const res = await withBusy(btnTestKey, () => backend.testSearchKey(providerId), { silentOk: true });
+      line.textContent = res?.message ?? 'Test failed.';
+      line.className = `conn-line ${res?.ok ? 'is-ok' : 'is-err'}`;
+    });
+    btnRemoveKey.addEventListener('click', async () => {
+      const res = await withBusy(btnRemoveKey, () => backend.saveSearchKeys(payload(null)));
+      line.textContent = res?.message ?? 'Could not remove the key.';
+      line.className = `conn-line ${res?.ok ? 'is-ok' : 'is-err'}`;
+      if (res?.ok) setStatus(res.searchKeys?.[providerId]);
+    });
+
+    return field(
+      `set-${providerId}-key`,
+      label,
+      h('div', {}, input, h('div', { class: 'btn-row' }, btnSaveKey, btnTestKey, btnRemoveKey), help, line),
+      undefined,
+      badge,
+    );
+  };
+
+  const searchCard = h(
+    'section',
+    { class: 'card search-card' },
+    h('div', { class: 'card-head' }, h('h3', { class: 'card-title' }, 'Web search')),
+    h('p', { class: 'card-text' }, 'Optional. Jarvis uses keyless search when these are empty.'),
+    searchKeyField('tavily', 'Tavily API key', 'https://app.tavily.com'),
+    searchKeyField('serper', 'Serper API key', 'https://serper.dev'),
+    noSearchKeyHint,
+  );
+
+  const syncSearchKeys = (keys?: Record<SearchProviderId, SearchKeyStatus>) => {
+    for (const providerId of ['tavily', 'serper'] as SearchProviderId[]) {
+      searchSetters[providerId]?.(keys?.[providerId]);
+    }
+  };
+  refreshSearchHint();
+
   const panel = h(
     'aside',
     { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'drawer-title', tabindex: '-1' },
@@ -453,6 +553,7 @@ export function createSettingsDrawer(
       { class: 'drawer-body' },
       appearanceCard,
       providerCard,
+      searchCard,
       h(
         'section',
         { class: 'card' },
@@ -496,6 +597,7 @@ export function createSettingsDrawer(
     provider.onchange = updateKeyHint;
     keyHelp.textContent = 'Stored in Windows Credential Manager — never in config.json.';
     dataDir.textContent = s.dataDir;
+    syncSearchKeys(s.searchKeys);
   };
 
   const collect = (): ServiceSettingsInput => ({

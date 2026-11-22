@@ -59,6 +59,7 @@ hiddenimports = [
     'jarvis.llm.providers.gemini',
     'PIL', 'pyperclip', 'sounddevice', 'pyttsx3', 'pyttsx3.drivers',
     'pyttsx3.drivers.sapi5', 'pythoncom', 'win32com', 'win32crypt', 'win32cred',
+    'keyring', 'keyring.backends.Windows',
     'win32gui', 'win32con', 'win32api', 'win32process', 'psutil',
 ]
 tmp_ret = collect_all('imageio_ffmpeg')

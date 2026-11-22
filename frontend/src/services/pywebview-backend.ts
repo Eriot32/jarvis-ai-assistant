@@ -9,6 +9,8 @@ import type {
   InitialState,
   OpResult,
   Placement,
+  SearchKeyStatus,
+  SearchProviderId,
   ServiceSettings,
   ServiceSettingsInput,
 } from '../types';
@@ -17,6 +19,7 @@ interface RawPywebviewApi {
   get_initial_state(): Promise<InitialState>;
   send_message(text: string): Promise<OpResult>;
   stop_generation(): Promise<OpResult>;
+  regenerate_message(messageId?: string): Promise<OpResult>;
   push_to_talk(): Promise<OpResult>;
   set_mic_muted(muted: boolean): Promise<OpResult & { muted: boolean }>;
   test_microphone(): Promise<OpResult>;
@@ -28,6 +31,12 @@ interface RawPywebviewApi {
   save_service_settings(input: ServiceSettingsInput): Promise<OpResult>;
   save_language(language: string): Promise<OpResult & { language?: string }>;
   test_connection(input: ServiceSettingsInput): Promise<OpResult>;
+  save_search_keys(
+    keys: Partial<Record<SearchProviderId, string | null>>,
+  ): Promise<OpResult & { searchKeys?: Record<SearchProviderId, SearchKeyStatus> }>;
+  test_search_key(
+    provider: SearchProviderId,
+  ): Promise<OpResult & { state?: 'valid' | 'invalid' | 'quota' | 'network' }>;
   scan_apps(): Promise<OpResult>;
   get_appearance(): Promise<AppearanceSettings>;
   preview_appearance(input: AppearanceSettings): Promise<AppearanceResult>;
@@ -86,6 +95,10 @@ export class PywebviewBackend implements Backend {
     return this.api.stop_generation();
   }
 
+  regenerateMessage(messageId?: string): Promise<OpResult> {
+    return this.api.regenerate_message(messageId);
+  }
+
   pushToTalk(): Promise<OpResult> {
     return this.api.push_to_talk();
   }
@@ -131,6 +144,18 @@ export class PywebviewBackend implements Backend {
 
   testConnection(input: ServiceSettingsInput): Promise<OpResult> {
     return this.api.test_connection(input);
+  }
+
+  saveSearchKeys(
+    keys: Partial<Record<SearchProviderId, string | null>>,
+  ): Promise<OpResult & { searchKeys?: Record<SearchProviderId, SearchKeyStatus> }> {
+    return this.api.save_search_keys(keys);
+  }
+
+  testSearchKey(
+    provider: SearchProviderId,
+  ): Promise<OpResult & { state?: 'valid' | 'invalid' | 'quota' | 'network' }> {
+    return this.api.test_search_key(provider);
   }
 
   scanApps(): Promise<OpResult> {
