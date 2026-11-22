@@ -13,6 +13,7 @@ from jarvis.llm.manager import PROVIDER_REGISTRY, ProviderNotConfigured
 from jarvis.tools import TOOLS, set_memory
 from jarvis.memory import Memory
 from jarvis.translation import reply_directive
+from jarvis.observability import log_event
 
 logger = logging.getLogger('jarvis.agent')
 _DEFAULT_TOOLS = object()
@@ -48,8 +49,11 @@ Staying current (search by default):
 - Skip searching only for stable facts that can't have changed (math, definitions, settled history).
 
 Searching:
-- Use at most 2 searches and 1 page read per question, then answer with what you have. Each search already returns merged results with page extracts, so one well-chosen query is usually enough.
+- Use at most 2 searches and 2 page reads per question, then answer with what you have. Each search already returns merged results with page extracts, so one well-chosen query is usually enough.
+- Write queries as short keywords, not sentences. Turn a vague question into a specific one (add the institution, product, version, or year it is about).
+- When the answer is a fact about a school, university, agency, or company, prefer its official site (.sch.id, .go.id, .ac.id, .gov) over news and community posts.
 - If the first search didn't cover it, one differently-angled query is the limit. Never repeat or lightly reword a query.
+- If a snippet is too thin to answer from, call fetch_page on the most promising URL once instead of searching again.
 - If sources conflict or only unconfirmed claims exist, say so plainly. "Reports are mixed" or "nothing confirmed" is a valid answer. Don't dig further to resolve it.
 - Never search again just to confirm something you already found.
 - Separate what is confirmed from rumor or speculation, and never present rumor as fact.
@@ -106,7 +110,7 @@ class JarvisAgent:
 
     def __init__(self, api_key=None, base_url=None, model=None, max_history=50,
                  provider=None, credential_store=None, language='auto',
-                 tool_router_fallback=False):
+                 tool_router_fallback=False, output_cap=None, extra_body=None):
         # Credentials are never shipped in source or the built exe. The agent
         # starts "not configured" until the user has picked a provider, a
         # model, and stored an API key (settings modal or data/config.json +
@@ -118,6 +122,11 @@ class JarvisAgent:
         self.model = model or ''
         self.max_history = max_history
         self._credential_store = credential_store
+        # Generation budget and the vendor request body shared by every
+        # adapter built here. Without them an adapter falls back to its own
+        # small default cap, which cuts long answers short.
+        self.output_cap = int(output_cap or 8192)
+        self.extra_body = dict(extra_body or {})
         self._provider = self._build_provider()
         self.configured = self._provider is not None
         self.memory = Memory()
@@ -160,9 +169,12 @@ class JarvisAgent:
             api_key=api_key,
             model=self.model,
             base_url=self.base_url or None,
+            output_cap=self.output_cap,
+            extra_body=self.extra_body,
         )
 
-    def reconfigure(self, api_key=None, base_url=None, model=None, provider=None):
+    def reconfigure(self, api_key=None, base_url=None, model=None, provider=None,
+                    output_cap=None, extra_body=None):
         """Apply a new provider/key/model pair (settings modal, config edits)."""
         if provider is not None:
             self.provider_id = (provider or '').strip().lower()
@@ -170,6 +182,10 @@ class JarvisAgent:
         self.base_url = (base_url or '').strip()
         if model:
             self.model = model
+        if output_cap:
+            self.output_cap = int(output_cap)
+        if extra_body is not None:
+            self.extra_body = dict(extra_body)
         self._provider = self._build_provider()
         self.configured = self._provider is not None
 
@@ -227,7 +243,8 @@ class JarvisAgent:
             return False, f'Connection failed: {text}'
 
     def process(self, user_input, on_tool_callback=None, is_voice_command=False,
-                on_status=None, cancel_event=None, max_iterations=None):
+                on_status=None, cancel_event=None, max_iterations=None,
+                on_delta=None, on_reasoning=None):
         """Run one instruction through the bounded AgentController flow."""
         from jarvis.agent_controller import AgentController
 
@@ -237,6 +254,8 @@ class JarvisAgent:
             'on_tool_callback': on_tool_callback,
             'is_voice_command': is_voice_command,
             'cancel_event': cancel_event,
+            'on_delta': on_delta,
+            'on_reasoning': on_reasoning,
         }
         if max_iterations is not None:
             options['max_iterations'] = max_iterations
@@ -309,7 +328,8 @@ class JarvisAgent:
             return False, f'Connection failed: {text}'
 
     def _create_chat_completion(self, messages, on_delta=None, cancel_event=None,
-                                tools=_DEFAULT_TOOLS, tool_choice='auto'):
+                                tools=_DEFAULT_TOOLS, tool_choice='auto',
+                                on_reasoning=None):
         """Call the configured provider and return a canonical LLMResponse.
 
         This is the single LLM gateway shared by the chat loop and the agent
@@ -332,11 +352,12 @@ class JarvisAgent:
         tools = TOOLS if tools is _DEFAULT_TOOLS else tools
         system_prompt = next(
             (m.get('content') for m in messages if m.get('role') == 'system'), '')
-        logger.info('LLM system prompt:\n%s', system_prompt)
+        log_event(logger, 'llm.prompt', system=system_prompt)
         streamed = self._try_stream(
             messages, on_delta, cancel_event, tools=tools,
-            tool_choice=tool_choice)
+            tool_choice=tool_choice, on_reasoning=on_reasoning)
         if streamed is not None:
+            self._log_model_output(streamed, streamed=True)
             return streamed
         try:
             response = self._provider.complete(
@@ -350,11 +371,14 @@ class JarvisAgent:
                 )
                 trimmed = messages[:1] + messages[latest_user:]
                 try:
-                    return self._provider.complete(
+                    retried = self._provider.complete(
                         trimmed, tools=tools, tool_choice=tool_choice)
                 except ProviderError:
                     raise exc  # the original error, not the retry's
+                self._log_model_output(retried, streamed=False)
+                return retried
             raise
+        self._log_model_output(response, streamed=False)
         if response is not None and response.status == 'malformed':
             # Never hand a malformed payload to the chat/agent loops.
             raise ProviderError(
@@ -365,14 +389,16 @@ class JarvisAgent:
         return response
 
     def _try_stream(self, messages, on_delta, cancel_event, tools=TOOLS,
-                    tool_choice='auto'):
+                    tool_choice='auto', on_reasoning=None):
         """Attempt a streaming completion; None means "use non-streaming"."""
-        if on_delta is None or not hasattr(self._provider, 'stream_complete'):
+        if (on_delta is None and on_reasoning is None) or not hasattr(
+                self._provider, 'stream_complete'):
             return None
         try:
             response = self._provider.stream_complete(
                 messages, tools=tools, on_delta=on_delta,
-                cancel_event=cancel_event, tool_choice=tool_choice)
+                cancel_event=cancel_event, tool_choice=tool_choice,
+                on_reasoning=on_reasoning)
         except Exception:
             # Any streaming failure falls back to complete(); the reply then
             # arrives whole instead of re-chunked.
@@ -380,6 +406,35 @@ class JarvisAgent:
         if response is None or response.status == 'malformed':
             return None
         return response
+
+    @staticmethod
+    def _log_model_output(response, streamed=False):
+        """Log the literal model reply for length debugging.
+
+        Goes to the terminal (source runs) and data/logs/jarvis.log, so the
+        real output size — not the UI's formatted text — can be measured.
+        """
+        if response is None:
+            return
+        usage = getattr(response, 'usage', None)
+        text = response.text or ''
+        reasoning = getattr(response, 'reasoning', None)
+        log_event(
+            logger, 'llm.response',
+            streamed=streamed,
+            provider=response.provider,
+            model=response.model,
+            finish=response.finish_reason,
+            raw_finish=response.raw_finish_reason,
+            chars=len(text),
+            input_tokens=getattr(usage, 'input_tokens', None),
+            output_tokens=getattr(usage, 'output_tokens', None),
+            reasoning_tokens=getattr(usage, 'reasoning_tokens', None),
+            total_tokens=getattr(usage, 'total_tokens', None),
+            reasoning_chars=len(reasoning or ''),
+            text=text,
+            reasoning=reasoning or None,
+        )
 
     def _load_history(self):
         try:

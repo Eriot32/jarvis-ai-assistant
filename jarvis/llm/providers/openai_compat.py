@@ -6,8 +6,13 @@ attributes plus provider-specific extras. Serialization is pass-through
 because the canonical message/tool formats ARE OpenAI Chat Completions
 formats; parsing canonicalizes the native response into jarvis.llm.base.
 """
+import logging
+
 from jarvis.llm.base import LLMResponse, ProviderError, ToolCall, Usage
 from jarvis.llm.capabilities import ProviderCapabilities
+from jarvis.observability import log_event
+
+logger = logging.getLogger('jarvis.llm.request')
 
 #finish_reason → normalized mapping (OpenAI semantics)
 _FINISH_MAP = {
@@ -23,8 +28,11 @@ _CONTEXT_MARKERS = (
     'prompt is too long', 'input token count exceeds',
 )
 
-OUTPUT_CAP = 500          # same cap semantics across adapters (§1.4)
+OUTPUT_CAP = 500          # fallback when config gives no budget (§1.4)
 TEMPERATURE = 0.35        # existing behavior, preserved
+# Reasoning-text fields seen across OpenAI-compatible endpoints. First
+# non-empty wins; add a vendor here when it invents another name.
+REASONING_FIELDS = ('reasoning_content', 'reasoning', 'thinking')
 
 
 class OpenAICompatProvider:
@@ -34,10 +42,13 @@ class OpenAICompatProvider:
     CAP_PARAM = 'max_tokens'        # output-cap parameter name (§1.4)
     DEFAULT_ENDPOINT = None         # None → SDK's own default endpoint
 
-    def __init__(self, api_key, model, base_url=None, timeout=60.0, max_retries=1, client=None):
+    def __init__(self, api_key, model, base_url=None, timeout=60.0, max_retries=1,
+                 client=None, output_cap=None, extra_body=None):
         self.api_key = api_key or ''
         self.model = model
         self.base_url = (base_url or '').strip() or self.DEFAULT_ENDPOINT
+        self.output_cap = output_cap or OUTPUT_CAP
+        self.extra_body = dict(extra_body or {})
         self._client = client if client is not None else self._build_client(timeout, max_retries)
 
     def _build_client(self, timeout, max_retries):
@@ -69,6 +80,15 @@ class OpenAICompatProvider:
             return 'none'
         return 'auto'
 
+    @staticmethod
+    def _reasoning_value(obj):
+        """First non-empty reasoning field on a delta/message, else None."""
+        for field in REASONING_FIELDS:
+            value = getattr(obj, field, None)
+            if value:
+                return value
+        return None
+
     # -- completion -------------------------------------------------------
 
     def complete(self, messages, tools, tool_choice='auto'):
@@ -77,10 +97,20 @@ class OpenAICompatProvider:
             'messages': self.serialize_messages(messages),
             'temperature': TEMPERATURE,
         }
-        kwargs[self.CAP_PARAM] = OUTPUT_CAP
+        kwargs[self.CAP_PARAM] = self.output_cap
+        if self.extra_body:
+            # The SDK forwards extra_body verbatim into the JSON body; vendor
+            # keys placed at the top level would be rejected as kwargs.
+            kwargs['extra_body'] = dict(self.extra_body)
         if tools:
             kwargs['tools'] = self.serialize_tools(tools)
             kwargs['tool_choice'] = self.serialize_tool_choice(tool_choice)
+        # Exact body sent to the endpoint (the API key lives on the client, so
+        # it is never part of this payload).
+        log_event(
+            logger, 'llm.request', provider=self.PROVIDER_ID, model=self.model,
+            stream=False, payload=kwargs,
+        )
         try:
             raw = self._client.chat.completions.create(**kwargs)
         except Exception as exc:
@@ -88,7 +118,7 @@ class OpenAICompatProvider:
         return self.parse_response(raw)
 
     def stream_complete(self, messages, tools, on_delta=None, cancel_event=None,
-                        tool_choice='auto'):
+                        tool_choice='auto', on_reasoning=None):
         """Stream content deltas while preserving complete()'s semantics.
 
         Tool-call deltas accumulate by index; the returned LLMResponse is
@@ -103,15 +133,24 @@ class OpenAICompatProvider:
             'temperature': TEMPERATURE,
             'stream': True,
         }
-        kwargs[self.CAP_PARAM] = OUTPUT_CAP
+        kwargs[self.CAP_PARAM] = self.output_cap
+        if self.extra_body:
+            # The SDK forwards extra_body verbatim into the JSON body; vendor
+            # keys placed at the top level would be rejected as kwargs.
+            kwargs['extra_body'] = dict(self.extra_body)
         if tools:
             kwargs['tools'] = self.serialize_tools(tools)
             kwargs['tool_choice'] = self.serialize_tool_choice(tool_choice)
 
         text_parts = []
+        reasoning_parts = []
         calls = {}
         raw_finish = None
         chunk_model = None
+        log_event(
+            logger, 'llm.request', provider=self.PROVIDER_ID, model=self.model,
+            stream=True, payload=kwargs,
+        )
         try:
             stream = self._client.chat.completions.create(**kwargs)
             for chunk in stream:
@@ -123,6 +162,11 @@ class OpenAICompatProvider:
                 choice = choices[0]
                 delta = getattr(choice, 'delta', None)
                 if delta is not None:
+                    thought = self._reasoning_value(delta)
+                    if thought:
+                        reasoning_parts.append(thought)
+                        if on_reasoning is not None:
+                            on_reasoning(thought)
                     piece = getattr(delta, 'content', None)
                     if piece:
                         text_parts.append(piece)
@@ -148,6 +192,7 @@ class OpenAICompatProvider:
 
         model = chunk_model or self.model
         text = ''.join(text_parts)
+        reasoning = ''.join(reasoning_parts) or None
         cancelled = cancel_event is not None and cancel_event.is_set()
         if cancelled:
             return LLMResponse(
@@ -155,6 +200,7 @@ class OpenAICompatProvider:
                 raw_finish_reason=raw_finish,
                 status='ok' if text else 'empty',
                 usage=None, provider=self.PROVIDER_ID, model=model,
+                reasoning=reasoning,
             )
 
         tool_calls = tuple(
@@ -169,6 +215,7 @@ class OpenAICompatProvider:
             text=text, tool_calls=tool_calls, finish_reason=finish,
             raw_finish_reason=raw_finish, status=status,
             usage=None, provider=self.PROVIDER_ID, model=model,
+            reasoning=reasoning,
         )
 
     # -- response canonicalization ----------------------------------------
@@ -186,6 +233,7 @@ class OpenAICompatProvider:
         choice = choices[0]
         message = choice.message
         text = getattr(message, 'content', None) or ''
+        reasoning = self._reasoning_value(message)
         native_calls = getattr(message, 'tool_calls', None) or ()
 
         tool_calls = tuple(
@@ -215,16 +263,19 @@ class OpenAICompatProvider:
             usage=self._parse_usage(raw),
             provider=self.PROVIDER_ID,
             model=getattr(raw, 'model', None) or self.model,
+            reasoning=reasoning,
         )
 
     def _parse_usage(self, raw):
         usage = getattr(raw, 'usage', None)
         if usage is None:
             return None
+        details = getattr(usage, 'completion_tokens_details', None)
         return Usage(
             input_tokens=getattr(usage, 'prompt_tokens', None),
             output_tokens=getattr(usage, 'completion_tokens', None),
             total_tokens=getattr(usage, 'total_tokens', None),
+            reasoning_tokens=getattr(details, 'reasoning_tokens', None) if details else None,
         )
 
     def _raise_if_in_body_error(self, raw):

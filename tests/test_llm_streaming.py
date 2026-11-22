@@ -60,7 +60,7 @@ class FakeStreamingProvider:
         )
 
     def stream_complete(self, messages, tools=None, on_delta=None, cancel_event=None,
-                        tool_choice='auto'):
+                        tool_choice='auto', on_reasoning=None):
         if not self._stream:
             raise ProviderError('streaming unsupported', provider='fake',
                                 kind='connection')
@@ -249,7 +249,8 @@ class AgentStreamingGatewayTest(unittest.TestCase):
     def test_stream_exception_falls_back_to_complete(self):
         class BrokenStream(FakeStreamingProvider):
             def stream_complete(self, messages, tools=None, on_delta=None,
-                                cancel_event=None, tool_choice='auto'):
+                                cancel_event=None, tool_choice='auto',
+                                on_reasoning=None):
                 if on_delta:
                     on_delta('partial')
                 raise RuntimeError('socket exploded')

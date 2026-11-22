@@ -761,6 +761,25 @@
     border: 1px solid rgba(241, 109, 136, 0.38);
     color: var(--color-danger);
   }
+  .msg-actions { display: flex; justify-content: flex-start; margin-top: 4px; }
+  .msg-regen {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-ctl);
+    background: none;
+    color: var(--color-muted);
+    opacity: 0.55;
+    cursor: pointer;
+    transition: opacity 140ms ease, color 140ms ease;
+  }
+  .msg-regen:hover { opacity: 1; color: var(--color-cyan); }
+  .msg-regen:focus-visible { opacity: 1; outline: 2px solid var(--color-cyan); outline-offset: 1px; }
+  .msg-regen:disabled { opacity: 0.25; cursor: default; }
   .msg-body { min-width: 0; white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.55; }
 
   /* ---------- Markdown inside bot messages ---------- */
@@ -897,6 +916,43 @@
   .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--color-purple); animation: bounce 1.2s infinite ease-in-out; }
   .typing i:nth-child(2) { animation-delay: .15s; }
   .typing i:nth-child(3) { animation-delay: .3s; }
+
+  /* ---------- Thinking block (collapsible reasoning) ---------- */
+  .thinking { margin: 0 0 6px; }
+  .thinking[hidden] { display: none; }
+  .thinking-head {
+    display: flex; align-items: center; gap: 7px; width: 100%;
+    padding: 3px 0; border: 0; border-radius: var(--radius-ctl);
+    background: none; color: var(--color-muted);
+    font: 600 12px/1.4 var(--font-sans); text-align: left; cursor: pointer;
+  }
+  .thinking-head:hover { color: var(--color-dim); }
+  .thinking-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thinking-spinner {
+    flex: none; width: 10px; height: 10px; border-radius: 50%;
+    border: 1.5px solid color-mix(in oklab, var(--color-cyan) 30%, transparent);
+    border-top-color: var(--color-cyan);
+    animation: spin 900ms linear infinite;
+  }
+  .thinking:not(.is-live) .thinking-spinner { display: none; }
+  .thinking-chevron {
+    flex: none; width: 6px; height: 6px; margin-left: 1px;
+    border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg); transition: transform 160ms ease;
+  }
+  .thinking[data-open="1"] .thinking-chevron { transform: rotate(45deg); }
+  .thinking-text {
+    margin: 2px 0 0; padding: 8px 11px;
+    max-height: 40vh; overflow: auto;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+    border-left: 2px solid var(--color-line-strong); border-radius: var(--radius-ctl);
+    background: color-mix(in oklab, var(--color-surface) 70%, transparent);
+    color: var(--color-muted); font: 400 13px/1.5 var(--font-sans);
+  }
+  .thinking[data-open="0"] .thinking-text { display: none; }
+  .msg.is-pending:has(.thinking:not([hidden])):not(:has(.msg-body > *)) .msg-body::after {
+    content: none; animation: none;
+  }
 
   /* ---------- Floating Glass Composer Card (References 2, 3 & 4) ---------- */
   .composer { flex: none; }

@@ -103,12 +103,14 @@ class ToolCall:
 class Usage:
     """Normalized token usage. Unknown values stay None — never invented."""
 
-    __slots__ = ('input_tokens', 'output_tokens', 'total_tokens')
+    __slots__ = ('input_tokens', 'output_tokens', 'total_tokens', 'reasoning_tokens')
 
-    def __init__(self, input_tokens=None, output_tokens=None, total_tokens=None):
+    def __init__(self, input_tokens=None, output_tokens=None, total_tokens=None,
+                 reasoning_tokens=None):
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
         self.total_tokens = total_tokens
+        self.reasoning_tokens = reasoning_tokens
 
     def __eq__(self, other):
         return (
@@ -116,6 +118,7 @@ class Usage:
             and self.input_tokens == other.input_tokens
             and self.output_tokens == other.output_tokens
             and self.total_tokens == other.total_tokens
+            and self.reasoning_tokens == other.reasoning_tokens
         )
 
 
@@ -127,11 +130,11 @@ class LLMResponse:
 
     __slots__ = (
         'text', 'tool_calls', 'finish_reason', 'raw_finish_reason',
-        'status', 'usage', 'provider', 'model', 'continuation',
+        'status', 'usage', 'provider', 'model', 'continuation', 'reasoning',
     )
 
     def __init__(self, text, tool_calls, finish_reason, raw_finish_reason,
-                 status, usage, provider, model, continuation=None):
+                 status, usage, provider, model, continuation=None, reasoning=None):
         if finish_reason not in NORMALIZED_FINISH_REASONS:
             raise ProviderError(
                 f'Invalid normalized finish_reason: {finish_reason!r}',
@@ -156,3 +159,4 @@ class LLMResponse:
         self.provider = provider
         self.model = model
         self.continuation = continuation
+        self.reasoning = reasoning

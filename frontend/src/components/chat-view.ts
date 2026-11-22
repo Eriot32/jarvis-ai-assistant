@@ -5,8 +5,63 @@ import type { Store } from '../state/store';
 
 const NEAR_BOTTOM_PX = 90;
 
+/** Explicit user toggles survive streaming repaints; unset = follow the live state. */
+const thinkingOpen = new Map<string, boolean>();
+
+interface ThinkingNode {
+  el: HTMLElement;
+  head: HTMLElement;
+  label: HTMLElement;
+  pre: HTMLElement;
+}
+
+function setThinkingOpen(node: ThinkingNode, open: boolean): void {
+  node.el.dataset.open = open ? '1' : '0';
+  node.head.setAttribute('aria-expanded', String(open));
+}
+
+function createThinking(): ThinkingNode {
+  const label = h('span', { class: 'thinking-label' }, 'Thinking…');
+  const pre = h('pre', { class: 'thinking-text' });
+  const head = h(
+    'button',
+    { class: 'thinking-head', type: 'button', 'aria-expanded': 'false' },
+    h('span', { class: 'thinking-spinner', 'aria-hidden': 'true' }),
+    label,
+    h('span', { class: 'thinking-chevron', 'aria-hidden': 'true' }),
+  );
+  const el = h('section', { class: 'thinking', 'aria-label': 'Model thinking' }, head, pre);
+  el.hidden = true;
+  const node: ThinkingNode = { el, head, label, pre };
+  head.addEventListener('click', () => {
+    const open = el.dataset.open !== '1';
+    if (el.dataset.id) thinkingOpen.set(el.dataset.id, open);
+    setThinkingOpen(node, open);
+  });
+  return node;
+}
+
+function renderThinking(node: ThinkingNode, m: ChatMessage): void {
+  if (!m.thinking) {
+    node.el.hidden = true;
+    return;
+  }
+  node.el.hidden = false;
+  node.el.dataset.id = m.id;
+  const live = !m.thinkingDone;
+  node.el.classList.toggle('is-live', live);
+  const label = live
+    ? 'Thinking…'
+    : m.thinkingTokens
+      ? `Thought for ~${m.thinkingTokens} tokens`
+      : 'Thought process';
+  if (node.label.textContent !== label) node.label.textContent = label;
+  if (node.pre.textContent !== m.thinking) node.pre.textContent = m.thinking;
+  setThinkingOpen(node, thinkingOpen.has(m.id) ? thinkingOpen.get(m.id) === true : live);
+}
+
 function fillBody(body: HTMLElement, m: ChatMessage): void {
-  if (m.pending && !m.text) {
+  if (m.pending && !m.text && !m.thinking) {
     body.replaceChildren(
       h('span', { class: 'typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('span', { class: 'msg-pending' }, 'J.A.R.V.I.S. is thinking…'),
@@ -50,7 +105,16 @@ function syncStatusBadge(head: HTMLElement, m: ChatMessage): void {
   }
 }
 
-function createBubble(m: ChatMessage): { el: HTMLElement; head: HTMLElement; body: HTMLElement } {
+function createBubble(
+  m: ChatMessage,
+  onRegenerate?: (id: string) => void,
+): {
+  el: HTMLElement;
+  head: HTMLElement;
+  body: HTMLElement;
+  thinking: ThinkingNode;
+  regen?: HTMLButtonElement;
+} {
   const who = m.role === 'master' ? 'Master' : m.role === 'system' ? 'System' : 'J.A.R.V.I.S.';
   const head = h(
     'header',
@@ -59,8 +123,24 @@ function createBubble(m: ChatMessage): { el: HTMLElement; head: HTMLElement; bod
     h('span', { class: 'msg-who-name' }, who),
   );
   syncStatusBadge(head, m);
+  const thinking = createThinking();
+  renderThinking(thinking, m);
   const body = h('div', { class: 'msg-body' });
   fillBody(body, m);
+  let regen: HTMLButtonElement | undefined;
+  if (m.role === 'jarvis' && onRegenerate) {
+    regen = h(
+      'button',
+      {
+        class: 'msg-regen',
+        type: 'button',
+        'aria-label': 'Regenerate this reply',
+        title: 'Regenerate this reply',
+      },
+      icon('refresh', 'size-3'),
+    );
+    regen.addEventListener('click', () => onRegenerate(m.id));
+  }
   const st = m.status || (m.pending ? 'streaming' : 'complete');
   const el = h(
     'article',
@@ -70,13 +150,18 @@ function createBubble(m: ChatMessage): { el: HTMLElement; head: HTMLElement; bod
       'data-status': st,
     },
     head,
+    thinking.el,
     body,
+    regen ? h('footer', { class: 'msg-actions' }, regen) : null,
   );
-  return { el, head, body };
+  return { el, head, body, thinking, regen };
 }
 
 /** Scrollable conversation timeline. In-place streaming updates, smooth auto-scroll. */
-export function createChatView(store: Store): HTMLElement {
+export function createChatView(
+  store: Store,
+  onRegenerate?: (id: string) => void,
+): HTMLElement {
   const list = h('div', { class: 'chat-list' });
   const empty = h(
     'div',
@@ -100,7 +185,14 @@ export function createChatView(store: Store): HTMLElement {
 
   const nodes = new Map<
     string,
-    { el: HTMLElement; head: HTMLElement; body: HTMLElement; msg: ChatMessage }
+    {
+      el: HTMLElement;
+      head: HTMLElement;
+      body: HTMLElement;
+      thinking: ThinkingNode;
+      regen?: HTMLButtonElement;
+      msg: ChatMessage;
+    }
   >();
   const queued = new Set<string>();
   let frame = 0;
@@ -115,6 +207,8 @@ export function createChatView(store: Store): HTMLElement {
     node.el.classList.toggle('is-failed', !node.msg.pending && st === 'failed');
     node.el.dataset.status = st;
     syncStatusBadge(node.head, node.msg);
+    renderThinking(node.thinking, node.msg);
+    if (node.regen) node.regen.disabled = !!node.msg.pending || store.get().isGenerating;
     fillBody(node.body, node.msg);
   };
 
@@ -152,16 +246,26 @@ export function createChatView(store: Store): HTMLElement {
       const cached = nodes.get(m.id);
       let el: HTMLElement;
       if (!cached) {
-        const created = createBubble(m);
+        const created = createBubble(m, onRegenerate);
         el = created.el;
-        nodes.set(m.id, { el, head: created.head, body: created.body, msg: m });
+        nodes.set(m.id, {
+          el,
+          head: created.head,
+          body: created.body,
+          thinking: created.thinking,
+          regen: created.regen,
+          msg: m,
+        });
         addedNew = true;
       } else {
         el = cached.el;
         const changed =
           cached.msg.text !== m.text ||
           !!cached.msg.pending !== !!m.pending ||
-          cached.msg.status !== m.status;
+          cached.msg.status !== m.status ||
+          cached.msg.thinking !== m.thinking ||
+          !!cached.msg.thinkingDone !== !!m.thinkingDone ||
+          cached.msg.thinkingTokens !== m.thinkingTokens;
         cached.msg = m;
         if (changed) {
           if (m.role === 'jarvis' && m.pending) {

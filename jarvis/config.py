@@ -96,6 +96,12 @@ DEFAULT_CONFIG = {
     'tts_engine': 'edge',
     'tts_voice_id': 'id-ID-GadisNeural',
     'tts_voice_en': 'en-US-JennyNeural',
+    # Output budget per model call. On providers that bill reasoning tokens
+    # inside the completion, thinking spends from this same budget.
+    'max_output_tokens': 8192,
+    # Vendor-specific request body merged into every model call. Use it for
+    # thinking switches, e.g. {"chat_template_kwargs": {"enable_thinking": true}}.
+    'extra_body': {},
     'max_history': 50,
     # Maximum autonomous steps (LLM rounds) per request before the
     # controller stops and reports. Raise in config.json for longer tasks.

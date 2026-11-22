@@ -119,8 +119,13 @@ def create_provider(config, credential_store=None):
         )
 
     base_url = _clean(config.get('base_url')) or None
+    output_cap = config.get('max_output_tokens') or 8192
+    extra_body = config.get('extra_body') or {}
     provider_cls = PROVIDER_REGISTRY[provider_id]
-    return provider_cls(api_key=api_key, model=model, base_url=base_url)
+    return provider_cls(
+        api_key=api_key, model=model, base_url=base_url,
+        output_cap=output_cap, extra_body=extra_body,
+    )
 
 
 def is_configured(config, credential_store=None):

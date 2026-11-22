@@ -100,7 +100,7 @@ class CurrentDatePromptTests(unittest.TestCase):
         self.assertIn('Persona and voice', prompt)
         self.assertIn('Staying current', prompt)
         self.assertIn('Searching:', prompt)
-        self.assertIn('at most 2 searches and 1 page read', prompt)
+        self.assertIn('at most 2 searches and 2 page reads', prompt)
         self.assertIn('Answering from search results', prompt)
         self.assertIn('Multi-step execution', prompt)
         self.assertIn('Current date and time:', prompt)
@@ -318,7 +318,7 @@ class PromptRuleTests(unittest.TestCase):
         prompt = agent_module.SYSTEM_PROMPT
 
         self.assertIn('Searching:', prompt)
-        self.assertIn('at most 2 searches and 1 page read', prompt)
+        self.assertIn('at most 2 searches and 2 page reads', prompt)
         self.assertIn('If a tool says its budget is used', prompt)
         self.assertIn('Separate what is confirmed from rumor', prompt)
         for gone in ('Keep going until', 'second independent source',

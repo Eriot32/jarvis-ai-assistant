@@ -37,7 +37,11 @@ async function boot(): Promise<void> {
   const sidebar = createSidebar(store, backend, drawer.open);
   const header = createHeader(store);
   const stage = createAvatarStage(store, feed, producer);
-  const chat = createChatView(store);
+  const chat = createChatView(store, (id) => {
+    void backend.regenerateMessage(id).then((res) => {
+      if (!res.ok) toast(res.message, 'error');
+    });
+  });
   const composer = createComposer(store, backend);
   const quickCards = createQuickCards(backend);
 
