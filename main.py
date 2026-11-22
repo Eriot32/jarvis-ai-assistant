@@ -20,6 +20,7 @@ import argparse
 from version import __version__
 
 from jarvis.config import load_config, DATA_DIR
+from jarvis.observability import JsonFormatter, log_event
 
 
 def setup_logging():
@@ -27,7 +28,7 @@ def setup_logging():
     try:
         logs_dir = os.path.join(DATA_DIR, 'logs')
         os.makedirs(logs_dir, exist_ok=True)
-        fmt = logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s')
+        fmt = JsonFormatter()
         handler = RotatingFileHandler(
             os.path.join(logs_dir, 'jarvis.log'),
             maxBytes=1_000_000, backupCount=3, encoding='utf-8'
@@ -40,7 +41,7 @@ def setup_logging():
             console = logging.StreamHandler(sys.stdout)
             console.setFormatter(fmt)
             root.addHandler(console)
-        logging.getLogger().info('Jarvis starting, version %s', __version__)
+        log_event(logging.getLogger(), 'app.start', version=__version__)
     except Exception:
         # Logging must never prevent the app from starting.
         pass
