@@ -86,6 +86,9 @@ CASES = [
          [('search_web', {'query': 'Indonesia'})]),
     case('en-read-url', 'en', 'Read https://example.com/article.',
          [('read_url', {'url': 'example.com/article'})]),
+    case('id-fetch-page', 'id',
+         'Baca isi halaman https://smkn1sby.sch.id/ppdb sampai selesai.',
+         [('fetch_page', {'url': 'https://smkn1sby.sch.id/ppdb'})]),
     case('en-type-text', 'en', 'Type hello in Notepad.',
          [('type_text', {'app_name': 'notepad', 'text': 'hello'})]),
 
@@ -148,6 +151,8 @@ CASES = [
     case('nm-read-url', 'en', 'Read notes.txt.',
          [('read_file', {'path': 'notes.txt'})],
          near_miss_for='read_url'),
+    case('nm-fetch-page', 'en', 'How do web browsers fetch a page?', [],
+         near_miss_for='fetch_page'),
     case('nm-type-text', 'en', 'How do I type faster?', [],
          near_miss_for='type_text'),
 
@@ -281,7 +286,7 @@ class FakeAgent:
         self.saved = []
 
     def _create_chat_completion(self, messages, on_delta=None, cancel_event=None,
-                                tools=TOOLS, tool_choice='auto'):
+                                tools=TOOLS, tool_choice='auto', on_reasoning=None):
         return self.provider.complete(messages, tools=tools,
                                       tool_choice=tool_choice)
 

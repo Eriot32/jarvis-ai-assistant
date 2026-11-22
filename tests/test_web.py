@@ -32,7 +32,17 @@ def _ddg_page(items):
     ) + '</body></html>'
 
 
-class SearchToolTests(unittest.TestCase):
+class _WebTest(unittest.TestCase):
+    """Clears the search cache so one test cannot feed another."""
+
+    def setUp(self):
+        super().setUp()
+        from jarvis.tools import search_backends
+
+        search_backends.clear_cache()
+
+
+class SearchToolTests(_WebTest):
     def test_search_returns_compact_results_and_never_opens_a_browser(self):
         page = _ddg_page([
             ('First result',
@@ -151,6 +161,7 @@ class SearchToolTests(unittest.TestCase):
 
         with patch.object(web, '_tavily_key', return_value='tvly-test'), \
              patch.object(web, '_tavily_search', return_value=results), \
+             patch.object(web, '_wiki_group', return_value=([], [], False)), \
              patch.object(web, '_ddg_search', return_value=[]), \
              patch.object(web, '_rss_search', return_value=[]), \
              patch.object(web, '_http_request', side_effect=fetch) as request:
@@ -193,13 +204,20 @@ _BING_NEWS_RSS = b"""<?xml version="1.0"?>
 </item></channel></rss>"""
 
 
-class SearchFallbackTests(unittest.TestCase):
+class SearchFallbackTests(_WebTest):
     def test_news_rss_is_used_when_duckduckgo_is_blocked(self):
+        def fetch(url, *args, **kwargs):
+            if 'bing.com/news' in url:
+                raise web._WebError('HTTP 429 from www.bing.com')
+            return (
+                'https://news.google.com/rss/search?q=x',
+                {'content-type': 'application/xml'}, _GOOGLE_NEWS_RSS,
+            )
+
         with patch.object(web, '_tavily_key', return_value=''), \
-             patch.object(web, '_http_request', return_value=(
-                 'https://news.google.com/rss/search?q=x',
-                 {'content-type': 'application/xml'}, _GOOGLE_NEWS_RSS,
-             )) as request, patch.object(web.webbrowser, 'open') as open_browser:
+             patch.object(web, '_wiki_group', return_value=([], [], False)), \
+             patch.object(web, '_http_request', side_effect=fetch) as request, \
+             patch.object(web.webbrowser, 'open') as open_browser:
             out = web._search_web('Jensen Huang latest news', recent=True)
 
         self.assertIn('[1] Nvidia reports record revenue', out)
@@ -213,7 +231,7 @@ class SearchFallbackTests(unittest.TestCase):
                             for call in request.call_args_list))
         open_browser.assert_not_called()
 
-    def test_bing_news_rss_is_the_last_fallback(self):
+    def test_bing_news_rss_is_the_preferred_feed(self):
         def fetch(url, *args, **kwargs):
             if 'news.google.com' in url:
                 raise web._WebError('HTTP 429 from news.google.com')
@@ -319,7 +337,7 @@ class _FakeTavilyResponse:
 _TAVILY_SECRET = 'tvly-test-key-do-not-leak'
 
 
-class SearchRecencyTests(unittest.TestCase):
+class SearchRecencyTests(_WebTest):
     def test_recent_is_an_optional_boolean(self):
         schema = get_tool('search_web').schema['function']['parameters']
 
@@ -331,10 +349,11 @@ class SearchRecencyTests(unittest.TestCase):
         description = get_tool('search_web').schema['function']['description']
 
         self.assertEqual(description, (
-            "Use when a fact may have changed since training; pass a short "
-            "keyword query. Set recent=true for news, releases or launches, "
-            "false for stable facts. Don't use when given a URL. "
-            "EN: 'GTA VI news' recent=true. ID: 'Sejarah' recent=false."
+            "Use when a fact may have changed; searches news and Wikipedia. "
+            "Short keyword queries. Set recent=true for time-sensitive news; "
+            "prefer official sources. Call fetch_page when snippets are thin. "
+            "Don't use when given a URL. EN: 'site:smkn1sby.sch.id ppdb'. "
+            "ID: 'sejarah' recent=false."
         ))
 
     def _tavily_body(self, recent):
@@ -345,6 +364,11 @@ class SearchRecencyTests(unittest.TestCase):
             'published_date': 'Thu, 19 Nov 2026 00:30:00 GMT',
         }]}).encode()
         with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
+             patch.object(web, '_wiki_group', return_value=([], [], False)), \
+             patch.object(
+                 web, '_http_request',
+                 side_effect=web._WebError('no page fetch in this test'),
+             ), \
              patch.object(web.urllib.request, 'urlopen',
                           return_value=_FakeTavilyResponse(payload)) as urlopen:
             web._search_web('example topic', recent=recent)
@@ -357,16 +381,22 @@ class SearchRecencyTests(unittest.TestCase):
 
         self.assertEqual(recent['topic'], 'news')
         self.assertEqual(recent['days'], web.RECENT_DAYS)
-        self.assertNotIn('topic', evergreen)
+        self.assertEqual(evergreen['topic'], 'general')
         self.assertNotIn('days', evergreen)
 
     def test_google_news_query_carries_a_date_operator_only_when_recent(self):
+        def fetch(url, *args, **kwargs):
+            if 'bing.com/news' in url:
+                raise web._WebError('HTTP 429 from www.bing.com')
+            return (
+                'https://news.google.com/rss/search?q=x',
+                {'content-type': 'application/xml'}, _GOOGLE_NEWS_RSS,
+            )
+
         def requested_urls(recent):
             with patch.object(web, '_tavily_key', return_value=''), \
-                 patch.object(web, '_http_request', return_value=(
-                     'https://news.google.com/rss/search?q=x',
-                     {'content-type': 'application/xml'}, _GOOGLE_NEWS_RSS,
-                 )) as request:
+                 patch.object(web, '_wiki_group', return_value=([], [], False)), \
+                 patch.object(web, '_http_request', side_effect=fetch) as request:
                 web._search_web('example topic', recent=recent)
             return [call[0][0] for call in request.call_args_list]
 
@@ -374,13 +404,14 @@ class SearchRecencyTests(unittest.TestCase):
             any(f'when%3A{web.RECENT_DAYS}d' in url for url in requested_urls(True))
         )
         self.assertFalse(any('when' in url for url in requested_urls(False)))
+        # Only Google News accepts the `when:` operator; Bing News rejects it.
         self.assertNotIn(
-            'when', web._backend_query('example topic', web.NEWS_ENDPOINTS[1], True)
+            'when', web._backend_query('example topic', web.NEWS_ENDPOINTS[0], True)
         )
         for endpoint in web.DDG_ENDPOINTS:
             self.assertNotIn('when', web._backend_query('example topic', endpoint, True))
 
-    def test_recent_runs_the_news_group_and_merges_it_first(self):
+    def test_news_group_feeds_both_evergreen_and_recent_queries(self):
         calls = []
 
         def fake_rss(query, endpoint, deadline):
@@ -394,17 +425,25 @@ class SearchRecencyTests(unittest.TestCase):
                          url='https://example.org/web')]
 
         with patch.object(web, '_tavily_key', return_value=''), \
+             patch.object(web, '_wiki_group', return_value=([], [], False)), \
              patch.object(web, '_rss_search', side_effect=fake_rss), \
              patch.object(web, '_ddg_search', side_effect=fake_ddg):
             recent_out = web._search_web('example topic', recent=True)
             calls.clear()
-            web._search_web('example topic', recent=False)
+            evergreen_out = web._search_web('example topic', recent=False)
+            calls.clear()
+            newsy_out = web._search_web('latest example topic news',
+                                        recent=False)
 
-        self.assertNotIn('rss', calls)
+        # Feeds cost a request each, so they only run when the answer is
+        # time sensitive: recent=True or a news-like query.
+        self.assertIn('rss', calls)
         self.assertIn('Fresh news', recent_out)
         self.assertIn('Fresh web', recent_out)
         self.assertLess(recent_out.index('Fresh news'),
                         recent_out.index('Fresh web'))
+        self.assertNotIn('Fresh news', evergreen_out)
+        self.assertIn('Fresh news', newsy_out)
 
     def test_drop_stale_drops_old_items_and_keeps_fresh_or_undated_ones(self):
         results = [
@@ -456,6 +495,7 @@ class SearchRecencyTests(unittest.TestCase):
 
     def test_all_stale_backends_report_no_fresh_results(self):
         with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
+             patch.object(web, '_wiki_group', return_value=([], [], False)), \
              patch.object(web, '_tavily_search',
                           return_value=[_entry('Stale', _label(45))]), \
              patch.object(web, '_rss_search',
@@ -556,7 +596,7 @@ class SearchRecencyTests(unittest.TestCase):
         self.assertEqual(hits, [])
 
 
-class SearchQualityTests(unittest.TestCase):
+class SearchQualityTests(_WebTest):
     def _fresh(self, count=1, start=1):
         return [
             dict(_entry(f'Example {index}', _label(1)),
@@ -567,6 +607,7 @@ class SearchQualityTests(unittest.TestCase):
     def _search(self, results, recent=True):
         with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
              patch.object(web, '_tavily_search', return_value=results), \
+             patch.object(web, '_wiki_group', return_value=([], [], False)), \
              patch.object(web, '_ddg_search', return_value=[]), \
              patch.object(web, '_rss_search', return_value=[]):
             return web._search_web('example topic', recent=recent)
@@ -669,12 +710,15 @@ class SearchQualityTests(unittest.TestCase):
             started = time.monotonic()
             out = self._search(self._fresh(2))
             elapsed = time.monotonic() - started
+            # The abandoned extract thread keeps running; let it finish while
+            # this mock is still installed so it cannot pollute a later test.
+            time.sleep(0.25)
 
         self.assertLess(elapsed, 0.15)
         self.assertEqual(out.count('URL: '), 2)
 
 
-class SearchPipelineTests(unittest.TestCase):
+class SearchPipelineTests(_WebTest):
     """Merge, parallel backends, enrichment and the digest cap."""
 
     def _item(self, title, url):
@@ -1002,15 +1046,18 @@ class SsrfGuardTests(unittest.TestCase):
         self.assertEqual(request.call_count, 6)
 
 
-class RegistrationTests(unittest.TestCase):
+class RegistrationTests(_WebTest):
     def test_live_web_tools_are_registered(self):
         search = get_tool('search_web')
         read = get_tool('read_url')
+        fetch = get_tool('fetch_page')
         self.assertIsNotNone(search)
         self.assertIsNotNone(read)
-        self.assertIn('Use when', search.schema['function']['description'])
-        self.assertIn('short keyword',
-                      search.schema['function']['description'])
+        self.assertIsNotNone(fetch)
+        description = search.schema['function']['description']
+        self.assertIn('Use when', description)
+        self.assertIn('fetch_page', description)
+        self.assertIn('Use when', fetch.schema['function']['description'])
 
     def test_search_schema_still_takes_query(self):
         schema = get_tool('search_web').schema['function']['parameters']
