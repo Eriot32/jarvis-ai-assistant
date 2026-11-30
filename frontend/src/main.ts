@@ -13,6 +13,7 @@ import { createChatView } from './components/chat-view';
 import { createComposer } from './components/composer';
 import { createQuickCards } from './components/quick-cards';
 import { createSettingsDrawer } from './components/settings-drawer';
+import { createApprovalModal } from './components/approval-modal';
 import { mountToasts, toast } from './components/toast';
 import { mountDemoPanel } from './components/demo-panel';
 
@@ -34,8 +35,9 @@ async function boot(): Promise<void> {
   backend.on((e) => e.type === 'toast' && toast(e.text, e.level));
 
   const drawer = createSettingsDrawer(store, backend);
+  const approvalModal = createApprovalModal(store, backend);
   const sidebar = createSidebar(store, backend, drawer.open);
-  const header = createHeader(store);
+  const header = createHeader(store, backend);
   const stage = createAvatarStage(store, feed, producer);
   const chat = createChatView(store);
   const composer = createComposer(store, backend);
@@ -72,7 +74,7 @@ async function boot(): Promise<void> {
   const island = h('div', { class: 'app-island' }, srBrand, sidebar, workspace);
   const shell = h('div', { class: 'app-shell' }, island);
 
-  root.replaceChildren(shell, drawer.el);
+  root.replaceChildren(shell, drawer.el, approvalModal);
   mountToasts(root);
 
   // ------------------------------------------------------------------
@@ -92,7 +94,7 @@ async function boot(): Promise<void> {
 
   store.subscribe((s, prev) => {
     workspace.dataset.placement = s.placement;
-    shell.inert = s.settingsOpen;
+    shell.inert = s.settingsOpen || Boolean(s.pendingApproval);
     if (s.appearance !== prev.appearance) {
       applyAppearanceToDom(s.appearance);
     }
@@ -112,25 +114,42 @@ async function boot(): Promise<void> {
     mq.addEventListener?.('change', () => applyAppearanceToDom(store.get().appearance));
   }
 
-  // Global keyboard shortcuts
-  window.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-      const k = e.key.toLowerCase();
-      if (k === 'k') {
-        e.preventDefault();
-        if (store.get().settingsOpen) drawer.close();
-        void backend.createConversation().catch(() => {
-          store.set({ view: 'home' });
-        });
-        const textarea = composer.querySelector<HTMLTextAreaElement>('.composer-input');
-        setTimeout(() => textarea?.focus(), 60);
-      } else if (k === ',') {
-        e.preventDefault();
-        if (store.get().settingsOpen) drawer.close();
-        else drawer.open();
+  // Global keyboard shortcuts (capture phase so Ctrl+K works even when approval modal is open)
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'k') {
+          e.preventDefault();
+          e.stopPropagation();
+          const pending = store.get().pendingApproval;
+          if (pending) {
+            store.set({ pendingApproval: null });
+            void backend
+              .resolveToolApproval(pending.requestId, false)
+              .catch(() => null)
+              .then(() => backend.createConversation().catch(() => {
+                store.set({ view: 'home' });
+              }));
+            return;
+          }
+          if (store.get().settingsOpen) drawer.close();
+          void backend.createConversation().catch(() => {
+            store.set({ view: 'home' });
+          });
+          const textarea = composer.querySelector<HTMLTextAreaElement>('.composer-input');
+          setTimeout(() => textarea?.focus(), 60);
+        } else if (k === ',') {
+          e.preventDefault();
+          if (store.get().pendingApproval) return;
+          if (store.get().settingsOpen) drawer.close();
+          else drawer.open();
+        }
       }
-    }
-  });
+    },
+    { capture: true },
+  );
 
   const params = new URLSearchParams(location.search);
   if (backend.kind === 'mock' && (import.meta.env.DEV || params.has('demo'))) {
@@ -147,9 +166,12 @@ async function boot(): Promise<void> {
     workspace.dataset.view = initialView;
     store.set({
       ...init,
+      voiceEnabled: init.voiceEnabled ?? true,
       appearance,
       conversations: init.conversations ?? [],
       activeConversationId: init.activeConversationId ?? null,
+      windowMaximized: !!init.windowMaximized,
+      pendingApproval: init.pendingApproval ?? null,
       view: initialView,
       ready: true,
     });

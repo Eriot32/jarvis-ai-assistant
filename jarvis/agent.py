@@ -39,7 +39,7 @@ How to handle requests:
 - Use the matching tool for each action; each tool's description says when.
 - Never claim an action is done unless the tool succeeded. If it fails, say so calmly and briefly.
 - Never repeat the same call with the same arguments; vary the query instead.
-- Tools run with no approval step. Do what was asked and no more: no destructive actions, external messages, or out-of-scope changes unless requested.
+- Privileged or destructive tools (Tier 2) require explicit user approval before execution. Do what was asked and no more: no destructive actions, external messages, or out-of-scope changes unless requested.
 
 Staying current (search by default):
 - Your training knowledge is old. Treat the current date line as the truth and assume anything you "know" may be outdated, because the world has moved on since training.
@@ -227,19 +227,26 @@ class JarvisAgent:
             return False, f'Connection failed: {text}'
 
     def process(self, user_input, on_tool_callback=None, is_voice_command=False,
-                on_status=None, cancel_event=None, max_iterations=None):
+                on_status=None, cancel_event=None, max_iterations=None, mode='agent',
+                on_delta=None):
         """Run one instruction through the bounded AgentController flow."""
         from jarvis.agent_controller import AgentController
+
+        eff_mode = str(mode or 'agent').strip().lower()
+        if eff_mode not in ('chat', 'agent'):
+            raise ValueError(f'Invalid mode "{mode}". Expected "chat" or "agent".')
 
         self.last_spoken_response = ''
         options = {
             'on_status': on_status,
             'on_tool_callback': on_tool_callback,
+            'on_delta': on_delta,
             'is_voice_command': is_voice_command,
             'cancel_event': cancel_event,
         }
         if max_iterations is not None:
             options['max_iterations'] = max_iterations
+        options['mode'] = eff_mode
         return AgentController(self).run(user_input, **options)
 
     def fetch_models(self, api_key=None, base_url=None, provider=None):

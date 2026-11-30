@@ -1017,5 +1017,64 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(schema['required'], ['query'])
 
 
+class TLSSecurityAndNetworkTests(unittest.TestCase):
+    def test_ssl_context_never_disables_verification(self):
+        import ssl
+        ctx = web._build_ssl_context()
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
+    def test_tls_cert_failure_surfaces_network_filter_label(self):
+        import ssl
+        err = ssl.SSLCertVerificationError('self-signed certificate')
+        with patch.object(web, '_tavily_key', return_value=None), \
+             patch.object(web, '_resolve_public_ips', return_value=['93.184.216.34']), \
+             patch.object(web, '_PinnedHTTPSConnection') as mock_conn:
+            mock_conn.return_value.request.side_effect = err
+            out = web._search_web('python asyncio')
+        self.assertTrue(out.startswith('Error: search backend unavailable'))
+        self.assertIn('TLS certificate rejected (network filter)', out)
+
+    def test_proxy_or_connection_error_surfaces_cleanly(self):
+        with patch.object(web, '_tavily_key', return_value=None), \
+             patch.object(web, '_resolve_public_ips', return_value=['93.184.216.34']), \
+             patch.object(web, '_PinnedHTTPSConnection') as mock_conn:
+            mock_conn.return_value.request.side_effect = OSError('Proxy connection refused')
+            out = web._search_web('python asyncio')
+        self.assertTrue(out.startswith('Error: search backend unavailable'))
+        self.assertIn('could not connect', out)
+
+    def test_dns_error_surfaces_cleanly(self):
+        import socket
+        with patch.object(web, '_tavily_key', return_value=None), \
+             patch.object(web.socket, 'getaddrinfo', side_effect=socket.gaierror('Name resolution failed')):
+            out = web._search_web('python asyncio')
+        self.assertTrue(out.startswith('Error: search backend unavailable'))
+        self.assertIn('DNS resolution failed', out)
+
+    def test_workflow_stops_dependent_steps_after_search_failure(self):
+        from jarvis.workflow import CrossAppWorkflow, WorkflowStep
+        called = []
+
+        def fake_exec(name, args):
+            called.append(name)
+            if name == 'search_web':
+                return 'Error: search backend unavailable for "python asyncio": html.duckduckgo.com (TLS certificate rejected (network filter))'
+            return 'SHOULD_NOT_RUN'
+
+        wf = CrossAppWorkflow(
+            objective='Research and save',
+            steps=[
+                WorkflowStep('search', 'search_web', {'query': 'python asyncio'}),
+                WorkflowStep('save', 'write_file', {'path': 'out.txt', 'content': 'data'}),
+            ],
+            executor=fake_exec,
+        )
+        res = wf.run()
+        self.assertEqual(res['status'], 'failed')
+        self.assertEqual(called, ['search_web'])
+        self.assertEqual(res['steps'][1]['status'], 'skipped')
+
+
 if __name__ == '__main__':
     unittest.main()

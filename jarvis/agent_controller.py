@@ -20,6 +20,7 @@ loop stop, or failure) are merged back, not from a cancelled request.
 """
 import json
 import logging
+import re
 import threading
 from datetime import datetime
 
@@ -50,6 +51,17 @@ WRAP_UP_THRESHOLD = 2
 # iteration limit while nothing new happens.
 MAX_CONSECUTIVE_DUPLICATES = 3
 TOOL_NAMES = {tool['function']['name'] for tool in TOOLS}
+
+
+def _requires_filesystem_write(task: str) -> bool:
+    """Return True when the user explicitly requests writing/saving a file."""
+    low = str(task or '').lower()
+    if any(tok in low for tok in ('write_file', 'append_file', 'edit_file')):
+        return True
+    return bool(re.search(
+        r'\b(save\s+(it|this|the\s+\w+)?\s*(as|to|in)|write\s+to|create\s+(a\s+)?file)\b',
+        low,
+    ))
 
 
 class TaskSequence:
@@ -98,7 +110,7 @@ class AgentController:
 
     def run(self, task, on_status=None, on_tool_callback=None, on_delta=None,
             cancel_event=None, max_iterations=DEFAULT_MAX_ITERATIONS,
-            is_voice_command=False):
+            is_voice_command=False, mode='agent'):
         """Execute a multi-step task. Returns the final report string.
 
         cancel_event: threading.Event checked before every LLM request and
@@ -113,6 +125,9 @@ class AgentController:
         both paths send the user's words to the model unchanged, and the reply
         language comes from the config policy (see jarvis.translation).
         """
+        eff_mode = str(mode or 'chat').strip().lower()
+        if eff_mode not in ('chat', 'agent'):
+            raise ValueError(f'Invalid mode "{mode}". Expected "chat" or "agent".')
         agent = self.agent
         if not task or not task.strip():
             return "Of course, Master. What task should I take on?"
@@ -144,7 +159,7 @@ class AgentController:
             ]
             task_messages += list(agent.conversation_history)
             task_messages.append({'role': 'user', 'content': model_input})
-            logger.info('agent system prompt:\n%s', task_messages[0]['content'])
+            logger.debug('agent system prompt:\n%s', task_messages[0]['content'])
 
             executed_calls = set()
             consecutive_duplicates = 0
@@ -156,6 +171,8 @@ class AgentController:
             fallback_used = False
             forced_tool = None
             wrap_up_sent = False
+            last_tool_failure = None
+            successful_fs_writes = set()
 
             def report(status_key, text):
                 self._emit(on_status, status_key)
@@ -190,7 +207,9 @@ class AgentController:
                     ]
                 response = agent._create_chat_completion(
                     call_messages, on_delta=stream_delta,
-                    cancel_event=cancelled, tool_choice=forced_tool or 'auto')
+                    cancel_event=cancelled,
+                    tools=None if eff_mode == 'chat' else TOOLS,
+                    tool_choice='none' if eff_mode == 'chat' else (forced_tool or 'auto'))
                 forced_tool = None
 
                 # A cancel that landed mid-stream discards the partial reply
@@ -223,10 +242,21 @@ class AgentController:
                             forced_tool = chosen
                             continue
                     # No further actions wanted: the reply itself is the report.
-                    return report(
-                        'AGENT_COMPLETE',
-                        (response.text or '').strip() or "Task complete, Master."
-                    )
+                    reply_text = (response.text or '').strip()
+                    if not reply_text and last_tool_failure:
+                        return report(
+                            'AGENT_FAILED',
+                            f"I could not complete the task, Master. {last_tool_failure}",
+                        )
+                    if eff_mode == 'agent' and _requires_filesystem_write(task) and not successful_fs_writes:
+                        return report(
+                            'AGENT_FAILED',
+                            "I could not complete the requested file operation, Master: "
+                            "no file write tool succeeded.",
+                        )
+                    if not reply_text:
+                        reply_text = "Task complete, Master."
+                    return report('AGENT_COMPLETE', reply_text)
 
                 # Mirror the model turn into the task history so tool results
                 # stay attached to the calls that requested them.
@@ -294,7 +324,19 @@ class AgentController:
                         except Exception:
                             logger.exception('on_tool_callback failed for %s', fn_name)
 
-                    result = execute_tool(fn_name, fn_args)
+                    if eff_mode == 'chat':
+                        result = 'Tool execution is disabled in Chat mode.'
+                    else:
+                        result = execute_tool(fn_name, fn_args)
+                    res_str = str(result or '')
+                    if res_str.startswith((
+                        'FAILED:', 'Error', 'Permission denied',
+                        'Security policy blocked', 'BLOCKED_BY_DIALOG:',
+                        'AMBIGUOUS:', 'NOT VERIFIED:',
+                    )):
+                        last_tool_failure = f"{fn_name}: {res_str[:300]}"
+                    elif fn_name in ('write_file', 'append_file', 'edit_file', 'run_cross_app_workflow'):
+                        successful_fs_writes.add(fn_name)
                     tool_message = {
                         'role': 'tool',
                         'tool_call_id': tc.id,

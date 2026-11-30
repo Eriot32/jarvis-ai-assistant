@@ -73,6 +73,11 @@ from jarvis.llm.manager import is_configured
 
 def run_cli_mode():
     """Continuous terminal interactive console without freeze bug."""
+    import json
+    import threading
+    from jarvis.tools.registry import get_policy_engine
+    from jarvis.tools.system import cancel_all_reminders
+
     config = load_config()
     if not is_configured(config):
         print("\n[JARVIS is not configured yet]")
@@ -80,6 +85,27 @@ def run_cli_mode():
         print("enter your model ID and API key. The key is stored in the Windows")
         print("Credential Manager; config.json keeps provider/model/endpoint only.")
         return
+
+    policy_engine = get_policy_engine()
+
+    def _cli_approval_prompt(req):
+        def _ask():
+            print("\n" + "=" * 60)
+            print(f"[SECURITY APPROVAL REQUIRED — TIER 2 ({req.tier})]")
+            print(f"Tool:      {req.tool_name}")
+            print(f"Impact:    {req.impact}")
+            print(f"Arguments: {json.dumps(req.arguments, ensure_ascii=False)}")
+            print(f"Timeout:   {int(req.timeout_seconds)}s (defaults to Deny)")
+            try:
+                ans = input("Approve execution? [y/N]: ").strip().lower()
+            except Exception:
+                ans = "n"
+            policy_engine.approval_manager.resolve(req.request_id, ans in ("y", "yes"))
+
+        threading.Thread(target=_ask, daemon=True).start()
+
+    policy_engine.approval_manager.set_prompt_callback(_cli_approval_prompt)
+
     agent = JarvisAgent(
         provider=config.get('provider'),
         base_url=config.get('base_url'),
@@ -92,25 +118,30 @@ def run_cli_mode():
     print("=======================================================")
     print("  Type your commands naturally. Type 'exit' to quit.\n")
     
-    while True:
-        try:
-            user_input = input("\nYou > ").strip()
-            if not user_input:
-                continue
-            if user_input.lower() in ('exit', 'quit', 'bye'):
-                print("[Jarvis] Powering down console. Have a pleasant day, sir.")
+    try:
+        while True:
+            try:
+                user_input = input("\nYou > ").strip()
+                if not user_input:
+                    continue
+                if user_input.lower() in ('exit', 'quit', 'bye'):
+                    print("[Jarvis] Powering down console. Have a pleasant day, sir.")
+                    break
+                if user_input.lower() == 'clear':
+                    print(f"[Jarvis] {agent.clear_history()}")
+                    continue
+                
+                response = AgentController(agent).run(user_input)
+                print(f"\n[Jarvis] {response}")
+            except KeyboardInterrupt:
+                print("\n[Jarvis] Terminated by user.")
                 break
-            if user_input.lower() == 'clear':
-                print(f"[Jarvis] {agent.clear_history()}")
-                continue
-            
-            response = AgentController(agent).run(user_input)
-            print(f"\n[Jarvis] {response}")
-        except KeyboardInterrupt:
-            print("\n[Jarvis] Terminated by user.")
-            break
-        except Exception as e:
-            print(f"\n[Jarvis Error] {e}")
+            except Exception as e:
+                print(f"\n[Jarvis Error] {e}")
+    finally:
+        policy_engine.approval_manager.cancel_all('application_shutdown')
+        policy_engine.approval_manager.set_prompt_callback(None)
+        cancel_all_reminders()
 
 
 def _ensure_single_instance():

@@ -56,6 +56,22 @@ export default defineConfig({
         main: resolve(ROOT, 'index.html'),
         floating: resolve(ROOT, 'floating.html'),
       },
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/highlight.js')) return 'vendor-highlight';
+          if (id.includes('node_modules/katex') || id.includes('node_modules/marked-katex-extension')) {
+            return 'vendor-katex';
+          }
+          if (
+            id.includes('node_modules/marked') ||
+            id.includes('node_modules/marked-highlight') ||
+            id.includes('node_modules/dompurify')
+          ) {
+            return 'vendor-markdown';
+          }
+          return undefined;
+        },
+      },
     },
   },
 });

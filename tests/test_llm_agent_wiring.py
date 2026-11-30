@@ -303,6 +303,58 @@ class CanonicalFlowTest(unittest.TestCase):
         reply = self.controller.run('hello')
         self.assertEqual(reply, 'Task complete, Master.')
 
+    def test_empty_text_after_tool_failure_never_reports_task_complete(self):
+        from unittest.mock import patch
+        self.agent._provider = FakeProvider(script=[
+            llm_response(None, tool_calls=[ToolCall(id='call-1', name='write_file', arguments='{"path": "missing.txt", "content": "x"}')]),
+            llm_response(None),
+        ])
+        with patch('jarvis.agent_controller.execute_tool', return_value='FAILED: could not write file'):
+            reply = self.controller.run('save file')
+        self.assertNotIn('Task complete', reply)
+        self.assertIn('could not complete', reply.lower())
+        self.assertIn('FAILED:', reply)
+
+    def test_provider_rate_limit_error_never_reports_task_complete(self):
+        from jarvis.llm.base import ProviderError
+        statuses = []
+
+        class RateLimitProvider(FakeProvider):
+            def complete(self, messages, tools=None, tool_choice='auto'):
+                raise ProviderError(
+                    'Error code: 429 - Rate limit exceeded: free-models-per-day',
+                    provider='openrouter',
+                    kind='rate_limit',
+                )
+
+        self.agent._provider = RateLimitProvider(script=[])
+        reply = self.controller.run('write_file report.txt', on_status=statuses.append)
+        self.assertNotIn('Task complete', reply)
+        self.assertIn('429', reply)
+        self.assertIn('AGENT_FAILED', statuses)
+
+    def test_empty_response_on_explicit_write_request_never_reports_task_complete(self):
+        statuses = []
+        self.agent._provider = FakeProvider(script=[llm_response(None)])
+        reply = self.controller.run(
+            'Save it as Phase5_Regression_Report.txt in C:\\Users\\surya\\OneDrive\\Documents\\JarvisWorkspace',
+            on_status=statuses.append,
+        )
+        self.assertNotIn('Task complete', reply)
+        self.assertIn('no file write tool succeeded', reply.lower())
+        self.assertIn('AGENT_FAILED', statuses)
+
+    def test_no_tool_call_on_explicit_write_request_fails_even_with_text(self):
+        statuses = []
+        self.agent._provider = FakeProvider(script=[llm_response('I saved the file for you, Master.')])
+        reply = self.controller.run(
+            'Execute write_file and read_file to save Phase5_Regression_Report.txt',
+            on_status=statuses.append,
+        )
+        self.assertNotIn('Task complete', reply)
+        self.assertIn('no file write tool succeeded', reply.lower())
+        self.assertIn('AGENT_FAILED', statuses)
+
     def test_tool_calls_round_trip(self):
         seen = []
 

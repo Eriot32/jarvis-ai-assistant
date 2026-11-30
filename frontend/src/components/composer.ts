@@ -1,15 +1,27 @@
 import { h, icon } from '../dom';
-import type { Backend } from '../types';
+import type { Backend, ExecutionMode } from '../types';
 import type { Store } from '../state/store';
 import { toast, withBusy } from './toast';
 
 const PLACEHOLDER = 'Ask J.A.R.V.I.S. anything…';
 
+const MODE_META: Record<ExecutionMode, { label: string; shortDesc: string; fullDesc: string }> = {
+  chat: {
+    label: 'Chat',
+    shortDesc: 'Conversation only',
+    fullDesc: 'Chat mode: general conversation only; desktop, browser, and file tools disabled.',
+  },
+  agent: {
+    label: 'Agent',
+    shortDesc: 'Tools & automation enabled',
+    fullDesc: 'Agent mode: desktop, browser, app, and file tools enabled with PolicyEngine approval.',
+  },
+};
+
 /**
  * Floating rounded glass composer card.
  * Top row: sparkle icon + auto-growing textarea.
- * Bottom bar: keyboard hint on left, PTT Speak + Send/Stop on right.
- * (No duplicate Settings button inside the composer.)
+ * Bottom bar: Chat/Agent mode selector + short description on left, PTT Speak + Send/Stop on right.
  */
 export function createComposer(store: Store, backend: Backend): HTMLElement {
 
@@ -52,7 +64,8 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
     submitting = true;
     btnAction.disabled = true;
     try {
-      const res = await backend.sendMessage(text).catch(() => null);
+      const mode = store.get().mode;
+      const res = await backend.sendMessage(text, mode).catch(() => null);
       if (res?.ok) {
         input.value = '';
         grow();
@@ -97,8 +110,85 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
     }
   }
 
+  const modeDesc = h('span', { class: 'composer-mode-desc hide-md' }, MODE_META.agent.shortDesc);
+  const modeLive = h('span', { class: 'sr-only', 'aria-live': 'polite', 'aria-atomic': 'true' }, '');
+
+  const makeModeBtn = (m: ExecutionMode): HTMLButtonElement =>
+    h(
+      'button',
+      {
+        class: 'seg-btn composer-mode-btn',
+        type: 'button',
+        role: 'radio',
+        'aria-checked': 'false',
+        'data-mode': m,
+        title: MODE_META[m].fullDesc,
+      },
+      h('span', { class: 'composer-mode-dot', 'aria-hidden': 'true' }),
+      h('span', {}, MODE_META[m].label),
+    ) as HTMLButtonElement;
+
+  const btnChatMode = makeModeBtn('chat');
+  const btnAgentMode = makeModeBtn('agent');
+  const modeBtns: HTMLButtonElement[] = [btnChatMode, btnAgentMode];
+
+  const selectMode = (nextMode: ExecutionMode, announce = true) => {
+    if (store.get().mode !== nextMode) {
+      store.set({ mode: nextMode });
+    }
+    if (announce) {
+      modeLive.textContent = MODE_META[nextMode].fullDesc;
+    }
+  };
+
+  for (const btn of modeBtns) {
+    btn.addEventListener('click', () => {
+      const m = (btn.dataset.mode as ExecutionMode) || 'agent';
+      selectMode(m, true);
+    });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const curIdx = modeBtns.indexOf(btn);
+        const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+        const nextBtn = modeBtns[(curIdx + step + modeBtns.length) % modeBtns.length];
+        const nextMode = (nextBtn.dataset.mode as ExecutionMode) || 'agent';
+        selectMode(nextMode, true);
+        nextBtn.focus();
+      }
+    });
+  }
+
+  const modeGroup = h(
+    'div',
+    {
+      class: 'seg composer-mode-seg',
+      role: 'radiogroup',
+      'aria-label': 'Execution mode',
+    },
+    btnChatMode,
+    btnAgentMode,
+  );
+
+  function syncMode(activeMode: ExecutionMode): void {
+    for (const btn of modeBtns) {
+      const isOn = btn.dataset.mode === activeMode;
+      btn.classList.toggle('is-on', isOn);
+      btn.setAttribute('aria-checked', String(isOn));
+      btn.tabIndex = isOn ? 0 : -1;
+    }
+    modeDesc.textContent = MODE_META[activeMode].shortDesc;
+  }
+
   store.subscribe((s) => {
-    btnPtt.title = s.micMuted ? 'Microphone is muted' : 'Push to talk';
+    const voiceOn = s.voiceEnabled !== false;
+    btnPtt.disabled = !voiceOn;
+    btnPtt.title = !voiceOn
+      ? 'Turn on Voice Assistant to use Speak'
+      : s.micMuted
+        ? 'Microphone is muted'
+        : 'Push to talk';
+    syncMode(s.mode);
     sync();
   });
 
@@ -112,7 +202,7 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   const bottomRow = h(
     'div',
     { class: 'composer-bottom' },
-    h('div', { class: 'composer-left-tools' }, h('span', { class: 'composer-hint hide-md' }, 'Enter to send · Shift+Enter for new line')),
+    h('div', { class: 'composer-left-tools' }, modeGroup, modeDesc, modeLive),
     h('div', { class: 'composer-right-tools' }, btnPtt, btnAction),
   );
 

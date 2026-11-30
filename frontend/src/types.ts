@@ -10,6 +10,7 @@ export type StatusKey =
   | 'WAKE_TRIGGERED'
   | 'LISTENING_COMMAND'
   | 'MIC_MUTED'
+  | 'VOICE_OFF'
   | 'SPEAKING'
   | 'AGENT_THINKING'
   | 'AGENT_WAITING_MODEL'
@@ -26,6 +27,7 @@ export type StatusKey =
 export type VisualState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'muted' | 'error';
 
 export type Placement = 'center' | 'floating';
+export type ExecutionMode = 'chat' | 'agent';
 export type Role = 'jarvis' | 'master' | 'system';
 export type BackgroundMode = 'solid' | 'frosted' | 'transparent';
 export type MotionPreference = 'full' | 'reduced' | 'minimal';
@@ -38,6 +40,8 @@ export interface AppearanceSettings {
   glassBorder: boolean;
   gradientIntensity: number;
   motion: MotionPreference;
+  dashboardAvatarSize: number;
+  floatingCompanionSize: number;
 }
 
 export interface AppearanceResult extends OpResult {
@@ -99,8 +103,20 @@ export interface ServiceSettingsInput {
   apiKey?: string;
 }
 
+export interface ToolApprovalRequest {
+  requestId: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  tier: string;
+  impact: string;
+  timeoutSeconds: number;
+  createdAt: number;
+  conversationId?: string | null;
+}
+
 export interface InitialState {
   status: StatusKey;
+  voiceEnabled?: boolean;
   micMuted: boolean;
   speakers: string[];
   selectedSpeaker: string;
@@ -110,6 +126,16 @@ export interface InitialState {
   appearance?: AppearanceSettings;
   conversations?: ConversationSummary[];
   activeConversationId?: string | null;
+  windowMaximized?: boolean;
+  pendingApproval?: ToolApprovalRequest | null;
+}
+
+export interface WindowRectInput {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  dpr?: number;
 }
 
 export interface OpResult {
@@ -130,19 +156,25 @@ export type BackendEvent =
   | { type: 'message_delta'; id: string; text: string }
   | { type: 'message_done'; id: string }
   | { type: 'mic_muted'; muted: boolean }
+  | { type: 'voice_enabled'; enabled: boolean }
+  | { type: 'appearance'; appearance: AppearanceSettings }
   | { type: 'placement'; placement: Placement }
   | { type: 'navigate'; view: 'home' | 'chat' }
   | { type: 'conversations'; conversations: ConversationSummary[]; activeConversationId: string | null }
   | { type: 'conversation_loaded'; conversationId: string | null; messages: ChatMessage[]; view: 'home' | 'chat' }
+  | { type: 'window_state'; maximized?: boolean; maxHover?: boolean }
+  | { type: 'approval_request'; request: ToolApprovalRequest }
+  | { type: 'approval_resolved'; requestId: string; approved: boolean; decision: string; reason: string }
   | { type: 'toast'; level: 'info' | 'success' | 'error'; text: string };
 
 /** Thin bridge surface. Phase 2 maps each call onto existing Python methods. */
 export interface Backend {
   readonly kind: 'mock' | 'pywebview';
   getInitialState(): Promise<InitialState>;
-  sendMessage(text: string): Promise<OpResult>;
+  sendMessage(text: string, mode?: 'chat' | 'agent'): Promise<OpResult>;
   stopGeneration(): Promise<OpResult>;
   pushToTalk(): Promise<OpResult>;
+  setVoiceEnabled(enabled: boolean): Promise<OpResult & { enabled: boolean }>;
   setMicMuted(muted: boolean): Promise<OpResult & { muted: boolean }>;
   testMicrophone(): Promise<OpResult>;
   setSpeaker(name: string): Promise<OpResult>;
@@ -165,5 +197,11 @@ export interface Backend {
   pinConversation(conversationId: string, pinned: boolean): Promise<OpResult & { conversation?: ConversationSummary }>;
   deleteConversation(conversationId: string): Promise<OpResult>;
   searchConversations(query: string): Promise<ConversationSummary[]>;
+  openExternalUrl?(url: string): Promise<OpResult>;
+  windowMinimize(): Promise<OpResult>;
+  windowToggleMaximize(): Promise<OpResult & { maximized?: boolean }>;
+  windowClose(): Promise<OpResult>;
+  windowSetMaxButtonRect(rect: WindowRectInput): Promise<OpResult>;
+  resolveToolApproval(requestId: string, approved: boolean): Promise<OpResult>;
   on(handler: (event: BackendEvent) => void): () => void;
 }

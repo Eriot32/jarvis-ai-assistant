@@ -23,13 +23,15 @@ CONFIG_DIR = DATA_DIR  # legacy import name; everything lives in app_dir/data
 CONFIG_FILE = os.path.join(DATA_DIR, 'config.json')
 
 DEFAULT_APPEARANCE = {
-    'mode': 'solid',            # 'solid' | 'frosted' | 'transparent'
-    'opacity': 100,             # 50..100 (%)
-    'blur': 0,                  # 0..30 (px)
+    'mode': 'transparent',      # 'solid' | 'frosted' | 'transparent'
+    'opacity': 50,              # 50..100 (%)
+    'blur': 26,                 # 0..30 (px)
     'ambient_glow': True,
     'glass_border': True,
-    'gradient_intensity': 70,   # 0..100 (%)
+    'gradient_intensity': 100,  # 0..100 (%)
     'motion': 'full',           # 'full' | 'reduced' | 'minimal'
+    'dashboard_avatar_size': 140,     # 70..140 (%)
+    'floating_companion_size': 140,   # 70..140 (%)
 }
 
 
@@ -62,6 +64,11 @@ def normalize_appearance(raw):
     motion = str(raw.get('motion', base['motion'])).strip().lower()
     if motion in ('full', 'reduced', 'minimal'):
         base['motion'] = motion
+    for key in ('dashboard_avatar_size', 'floating_companion_size'):
+        try:
+            base[key] = max(70, min(140, int(round(float(raw.get(key, base[key]))))))
+        except (TypeError, ValueError):
+            pass
     return base
 
 
@@ -79,6 +86,7 @@ DEFAULT_CONFIG = {
     'tools_supported': None,
     'wake_words': ['jarvis', 'hey jarvis', 'hi jarvis'],
     'agent_name': 'JARVIS',
+    'voice_enabled': True,
     'voice_rate': -2,
     'voice_volume': 100,
     'mic_muted': False,
@@ -109,6 +117,8 @@ DEFAULT_CONFIG = {
     # "open Discord gaming".
     'whatsapp_contacts': {},
     'discord_channels': {},
+    'approved_workspaces': [],
+    'browser_allowed_dev_hosts': [],
     'appearance': DEFAULT_APPEARANCE.copy(),
 }
 

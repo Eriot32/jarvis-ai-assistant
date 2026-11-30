@@ -12,10 +12,12 @@ import type {
   ServiceSettings,
   ServiceSettingsInput,
   StatusKey,
+  WindowRectInput,
 } from '../types';
 import { DEFAULT_APPEARANCE, normalizeAppearance } from '../state/appearance';
 
 const APPEARANCE_STORAGE_KEY = 'jarvis.mock.appearance.v1';
+const VOICE_STORAGE_KEY = 'jarvis.mock.voice_enabled.v1';
 const HISTORY_STORAGE_KEY = 'jarvis.mock.history.v1';
 
 const PROVIDERS = [
@@ -48,9 +50,11 @@ function deriveTitle(text: string): string {
 export class MockBackend implements Backend {
   readonly kind = 'mock' as const;
   private handlers = new Set<(e: BackendEvent) => void>();
+  private voiceEnabled = true;
   private muted = false;
   private generating = false;
   private cancel = false;
+  private windowMaximized = false;
   private activeConversationId: string | null = null;
   private conversations: ConversationDetail[] = [];
   private settings: ServiceSettings = {
@@ -66,6 +70,12 @@ export class MockBackend implements Backend {
 
   constructor() {
     this.conversations = this.loadHistory();
+    try {
+      const savedVoice = localStorage.getItem(VOICE_STORAGE_KEY);
+      if (savedVoice === 'false') this.voiceEnabled = false;
+    } catch {
+      // ignore storage errors
+    }
   }
 
   on(handler: (e: BackendEvent) => void): () => void {
@@ -82,6 +92,7 @@ export class MockBackend implements Backend {
   }
 
   private restingStatus(): StatusKey {
+    if (!this.voiceEnabled) return 'VOICE_OFF';
     return this.muted ? 'MIC_MUTED' : 'IDLE_LISTENING';
   }
 
@@ -147,7 +158,8 @@ export class MockBackend implements Backend {
   async getInitialState(): Promise<InitialState> {
     await wait(80);
     return {
-      status: 'IDLE_LISTENING',
+      status: this.restingStatus(),
+      voiceEnabled: this.voiceEnabled,
       micMuted: this.muted,
       speakers: ['Windows Default', 'Speakers (Realtek Audio)', 'Headphones (USB Audio)'],
       selectedSpeaker: 'Windows Default',
@@ -157,10 +169,11 @@ export class MockBackend implements Backend {
       appearance: this.loadSavedAppearance(),
       conversations: this.sortedSummaries(),
       activeConversationId: this.activeConversationId,
+      windowMaximized: this.windowMaximized,
     };
   }
 
-  async sendMessage(text: string): Promise<OpResult> {
+  async sendMessage(text: string, _mode?: 'chat' | 'agent'): Promise<OpResult> {
     const clean = text.trim();
     if (!clean) return { ok: false, message: 'Empty instruction.' };
     if (this.generating) return { ok: false, message: 'A response is already running.' };
@@ -365,11 +378,29 @@ export class MockBackend implements Backend {
   }
 
   async pushToTalk(): Promise<OpResult> {
+    if (!this.voiceEnabled) return { ok: false, message: 'Voice Assistant is turned off.' };
     if (this.generating) return { ok: false, message: 'Busy, Master.' };
     this.status('LISTENING_COMMAND');
     await wait(1400);
     this.status(this.restingStatus());
     return { ok: true, message: 'No speech detected (mock).' };
+  }
+
+  async setVoiceEnabled(enabled: boolean): Promise<OpResult & { enabled: boolean }> {
+    await wait(80);
+    this.voiceEnabled = Boolean(enabled);
+    try {
+      localStorage.setItem(VOICE_STORAGE_KEY, String(this.voiceEnabled));
+    } catch {
+      // ignore storage errors
+    }
+    this.emit({ type: 'voice_enabled', enabled: this.voiceEnabled });
+    if (!this.generating) this.status(this.restingStatus());
+    return {
+      ok: true,
+      enabled: this.voiceEnabled,
+      message: this.voiceEnabled ? 'Voice Assistant enabled.' : 'Voice Assistant disabled.',
+    };
   }
 
   async setMicMuted(muted: boolean): Promise<OpResult & { muted: boolean }> {
@@ -480,5 +511,43 @@ export class MockBackend implements Backend {
 
   async resetAppearance(): Promise<AppearanceResult> {
     return this.saveAppearance({ ...DEFAULT_APPEARANCE });
+  }
+
+  async openExternalUrl(url: string): Promise<OpResult> {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return { ok: true, message: 'Opened in external browser.' };
+  }
+
+  async windowMinimize(): Promise<OpResult> {
+    return { ok: true, message: 'Window minimized (mock).' };
+  }
+
+  async windowToggleMaximize(): Promise<OpResult & { maximized?: boolean }> {
+    this.windowMaximized = !this.windowMaximized;
+    this.emit({ type: 'window_state', maximized: this.windowMaximized });
+    return {
+      ok: true,
+      maximized: this.windowMaximized,
+      message: this.windowMaximized ? 'Window maximized.' : 'Window restored.',
+    };
+  }
+
+  async windowClose(): Promise<OpResult> {
+    return { ok: true, message: 'Window close requested (mock).' };
+  }
+
+  async windowSetMaxButtonRect(_rect: WindowRectInput): Promise<OpResult> {
+    return { ok: true, message: 'Maximize button rect updated (mock).' };
+  }
+
+  async resolveToolApproval(requestId: string, approved: boolean): Promise<OpResult> {
+    this.emit({
+      type: 'approval_resolved',
+      requestId,
+      approved: approved === true,
+      decision: approved === true ? 'approved' : 'denied',
+      reason: approved === true ? 'Approved by user.' : 'Denied by user.',
+    });
+    return { ok: true, message: approved === true ? 'Operation approved (mock).' : 'Operation denied (mock).' };
   }
 }

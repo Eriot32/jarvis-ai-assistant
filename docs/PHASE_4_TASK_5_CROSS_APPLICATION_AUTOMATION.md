@@ -1,0 +1,158 @@
+# Phase 4 / Task 5 — Cross-Application Automation
+
+## Overview
+
+Bounded, multi-step workflow orchestration across **Playwright browser**, **Windows desktop apps** (UIA), and the **local filesystem**, coordinated through a single registered tool and enforced by Phase 0 security.
+
+## Architecture
+
+```
+User → LLM → run_cross_app_workflow → CrossAppWorkflow
+                                           │
+                               ┌───────────┼───────────┐
+                               ▼           ▼           ▼
+                          browser_*   launch_app/   read_file/
+                          navigate    set_ui_text   write_file
+                          inspect     click_element
+                               │           │           │
+                               └───────────┼───────────┘
+                                           ▼
+                                  execute_tool() → PolicyEngine
+```
+
+The **AgentController ReAct loop** already chains individual tool calls. `CrossAppWorkflow` adds:
+
+- **Structured step tracking** — ordered `WorkflowStep` list with per-step status.
+- **Variable resolution** — `$app_hwnd`, `$app_pid`, `$browser_session_id` resolved at runtime.
+- **Verification** — optional `verify_contains` per step; mismatch → `not_verified`, never false success.
+- **Independent filesystem write verification** — every `write_file` / `append_file` step is automatically verified on disk via `_verify_file_write()` (exact path exists, regular file, size > 0, readable, content matches). If verification fails, the step is marked `not_verified` and remaining steps are skipped.
+- **Failure propagation** — recognized failure prefixes stop the workflow and skip remaining steps.
+- **Timeout** — configurable deadline; exceeded → `failed`.
+- **Cancellation** — honors `cancel_event` from AgentController.
+- **Cleanup** — auto-closes browser sessions started within the workflow.
+
+## Execution Lifecycle
+
+1. **Construction** — validates step count (max 12), sets unique `workflow_id`.
+2. **Run** — iterates steps sequentially:
+   - Check cancellation → check timeout → resolve args → `execute_tool()` → check failure → capture bindings → verify.
+3. **Cleanup** — `finally` block closes browser if `cleanup_browser=True` and browser was started here.
+4. **Return** — JSON dict with `workflow_id`, `status`, `verified`, per-step results (truncated to 400 chars).
+
+### Step States
+
+| State | Meaning |
+|-------|---------|
+| `pending` | Not yet reached |
+| `running` | Currently executing |
+| `completed` | Finished successfully (verified if applicable) |
+| `failed` | Tool returned failure prefix or raised exception |
+| `not_verified` | `verify_contains` did not match |
+| `skipped` | Skipped due to prior failure/cancellation/timeout |
+| `cancelled` | Workflow was cancelled before this step ran |
+
+### Workflow States
+
+`pending` → `running` → `completed` | `failed` | `not_verified` | `cancelled`
+
+## Security
+
+- **Tier classification**: `run_cross_app_workflow` → `REVERSIBLE_ACTION` (Tier 1).
+- **Per-step enforcement**: Each step calls `execute_tool()` → `PolicyEngine.execute()`, so individual Tier 2 steps (e.g., `run_command`, `shutdown_system`) still require human approval.
+- **Chat Mode**: Blocked entirely — workflow tool is agent-only.
+- **Nested recursion**: `run_cross_app_workflow` inside a workflow is explicitly blocked.
+- **Web content**: All page data is `untrusted_page_data` — never treated as instructions.
+- **Result truncation**: Step results capped at 400 characters in output.
+
+## Failure Handling
+
+| Failure Prefix | Source |
+|----------------|--------|
+| `FAILED:` | General tool failure |
+| `Error` | Unexpected errors |
+| `Permission denied` | PolicyEngine denial |
+| `Security policy blocked` | Path/tier violation |
+| `BLOCKED_BY_DIALOG:` | Modal dialog blocking UIA |
+| `AMBIGUOUS:` | Multiple UIA element matches |
+| `NOT VERIFIED:` | Verification failure |
+
+Any recognized prefix stops the workflow. Remaining steps are marked `skipped`. Browser cleanup runs regardless via `finally`.
+
+## Variable Resolution
+
+| Variable | Set By | Resolved To |
+|----------|--------|-------------|
+| `$app_hwnd` | `launch_application_session` | Window handle (int) |
+| `$app_pid` | `launch_application_session` | Process ID (int) |
+| `$browser_session_id` | `browser_start` | Session ID (string) |
+
+Unresolved variables pass through as literal strings.
+
+## Files Modified
+
+| File | Change |
+|------|--------|
+| `jarvis/workflow.py` | **New** — `CrossAppWorkflow`, `WorkflowStep`, constants |
+| `jarvis/tools/workflow.py` | **New** — `run_cross_app_workflow` registered tool |
+| `jarvis/tools/__init__.py` | Added `workflow` import |
+| `jarvis/security/policy.py` | Added `run_cross_app_workflow` to `TOOL_BASE_TIERS` |
+| `Jarvis.spec` | Added hidden imports |
+| `tests/test_cross_app_workflow.py` | **New** — 25 deterministic tests |
+| `tests/test_security_policy.py` | Updated tool count assertion |
+| `tests/test_tool_routing.py` | Added routing eval cases |
+
+## Automated Test Evidence
+
+```
+Ran 25 tests in 0.018s — OK
+
+Coverage:
+- Full browser→app→filesystem workflow with verification
+- Partial failure stops dependents & cleans up browser
+- Verification mismatch marks not_verified (never false success)
+- Cancellation stops remaining steps
+- Policy tier classification & Chat Mode blocking
+- Max steps exceeded rejection
+- Timeout with deterministic clock mock
+- Empty/nested workflow rejection
+- Variable resolution ($app_hwnd, $app_pid, $browser_session_id)
+- Unresolved variable passthrough
+- Executor exception handling
+- cleanup_browser=False skips cleanup
+- No cleanup when browser not started
+- All failure prefix recognition
+- Workflow ID format validation
+- Conversation ID isolation
+- AMBIGUOUS target stops workflow
+- Result truncation to 400 chars
+- Timestamp presence
+- Multiple verifications all-must-pass
+- Second verification failure stops & marks not_verified
+- Prompt injection resistance
+```
+
+## Manual Windows Verification Checklist
+
+1. Launch `python3 main.py --no-voice`
+2. Switch to **Agent Mode**
+3. Test: *"Research Python asyncio using the official documentation, prepare a concise summary in Notepad, and save a report to Documents/JarvisWorkspace"*
+4. Verify:
+   - [ ] Browser opens and navigates to Python docs
+   - [ ] Content is inspected (untrusted data)
+   - [ ] Notepad opens with text entered
+   - [ ] File is saved to the specified path
+   - [ ] Workflow result shows `completed` / `verified`
+   - [ ] Browser session is cleaned up
+5. Test denial: deny a privileged step mid-workflow → remaining steps skipped
+6. Test Chat Mode: same request in Chat Mode → blocked
+7. Test cancellation: cancel during workflow execution → remaining steps cancelled
+
+## Limitations
+
+- Workflows execute sequentially (no parallel step branches).
+- Maximum 12 steps per workflow.
+- 120-second default timeout (configurable).
+- Variable resolution supports only `$app_hwnd`, `$app_pid`, `$browser_session_id`.
+- Only the most recently launched application's HWND/PID are tracked.
+- Cleanup only auto-closes the browser; application windows are not auto-closed.
+- No persistent workflow history (results are returned inline to the LLM).

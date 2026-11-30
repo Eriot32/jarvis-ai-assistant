@@ -26,7 +26,10 @@ from jarvis.config import DATA_DIR, DEFAULT_APPEARANCE, load_config, normalize_a
 from jarvis.history.store import ChatHistoryStore
 from jarvis.llm.credentials import CredentialStore, CredentialStoreError
 from jarvis.llm.manager import PROVIDER_LABELS, PROVIDER_REGISTRY, apply_settings
+from jarvis.tools.registry import get_policy_engine
+from jarvis.tools.system import cancel_all_reminders
 from jarvis.translation import LANGUAGE_LABELS
+from jarvis.ui.native_window import NativeWindowController
 from jarvis.voice import ButlerSpeaker, JarvisVoiceDaemon, MicrophoneManager
 
 logger = logging.getLogger('jarvis.ui.webview')
@@ -54,14 +57,17 @@ class JarvisBridgeAPI:
     def get_initial_state(self):
         return self._app.get_initial_state()
 
-    def send_message(self, text):
-        return self._app.send_message(text)
+    def send_message(self, text, mode='agent'):
+        return self._app.send_message(text, mode=mode)
 
     def stop_generation(self):
         return self._app.stop_generation()
 
     def push_to_talk(self):
         return self._app.push_to_talk()
+
+    def set_voice_enabled(self, enabled):
+        return self._app.set_voice_enabled(enabled)
 
     def set_mic_muted(self, muted):
         return self._app.set_mic_muted(muted)
@@ -131,6 +137,35 @@ class JarvisBridgeAPI:
 
     def open_external_url(self, url):
         return self._app.open_external_url(url)
+
+    def window_minimize(self):
+        return self._app.window_minimize()
+
+    def window_toggle_maximize(self):
+        return self._app.window_toggle_maximize()
+
+    def window_close(self):
+        return self._app.window_close()
+
+    def window_set_max_button_rect(self, rect):
+        return self._app.window_set_max_button_rect(rect)
+
+    def resolve_tool_approval(self, request_id, approved):
+        return self._app.resolve_tool_approval(request_id, approved)
+
+    def qa_inject_approval(self, tool_name='run_command', arguments=None):
+        """QA-only: inject a deterministic Tier 2 pending approval for UI testing.
+
+        Only available when the JARVIS_QA_MODE environment variable is set to '1'
+        and the app is not running as a frozen/packaged build.
+        Returns immediately; the approval lifecycle runs in a daemon thread.
+        """
+        if getattr(sys, 'frozen', False) or os.environ.get('JARVIS_QA_MODE') != '1':
+            return {'ok': False, 'message': 'QA mode is not enabled.'}
+        return self._app.qa_inject_approval(
+            tool_name=str(tool_name or 'run_command'),
+            arguments=dict(arguments) if arguments else {'command': 'ipconfig'},
+        )
 
 
 def _apply_transparent_window_style(win) -> bool:
@@ -218,6 +253,8 @@ def _appearance_to_camel(raw) -> dict:
         'glassBorder': a['glass_border'],
         'gradientIntensity': a['gradient_intensity'],
         'motion': a['motion'],
+        'dashboardAvatarSize': a['dashboard_avatar_size'],
+        'floatingCompanionSize': a['floating_companion_size'],
     }
 
 
@@ -231,7 +268,71 @@ def _appearance_from_camel(raw) -> dict:
         mapped['glass_border'] = mapped['glassBorder']
     if 'gradientIntensity' in mapped and 'gradient_intensity' not in mapped:
         mapped['gradient_intensity'] = mapped['gradientIntensity']
+    if 'dashboardAvatarSize' in mapped and 'dashboard_avatar_size' not in mapped:
+        mapped['dashboard_avatar_size'] = mapped['dashboardAvatarSize']
+    if 'floatingCompanionSize' in mapped and 'floating_companion_size' not in mapped:
+        mapped['floating_companion_size'] = mapped['floatingCompanionSize']
     return normalize_appearance(mapped)
+
+
+def _floating_window_dimensions(scale_pct: int) -> tuple[int, int]:
+    """Compute floating companion window (width, height) for a 70..140% character scale."""
+    clamped = max(70, min(140, int(round(float(scale_pct or 100)))))
+    scale = clamped / 100.0
+    width = max(310, int(round(260 * scale)) + 80)
+    height = max(380, int(round(390 * scale)) + 130)
+    return width, height
+
+
+def _resize_floating_window(win, scale_pct: int) -> bool:
+    """Resize the floating companion window while preserving its bottom-center desktop anchor."""
+    if win is None:
+        return False
+    target_w, target_h = _floating_window_dimensions(scale_pct)
+    form = getattr(win, 'native', None)
+    if form is None:
+        if hasattr(win, 'resize'):
+            try:
+                win.resize(target_w, target_h)
+                return True
+            except Exception:
+                return False
+        return False
+    try:
+        from System import Action
+        from System.Drawing import Point, Size
+        import System.Windows.Forms as WinForms
+    except Exception:
+        return False
+
+    def _apply():
+        old_w = int(form.Width)
+        old_h = int(form.Height)
+        if old_w == target_w and old_h == target_h:
+            return
+        old_x = int(form.Left)
+        old_y = int(form.Top)
+        new_x = old_x + (old_w - target_w) // 2
+        new_y = old_y + (old_h - target_h)
+        try:
+            screen = WinForms.Screen.FromControl(form)
+            area = screen.WorkingArea
+            new_x = max(int(area.Left), min(int(area.Right) - target_w, new_x))
+            new_y = max(int(area.Top), min(int(area.Bottom) - target_h, new_y))
+        except Exception:
+            pass
+        form.Size = Size(target_w, target_h)
+        form.Location = Point(new_x, new_y)
+
+    try:
+        if getattr(form, 'InvokeRequired', False):
+            form.Invoke(Action(_apply))
+        else:
+            _apply()
+        return True
+    except Exception as exc:
+        logger.debug('Could not resize floating companion window: %s', exc)
+        return False
 
 
 def _apply_main_window_appearance(win, appearance: dict) -> bool:
@@ -275,7 +376,9 @@ def _apply_main_window_appearance(win, appearance: dict) -> bool:
                 pass
         try:
             dark_mode = ctypes.c_int(1)
+            corners = ctypes.c_int(2)  # DWMWCP_ROUND
             dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark_mode), 4)
+            dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corners), 4)
         except Exception:
             pass
 
@@ -375,7 +478,14 @@ class JarvisWebviewApp:
         self._ptt_busy = False
         self._scan_busy = False
         self._placement = 'center'
-        self._status = 'MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING'
+        self._voice_lock = threading.Lock()
+        # --no-voice (start_voice=False) is an explicit runtime override and never
+        # mutates the user's saved config['voice_enabled'] preference.
+        self._voice_enabled = bool(self._start_voice) and bool(self.config.get('voice_enabled', True))
+        if not self._voice_enabled:
+            self._status = 'VOICE_OFF'
+        else:
+            self._status = 'MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING'
 
         # Resolve initial speaker list and selection (matches legacy MenuBar).
         self._speakers, self._selected_speaker = self._resolve_speakers()
@@ -393,7 +503,93 @@ class JarvisWebviewApp:
         self._main_window = None
         self._floating_window = None
         self._subscribers = []
+        self._native_win = NativeWindowController(on_state_changed=self._on_window_state_changed)
+        self._policy_engine = get_policy_engine()
+        self._policy_engine.approval_manager.set_prompt_callback(self._on_approval_requested)
+        self._policy_engine.approval_manager.set_resolved_callback(self._on_approval_resolved)
         self.bridge = JarvisBridgeAPI(self)
+
+    def _on_approval_requested(self, req):
+        self._emit({'type': 'approval_request', 'request': req.to_dict()})
+
+    def _on_approval_resolved(self, request_id, approved, decision, reason):
+        self._emit({
+            'type': 'approval_resolved',
+            'requestId': request_id,
+            'approved': bool(approved),
+            'decision': str(decision),
+            'reason': str(reason),
+        })
+
+    def resolve_tool_approval(self, request_id, approved):
+        want = approved is True
+        resolved = self._policy_engine.approval_manager.resolve(
+            str(request_id or ''),
+            want,
+            reason='Approved by user.' if want else 'Denied by user.',
+        )
+        if not resolved:
+            return {'ok': False, 'message': 'Approval request is no longer active.'}
+        return {
+            'ok': True,
+            'approved': want,
+            'message': 'Operation approved.' if want else 'Operation denied.',
+        }
+
+    def qa_inject_approval(self, tool_name='run_command', arguments=None):
+        """QA-only: inject a deterministic Tier 2 pending approval for UI testing.
+
+        Runs the approval lifecycle in a daemon thread so the bridge call returns
+        immediately.  The frontend receives the same ``approval_request`` event as
+        a real Tier 2 operation.  Gated by JARVIS_QA_MODE=1 (enforced at the
+        bridge layer, but checked here too for defence-in-depth).
+        """
+        if getattr(sys, 'frozen', False) or os.environ.get('JARVIS_QA_MODE') != '1':
+            return {'ok': False, 'message': 'QA mode is not enabled.'}
+
+        args = dict(arguments) if arguments else {'command': 'ipconfig'}
+
+        req_id_ref: list[str] = []
+
+        def _fire():
+            # Temporarily override the prompt callback to capture the request_id
+            # before it blocks waiting for a human decision.
+            original_cb = None
+
+            def _intercepting_cb(req):
+                req_id_ref.append(req.request_id)
+                # Call the real callback so the event is emitted to the frontend.
+                if original_cb is not None:
+                    original_cb(req)
+
+            with self._policy_engine.approval_manager._lock:
+                original_cb = self._policy_engine.approval_manager._prompt_cb
+                self._policy_engine.approval_manager._prompt_cb = _intercepting_cb
+
+            try:
+                self._policy_engine.execute(
+                    str(tool_name),
+                    args,
+                    lambda **kw: f'QA_EXECUTED:{tool_name}({kw})',
+                )
+            finally:
+                with self._policy_engine.approval_manager._lock:
+                    self._policy_engine.approval_manager._prompt_cb = original_cb
+
+        t = threading.Thread(target=_fire, daemon=True)
+        t.start()
+        # Give the thread a moment to register the request and store the id.
+        t.join(timeout=0.5)
+
+        return {
+            'ok': True,
+            'message': f'QA approval injected for {tool_name}.',
+            'request_id': req_id_ref[0] if req_id_ref else None,
+        }
+
+    def _on_window_state_changed(self, patch):
+        if isinstance(patch, dict):
+            self._emit({'type': 'window_state', **patch})
 
     # ------------------------------------------------------------------
     # Event bus & window synchronization
@@ -428,9 +624,31 @@ class JarvisWebviewApp:
                 pass
 
     def _resting_status(self):
+        if not self._voice_enabled:
+            return 'VOICE_OFF'
         if getattr(self.speaker, 'is_speaking', False):
             return 'SPEAKING'
         return 'MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING'
+
+    def _speak_if_enabled(self, text):
+        if not self._voice_enabled or not text:
+            return
+        try:
+            self.speaker.speak_async(text)
+        except Exception:
+            pass
+
+    def _speak_reminder_serialized(self, text):
+        """Speak a due reminder synchronously on the scheduler's voice lock without interrupting active TTS."""
+        if not self._voice_enabled or not text or self._closed:
+            return False, 'voice_disabled'
+        deadline = time.monotonic() + 15.0
+        while getattr(self.speaker, 'is_speaking', False) is True and time.monotonic() < deadline:
+            if self._closed:
+                return False, 'closed'
+            time.sleep(0.15)
+        self.speaker.speak(text, timeout=15.0)
+        return True, 'spoken_via_butler_speaker'
 
     def _set_status(self, status):
         status_str = str(status or 'IDLE_LISTENING')
@@ -488,7 +706,11 @@ class JarvisWebviewApp:
         })
 
     def _cancel_inflight_for_switch(self):
-        """Safely cancel any running generation before switching or resetting conversations."""
+        """Safely cancel any running generation or pending Tier 2 approval before switching."""
+        try:
+            self._policy_engine.approval_manager.cancel_all('conversation_switched')
+        except Exception:
+            pass
         with self._lock:
             if not self._is_busy:
                 return
@@ -539,8 +761,10 @@ class JarvisWebviewApp:
             status = self._status
             placement = self._placement
             active_conv_id = self._active_conversation_id
+        pending_list = self._policy_engine.approval_manager.pending_requests()
         return {
             'status': status,
+            'voiceEnabled': bool(self._voice_enabled),
             'micMuted': bool(self.voice_daemon.is_muted),
             'speakers': list(self._speakers),
             'selectedSpeaker': self._selected_speaker,
@@ -550,6 +774,8 @@ class JarvisWebviewApp:
             'appearance': self.get_appearance(),
             'conversations': self.history.list_conversations(),
             'activeConversationId': active_conv_id,
+            'windowMaximized': bool(self._native_win.is_maximized()),
+            'pendingApproval': pending_list[0].to_dict() if pending_list else None,
         }
 
     # ------------------------------------------------------------------
@@ -601,6 +827,26 @@ class JarvisWebviewApp:
             return {'ok': True, 'message': 'Opened in external browser.'}
         except Exception as exc:
             return {'ok': False, 'message': f'Could not open URL: {exc}'}
+
+    def window_minimize(self):
+        ok = self._native_win.minimize()
+        return {'ok': bool(ok), 'message': 'Window minimized.'}
+
+    def window_toggle_maximize(self):
+        maximized = self._native_win.toggle_maximize()
+        return {
+            'ok': True,
+            'maximized': bool(maximized),
+            'message': 'Window maximized.' if maximized else 'Window restored.',
+        }
+
+    def window_close(self):
+        ok = self._native_win.close()
+        return {'ok': bool(ok), 'message': 'Closing window.'}
+
+    def window_set_max_button_rect(self, rect):
+        ok = self._native_win.set_max_button_rect(rect)
+        return {'ok': bool(ok), 'message': 'Maximize hit region updated.' if ok else 'Invalid rect.'}
 
     def get_conversation(self, conversation_id):
         conv = self.history.get_conversation(str(conversation_id or ''))
@@ -659,13 +905,16 @@ class JarvisWebviewApp:
         self._emit_conversations_changed()
         return {'ok': True, 'message': 'Conversation deleted.'}
 
-    def send_message(self, text):
+    def send_message(self, text, mode='agent'):
         clean = str(text or '').strip()
         if not clean:
             return {'ok': False, 'message': 'Empty instruction.'}
-        return self._dispatch_instruction(clean, is_voice_command=False)
+        eff_mode = str(mode or 'agent').strip().lower()
+        if eff_mode not in ('chat', 'agent'):
+            return {'ok': False, 'message': f'Invalid mode "{mode}". Use "chat" or "agent".'}
+        return self._dispatch_instruction(clean, is_voice_command=False, mode=eff_mode)
 
-    def _dispatch_instruction(self, text, is_voice_command=False):
+    def _dispatch_instruction(self, text, is_voice_command=False, mode='agent'):
         with self._lock:
             if self._is_busy:
                 return {'ok': False, 'message': 'A response is already running.'}
@@ -703,24 +952,51 @@ class JarvisWebviewApp:
             if self.task_sequence.is_current(seq):
                 self._set_status(status)
 
+        streamed_parts = []
+
+        def _on_delta(piece):
+            if not piece or not self.task_sequence.is_current(seq):
+                return
+            streamed_parts.append(piece)
+            with self._lock:
+                is_still_active = self._active_conversation_id == conv_id
+            if is_still_active:
+                self._emit({
+                    'type': 'message_delta',
+                    'id': pending_id,
+                    'text': ''.join(streamed_parts),
+                })
+
         def _worker():
             start_time = time.time()
             failed = False
+            self._policy_engine.set_execution_context(
+                cancel_event=cancel_event,
+                conversation_id=conv_id,
+            )
             try:
-                response = self.agent.process(
-                    text,
-                    on_tool_callback=_on_tool,
-                    is_voice_command=is_voice_command,
-                    on_status=_on_status,
-                    cancel_event=cancel_event,
-                    max_iterations=int(self.config.get('agent_max_iterations', 20)),
-                )
+                import inspect as _inspect
+                _proc_kwargs = {
+                    'on_tool_callback': _on_tool,
+                    'is_voice_command': is_voice_command,
+                    'on_status': _on_status,
+                    'cancel_event': cancel_event,
+                    'max_iterations': int(self.config.get('agent_max_iterations', 20)),
+                }
+                _proc_params = _inspect.signature(self.agent.process).parameters
+                if 'mode' in _proc_params:
+                    _proc_kwargs['mode'] = mode
+                if 'on_delta' in _proc_params:
+                    _proc_kwargs['on_delta'] = _on_delta
+                response = self.agent.process(text, **_proc_kwargs)
                 spoken_response = self.agent.last_spoken_response or response
             except Exception as exc:
                 failed = True
                 logger.warning('Command processing error: %s', exc)
                 response = f'I ran into an unexpected issue, Master: {exc}'
                 spoken_response = 'I ran into an unexpected issue, Master.'
+            finally:
+                self._policy_engine.clear_execution_context()
             duration = time.time() - start_time
             self._render_resolution(seq, conv_id, pending_id, response, duration, spoken_response, failed=failed)
 
@@ -755,12 +1031,13 @@ class JarvisWebviewApp:
         self._set_status(self._resting_status())
         self._emit_conversations_changed()
         self._emit({'type': 'generating', 'active': False})
-        try:
-            self.speaker.speak_async(spoken_response or response)
-        except Exception:
-            pass
+        self._speak_if_enabled(spoken_response or response)
 
     def stop_generation(self):
+        try:
+            self._policy_engine.approval_manager.cancel_all('user_stopped')
+        except Exception:
+            pass
         with self._lock:
             if not self._is_busy:
                 return {'ok': False, 'message': 'Nothing to stop.'}
@@ -810,16 +1087,15 @@ class JarvisWebviewApp:
     # ------------------------------------------------------------------
 
     def push_to_talk(self):
+        if not self._voice_enabled:
+            return {'ok': False, 'message': 'Voice Assistant is turned off.'}
         with self._lock:
             if self._is_busy or self._ptt_busy:
                 return {'ok': False, 'message': 'Already busy, Master.'}
             self._ptt_busy = True
 
         self._set_status('LISTENING_COMMAND')
-        try:
-            self.speaker.speak_async('Listening, Master.')
-        except Exception:
-            pass
+        self._speak_if_enabled('Listening, Master.')
 
         try:
             audio = self.mic_manager.capture_utterance(
@@ -833,16 +1109,51 @@ class JarvisWebviewApp:
             with self._lock:
                 self._ptt_busy = False
 
+        if not self._voice_enabled:
+            self._set_status(self._resting_status())
+            return {'ok': False, 'message': 'Voice Assistant is turned off.'}
+
         if transcript and transcript.strip():
             self._dispatch_instruction(transcript.strip(), is_voice_command=True)
             return {'ok': True, 'message': f'Heard: "{transcript.strip()}"'}
 
-        try:
-            self.speaker.speak_async('I failed to catch that, Master.')
-        except Exception:
-            pass
+        self._speak_if_enabled('I failed to catch that, Master.')
         self._set_status(self._resting_status())
         return {'ok': False, 'message': 'No speech detected, Master.'}
+
+    def set_voice_enabled(self, enabled):
+        want = bool(enabled)
+        with self._voice_lock:
+            self._voice_enabled = want
+            self.config['voice_enabled'] = want
+            save_config(self.config)
+            if want:
+                try:
+                    self.voice_daemon.start()
+                except Exception as exc:
+                    logger.warning('Could not start voice daemon: %s', exc)
+            else:
+                try:
+                    self.voice_daemon.stop()
+                except Exception as exc:
+                    logger.warning('Could not stop voice daemon: %s', exc)
+                try:
+                    self.speaker.stop()
+                except Exception as exc:
+                    logger.warning('Could not stop speaker: %s', exc)
+                try:
+                    self.audio_tap.stop_tts_stream()
+                except Exception:
+                    pass
+
+        self._emit({'type': 'voice_enabled', 'enabled': want})
+        if not self._is_busy:
+            self._set_status(self._resting_status())
+        return {
+            'ok': True,
+            'enabled': want,
+            'message': 'Voice Assistant enabled.' if want else 'Voice Assistant disabled.',
+        }
 
     def set_mic_muted(self, muted):
         want = bool(muted)
@@ -881,13 +1192,12 @@ class JarvisWebviewApp:
         self.config['speaker_device_index'] = self.speaker.output_device_index
         save_config(self.config)
         self._selected_speaker = selected
-        try:
-            self.speaker.speak_async('Audio output switched, Master.')
-        except Exception:
-            pass
+        self._speak_if_enabled('Audio output switched, Master.')
         return {'ok': True, 'message': f'Output set to {selected}.'}
 
     def test_voice(self):
+        if not self._voice_enabled:
+            return {'ok': False, 'message': 'Voice Assistant is turned off.'}
         self._speakers, self._selected_speaker = self._resolve_speakers()
         try:
             self.speaker.speak_async('My voice is online and crystal clear, Master.')
@@ -948,12 +1258,14 @@ class JarvisWebviewApp:
             import webview
             dist = resolve_frontend_dist()
             floating_url = os.path.join(dist, 'floating.html')
+            app_cfg = normalize_appearance(self.config.get('appearance'))
+            fw, fh = _floating_window_dimensions(app_cfg['floating_companion_size'])
             win = webview.create_window(
                 'J.A.R.V.I.S. — Avatar',
                 floating_url,
                 js_api=self.bridge,
-                width=340,
-                height=520,
+                width=fw,
+                height=fh,
                 min_size=(260, 380),
                 resizable=False,
                 frameless=True,
@@ -1121,10 +1433,14 @@ class JarvisWebviewApp:
         native_applied = False
         if self._main_window is not None:
             native_applied = _apply_main_window_appearance(self._main_window, cfg)
+        if self._floating_window is not None:
+            _resize_floating_window(self._floating_window, cfg['floating_companion_size'])
+        camel = _appearance_to_camel(cfg)
+        self._emit({'type': 'appearance', 'appearance': camel})
         return {
             'ok': True,
             'message': 'Appearance preview updated.',
-            'appearance': _appearance_to_camel(cfg),
+            'appearance': camel,
             'nativeBackdrop': native_applied,
         }
 
@@ -1135,10 +1451,14 @@ class JarvisWebviewApp:
         native_applied = False
         if self._main_window is not None:
             native_applied = _apply_main_window_appearance(self._main_window, cfg)
+        if self._floating_window is not None:
+            _resize_floating_window(self._floating_window, cfg['floating_companion_size'])
+        camel = _appearance_to_camel(cfg)
+        self._emit({'type': 'appearance', 'appearance': camel})
         return {
             'ok': True,
             'message': 'Appearance saved.',
-            'appearance': _appearance_to_camel(cfg),
+            'appearance': camel,
             'nativeBackdrop': native_applied,
         }
 
@@ -1152,10 +1472,7 @@ class JarvisWebviewApp:
             self._scan_busy = True
         try:
             summary = app_index.run_scan(deep=False)
-            try:
-                self.speaker.speak_async('App catalog updated, Master.')
-            except Exception:
-                pass
+            self._speak_if_enabled('App catalog updated, Master.')
             return {'ok': True, 'message': str(summary)}
         except Exception as exc:
             return {'ok': False, 'message': f'Scan failed: {exc}'}
@@ -1186,31 +1503,39 @@ class JarvisWebviewApp:
                 pass
 
     def _on_status_change(self, status):
+        if not self._voice_enabled and status in ('IDLE_LISTENING', 'MIC_MUTED', 'PROCESSING_AUDIO', 'WAKE_TRIGGERED', 'LISTENING_COMMAND'):
+            return
         self._set_status(status)
 
     def _on_audio_meter(self, _rms):
         pass
 
     def _on_mic_chunk(self, chunk, sample_rate=44100):
-        if self.voice_daemon.is_muted or getattr(self.speaker, 'is_speaking', False):
+        if not self._voice_enabled or self.voice_daemon.is_muted or getattr(self.speaker, 'is_speaking', False):
             return
         self.audio_tap.push_mic_chunk(chunk, sample_rate=sample_rate)
 
     def _on_tts_pcm_buffer(self, pcm_bytes, sample_rate=44100, channels=1, bits=16):
+        if not self._voice_enabled:
+            return
         self.audio_tap.stream_tts_pcm(pcm_bytes, sample_rate=sample_rate, channels=channels, bits=bits)
 
     def _on_speech_state_change(self, is_speaking):
-        if is_speaking:
+        if is_speaking and self._voice_enabled:
             self._set_status('SPEAKING')
         else:
             self.audio_tap.stop_tts_stream()
             if not self._is_busy:
-                self._set_status('MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING')
+                self._set_status(self._resting_status())
 
     def _on_wake_invoked(self):
+        if not self._voice_enabled:
+            return
         self._set_status('WAKE_TRIGGERED')
 
     def _on_voice_command(self, text):
+        if not self._voice_enabled:
+            return
         if text and str(text).strip():
             self._dispatch_instruction(str(text).strip(), is_voice_command=True)
 
@@ -1219,19 +1544,26 @@ class JarvisWebviewApp:
     # ------------------------------------------------------------------
 
     def start_background_services(self):
-        if self._start_voice:
-            self.voice_daemon.start()
         try:
-            if self.agent.configured:
-                self.speaker.speak_async("Everything is ready, Master. I’m here for you.")
-            else:
-                self.speaker.speak_async(
-                    "Welcome, Master. One moment: I need your AI service details to wake up fully."
-                )
-            if self._credential_notice:
-                self.speaker.speak_async(self._credential_notice)
-        except Exception:
-            pass
+            from jarvis.reminders import configure_reminder_runtime
+            configure_reminder_runtime(
+                speaker_fn=self._speak_reminder_serialized,
+                voice_enabled_fn=lambda: bool(self._voice_enabled) and not self._closed,
+                start=True,
+            )
+        except Exception as exc:
+            logger.warning('Could not start ReminderScheduler: %s', exc)
+        if not self._voice_enabled:
+            return
+        self.voice_daemon.start()
+        if self.agent.configured:
+            self._speak_if_enabled("Everything is ready, Master. I’m here for you.")
+        else:
+            self._speak_if_enabled(
+                "Welcome, Master. One moment: I need your AI service details to wake up fully."
+            )
+        if self._credential_notice:
+            self._speak_if_enabled(self._credential_notice)
 
     def shutdown(self):
         if self._closed:
@@ -1241,10 +1573,34 @@ class JarvisWebviewApp:
             cancel = self._agent_cancel
         if cancel is not None:
             cancel.set()
+        try:
+            self._policy_engine.approval_manager.cancel_all('application_shutdown')
+            self._policy_engine.approval_manager.set_prompt_callback(None)
+            self._policy_engine.approval_manager.set_resolved_callback(None)
+        except Exception:
+            pass
+        try:
+            cancel_all_reminders()
+        except Exception:
+            pass
+        try:
+            from jarvis.reminders import shutdown_reminder_runtime
+            shutdown_reminder_runtime()
+        except Exception:
+            pass
         self.audio_tap.stop_tts_stream()
+        try:
+            self._native_win.detach()
+        except Exception:
+            pass
         self._close_floating_window()
         try:
             self.voice_daemon.stop()
+        except Exception:
+            pass
+        try:
+            from jarvis.tools.browser import get_browser_manager
+            get_browser_manager().shutdown()
         except Exception:
             pass
         try:
@@ -1282,6 +1638,133 @@ def _dev_server_url():
     return url
 
 
+def _start_qa_rpc_server(jarvis_app) -> None:
+    """QA-only: start a local JSON-RPC socket server for the test harness.
+
+    Listens on 127.0.0.1:59321.  Only started when JARVIS_QA_MODE=1.
+    Supports: ping, inject_approval, eval_js, dispatch_key, get_pending, get_audit.
+    """
+    import json as _json
+    import socket as _socket
+    import pathlib as _pathlib
+
+    _QA_PORT = 59_321
+
+    def _handle(conn):
+        try:
+            data = b''
+            while b'\n' not in data:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+            if not data.strip():
+                return
+            req = _json.loads(data.split(b'\n')[0])
+            method = req.get('method', '')
+            result: dict = {}
+
+            if method == 'ping':
+                result = {'pong': True}
+
+            elif method == 'inject_approval':
+                r = jarvis_app.qa_inject_approval(
+                    tool_name=req.get('tool_name', 'run_command'),
+                    arguments=req.get('arguments', {'command': 'ipconfig'}),
+                )
+                result = r
+
+            elif method == 'eval_js':
+                win = jarvis_app._main_window
+                if win is not None:
+                    try:
+                        win.evaluate_js(req.get('js', ''))
+                        result = {'ok': True}
+                    except Exception as exc:
+                        result = {'ok': False, 'error': str(exc)}
+                else:
+                    result = {'ok': False, 'error': 'no window'}
+
+            elif method == 'dispatch_key':
+                key = req.get('key', 'Escape')
+                code = req.get('code', key)
+                key_code = int(req.get('keyCode', 27))
+                ctrl = bool(req.get('ctrlKey', False))
+                js = (
+                    f"document.dispatchEvent(new KeyboardEvent('keydown', {{"
+                    f" key: {_json.dumps(key)}, code: {_json.dumps(code)},"
+                    f" keyCode: {key_code}, which: {key_code},"
+                    f" ctrlKey: {'true' if ctrl else 'false'},"
+                    f" bubbles: true, cancelable: true, composed: true }}) );"
+                )
+                win = jarvis_app._main_window
+                if win is not None:
+                    try:
+                        win.evaluate_js(js)
+                        result = {'ok': True, 'js': js}
+                    except Exception as exc:
+                        result = {'ok': False, 'error': str(exc)}
+                else:
+                    result = {'ok': False, 'error': 'no window'}
+
+            elif method == 'get_pending':
+                reqs = jarvis_app._policy_engine.approval_manager.pending_requests()
+                result = {'pending': [r.to_dict() for r in reqs]}
+
+            elif method == 'get_audit':
+                audit_path = _pathlib.Path('data/security_audit.jsonl')
+                after = float(req.get('after', 0.0))
+                tool = req.get('tool_name')
+                records = []
+                if audit_path.exists():
+                    with audit_path.open(encoding='utf-8') as f:
+                        for line in f:
+                            line = line.strip()
+                            if not line:
+                                continue
+                            try:
+                                r = _json.loads(line)
+                                if r.get('timestamp', 0) >= after:
+                                    if tool is None or r.get('tool_name') == tool:
+                                        records.append(r)
+                            except Exception:
+                                pass
+                result = {'records': records, 'latest': records[-1] if records else None}
+
+            else:
+                result = {'error': f'unknown method: {method}'}
+
+            conn.sendall((_json.dumps(result) + '\n').encode())
+        except Exception as exc:
+            try:
+                conn.sendall((_json.dumps({'error': str(exc)}) + '\n').encode())
+            except Exception:
+                pass
+        finally:
+            conn.close()
+
+    def _serve():
+        try:
+            srv = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+            srv.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+            srv.bind(('127.0.0.1', _QA_PORT))
+            srv.listen(8)
+            srv.settimeout(1.0)
+            logger.info('QA RPC server listening on 127.0.0.1:%d', _QA_PORT)
+            while True:
+                try:
+                    conn, _ = srv.accept()
+                    threading.Thread(target=_handle, args=(conn,), daemon=True).start()
+                except _socket.timeout:
+                    continue
+                except Exception:
+                    break
+        except Exception as exc:
+            logger.error('QA RPC server failed: %s', exc)
+
+    threading.Thread(target=_serve, daemon=True, name='qa-rpc-server').start()
+
+
 def run_webview_app(start_voice=True):
     """Launch the primary PyWebView desktop interface."""
     import webview
@@ -1306,14 +1789,26 @@ def run_webview_app(start_voice=True):
         width=1180,
         height=800,
         min_size=(820, 600),
+        frameless=False,
+        easy_drag=False,
         background_color='#0b0912',
     )
     app._main_window = win
-    win.events.loaded += lambda: _apply_main_window_appearance(
-        win, app.config.get('appearance')
-    )
-    win.events.shown += lambda: threading.Thread(
-        target=app.start_background_services, daemon=True
-    ).start()
+
+    def _on_main_shown():
+        app._native_win.attach(win)
+        _apply_main_window_appearance(win, app.config.get('appearance'))
+        threading.Thread(target=app.start_background_services, daemon=True).start()
+        # QA-only: start the JSON-RPC socket server so the test harness can inject
+        # approvals and dispatch synthetic keyboard events without touching the LLM.
+        if not getattr(sys, 'frozen', False) and os.environ.get('JARVIS_QA_MODE') == '1':
+            _start_qa_rpc_server(app)
+
+    def _on_main_loaded():
+        app._native_win.attach(win)
+        _apply_main_window_appearance(win, app.config.get('appearance'))
+
+    win.events.shown += _on_main_shown
+    win.events.loaded += _on_main_loaded
     win.events.closed += app.shutdown
     webview.start(gui='edgechromium', http_server=True, debug=bool(dev_url))

@@ -271,6 +271,22 @@ def _validate_target(url, deadline):
     )
 
 
+def _build_ssl_context():
+    """Return a strict TLS context (always verifies certificates and hostnames)."""
+    cafile = None
+    try:
+        from jarvis.config import load_config
+        configured = str(load_config().get('ca_bundle') or '').strip()
+        if configured and os.path.isfile(configured):
+            cafile = configured
+    except Exception:
+        cafile = None
+    ctx = ssl.create_default_context(cafile=cafile)
+    ctx.check_hostname = True
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    return ctx
+
+
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     """TLS to a validated IP, with SNI and certificate checks on the hostname."""
 
@@ -305,7 +321,7 @@ def _request_once(target, method, body, extra_headers, deadline):
             if target.scheme == 'https':
                 connection = _PinnedHTTPSConnection(
                     ip, target.port, target.host,
-                    _remaining(deadline), ssl.create_default_context(),
+                    _remaining(deadline), _build_ssl_context(),
                 )
             else:
                 connection = http.client.HTTPConnection(
@@ -793,7 +809,9 @@ def _tavily_search(query, key, deadline, news=False):
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=_remaining(deadline)) as response:
+        with urllib.request.urlopen(
+            request, timeout=_remaining(deadline), context=_build_ssl_context()
+        ) as response:
             chunks = []
             total = 0
             while total < MAX_BODY_BYTES:
@@ -964,10 +982,19 @@ def _tavily_group(query, key, recent, deadline):
     },
 )
 def _open_url(url):
-    if not url.startswith(('http://', 'https://')):
-        url = 'https://' + url
-    webbrowser.open(url)
-    return f'Navigating to {url}, Master.'
+    clean = str(url or '').strip()
+    if not clean or any(ch.isspace() for ch in clean):
+        return 'Error: Please provide a valid URL to open, Master.'
+    if not clean.startswith(('http://', 'https://')):
+        if '://' in clean or clean.lower().startswith(('javascript:', 'file:', 'data:')):
+            return 'Error: Only http:// and https:// URLs may be opened, Master.'
+        clean = 'https://' + clean
+    parsed = urllib.parse.urlsplit(clean)
+    if not parsed.netloc:
+        return 'Error: Invalid URL host.'
+    if not webbrowser.open(clean):
+        return f'FAILED: Could not open {clean} in the default browser.'
+    return f'Browser launch requested for {clean} (page load is not verified).'
 
 
 @register(

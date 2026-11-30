@@ -77,3 +77,69 @@ class OpenFileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FilesystemReliabilityTests(unittest.TestCase):
+    """Deterministic unit tests for encoding, atomic writes, safe edit_file, and scan_files exclusions."""
+
+    def test_encodings_and_binary_rejection(self):
+        import tempfile
+        from jarvis.tools.files import _read_file, _edit_file
+        with tempfile.TemporaryDirectory() as tmp:
+            p_bom = os.path.join(tmp, 'bom.txt')
+            with open(p_bom, 'w', encoding='utf-8-sig') as f:
+                f.write('hello bom')
+            self.assertEqual(_read_file(p_bom), 'hello bom')
+
+            p_u16 = os.path.join(tmp, 'u16.txt')
+            with open(p_u16, 'w', encoding='utf-16') as f:
+                f.write('hello u16')
+            self.assertEqual(_read_file(p_u16), 'hello u16')
+
+            p_1252 = os.path.join(tmp, 'cp1252.txt')
+            with open(p_1252, 'wb') as f:
+                f.write('café — 1252'.encode('cp1252'))
+            self.assertEqual(_read_file(p_1252), 'café — 1252')
+
+            p_bin = os.path.join(tmp, 'bin.dat')
+            with open(p_bin, 'wb') as f:
+                f.write(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR')
+            self.assertIn('Unsupported binary file', _read_file(p_bin))
+
+    def test_edit_file_first_occurrence_replace_all_and_conflict(self):
+        import tempfile
+        from jarvis.tools.files import _edit_file, _read_file
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, 'sample.txt')
+            with open(p, 'w', encoding='utf-8', newline='\n') as f:
+                f.write('foo\nfoo\nfoo\n')
+
+            out1 = _edit_file(p, 'foo', 'bar')
+            self.assertIn('1 replacement(s)', out1)
+            self.assertEqual(_read_file(p), 'bar\nfoo\nfoo\n')
+
+            out_conflict = _edit_file(p, 'foo', 'baz', expected_original='stale')
+            self.assertIn('expected_original mismatch', out_conflict)
+
+            out_all = _edit_file(p, 'foo', 'baz', replace_all=True)
+            self.assertIn('2 replacement(s)', out_all)
+            self.assertEqual(_read_file(p), 'bar\nbaz\nbaz\n')
+
+    def test_scan_files_excludes_cache_directories(self):
+        import tempfile
+        from jarvis.tools.files import _scan_files
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'node_modules', 'pkg'))
+            os.makedirs(os.path.join(tmp, '.pytest_cache'))
+            os.makedirs(os.path.join(tmp, 'src'))
+            with open(os.path.join(tmp, 'node_modules', 'pkg', 'a.py'), 'w') as f:
+                f.write('x')
+            with open(os.path.join(tmp, '.pytest_cache', 'b.py'), 'w') as f:
+                f.write('x')
+            with open(os.path.join(tmp, 'src', 'real.py'), 'w') as f:
+                f.write('x')
+
+            out = _scan_files(directory=tmp, extension='.py')
+            self.assertIn('real.py', out)
+            self.assertNotIn('node_modules', out)
+            self.assertNotIn('.pytest_cache', out)

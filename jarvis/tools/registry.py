@@ -6,14 +6,16 @@ Each tool module decorates its implementation:
     def _write_file(path, content): ...
 
 Importing jarvis.tools imports every tool module, which fills the registry.
-Every valid registered tool executes automatically in execute_tool(); there is
-no approval step. Validation, exception handling, per-turn budgets, and logging
-still apply.
+All executions pass through `execute_tool()`, which enforces per-turn budgets,
+centralized `PolicyEngine` permission tiers, path protections, Tier 2 human
+approval, and redacted execution audit logging.
 """
 import logging
 import threading
 from dataclasses import dataclass
 from typing import Callable
+
+from jarvis.security.policy import PolicyEngine
 
 logger = logging.getLogger('jarvis.tools.registry')
 
@@ -51,6 +53,12 @@ class ToolBudget:
 _BUDGET = ToolBudget(TOOL_TURN_LIMITS)
 begin_turn = _BUDGET.begin_turn
 
+_POLICY_ENGINE = PolicyEngine()
+
+
+def get_policy_engine() -> PolicyEngine:
+    return _POLICY_ENGINE
+
 
 @dataclass(frozen=True)
 class Tool:
@@ -85,7 +93,7 @@ def all_tools():
 
 
 def execute_tool(name, args):
-    """Executes a tool by name with arguments and returns a clean result string."""
+    """Executes a tool by name through the centralized PolicyEngine."""
     try:
         tool = _REGISTRY.get(name)
         if not tool:
@@ -94,8 +102,15 @@ def execute_tool(name, args):
         if not _BUDGET.consume(name):
             logger.info('Per-turn budget used for tool: %s', name)
             return TOOL_BUDGET_REFUSAL
-        args = args if isinstance(args, dict) else {}
-        return tool.fn(**args)
+        clean_args = args if isinstance(args, dict) else {}
+        logger.info('Tool dispatch started: %s', name)
+        result = _POLICY_ENGINE.execute(name, clean_args, tool.fn)
+        res_str = str(result or '')
+        if res_str.startswith(('FAILED:', 'Error', 'Permission denied', 'Security policy blocked')):
+            logger.warning('Tool execution failed: %s', name)
+        else:
+            logger.info('Tool execution completed: %s', name)
+        return result
     except Exception as e:
-        logger.exception('Tool %s raised', name)
+        logger.exception('Tool execution failed: %s', name)
         return f'Error executing {name}: {str(e)}'

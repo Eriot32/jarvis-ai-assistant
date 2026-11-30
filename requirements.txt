@@ -26,3 +26,5 @@ imageio-ffmpeg==0.6.0
 # (Vite/TypeScript/Tailwind) lives in frontend/package.json, build-time only.
 pywebview==6.2.1
 pythonnet==3.2.1
+playwright==1.65.2
+greenlet==3.5.6

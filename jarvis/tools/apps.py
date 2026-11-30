@@ -513,8 +513,9 @@ def _open_whatsapp_contact(contact_name):
     phone = ''.join(char for char in str(target) if char.isdigit())
     if not phone:
         return f"The saved WhatsApp number for '{contact_name}' is invalid."
-    webbrowser.open(f'https://wa.me/{phone}')
-    return f"Opened the WhatsApp chat for {contact_name}. Choose the voice or video call button to place the call."
+    if not webbrowser.open(f'https://wa.me/{phone}'):
+        return f"FAILED: Could not open browser for WhatsApp contact '{contact_name}'."
+    return f"Browser launch requested for WhatsApp chat '{contact_name}' (link opened; message delivery is not verified)."
 
 
 @register(
@@ -539,8 +540,16 @@ def _open_discord_channel(channel_name):
     url = str(target).strip()
     if not url.startswith(('https://', 'http://', 'discord://')):
         return f"The saved Discord location for '{channel_name}' must be a full URL."
-    webbrowser.open(url)
-    return f"Opened Discord location '{channel_name}', Master."
+    if not webbrowser.open(url):
+        return f"FAILED: Could not open Discord location '{channel_name}'."
+    return f"Launch requested for Discord location '{channel_name}' (link opened; channel load is not verified)."
+
+
+_PROTECTED_APP_STEMS = frozenset({
+    'system', 'idle', 'registry', 'smss', 'csrss', 'wininit', 'services',
+    'lsass', 'svchost', 'winlogon', 'dwm', 'fontdrvhost', 'sihost',
+    'taskhostw', 'explorer',
+})
 
 
 @register(
@@ -560,29 +569,43 @@ def _open_discord_channel(channel_name):
     },
 )
 def _close_application(app_name):
-    """Closes any running application matching app_name."""
-    clean = app_name.lower().strip()
+    """Closes running application instances matching exact executable stem."""
+    clean = str(app_name or '').lower().strip()
     if clean.endswith('.exe'):
         clean = clean[:-4]
+    if not clean:
+        return 'Error: Please specify an application name to close, Master.'
+    if clean in _PROTECTED_APP_STEMS:
+        return f'Error: "{app_name}" is a protected Windows system process and cannot be closed, Master.'
 
-    closed_pids = []
+    terminated_procs = []
     closed_names = set()
+    denied_count = 0
 
     for p in psutil.process_iter(['pid', 'name']):
         try:
-            p_name = p.info['name'].lower()
-            if clean in p_name:
+            raw_name = p.info.get('name') or ''
+            p_stem = raw_name.lower()[:-4] if raw_name.lower().endswith('.exe') else raw_name.lower()
+            if p_stem == clean:
                 p.terminate()
-                closed_pids.append(p.info['pid'])
-                closed_names.add(p.info['name'])
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+                terminated_procs.append(p)
+                closed_names.add(raw_name)
+        except psutil.AccessDenied:
+            denied_count += 1
+        except psutil.NoSuchProcess:
             pass
 
-    if closed_pids:
-        names_str = ', '.join(closed_names)
-        return f'Terminated {len(closed_pids)} process instance(s) for {names_str}, Master.'
-    else:
-        return f'No running processes matching "{app_name}" were found, Master.'
+    if terminated_procs:
+        gone, alive = psutil.wait_procs(terminated_procs, timeout=2.0)
+        names_str = ', '.join(sorted(closed_names))
+        if alive and not gone:
+            return f'FAILED: {len(alive)} process instance(s) for {names_str} did not exit within 2.0s.'
+        if alive and gone:
+            return f'PARTIAL: Terminated {len(gone)} instance(s) for {names_str}, but {len(alive)} instance(s) remained alive.'
+        return f'SUCCESS: Terminated {len(gone)} process instance(s) for {names_str}.'
+    if denied_count:
+        return f'Error: Access denied when attempting to close "{app_name}", Master.'
+    return f'No running processes matching "{app_name}" were found, Master.'
 
 
 @register(

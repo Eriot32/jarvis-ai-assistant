@@ -3,9 +3,11 @@ import { h, icon } from './dom';
 import { bindCopy, renderMarkdown } from './markdown';
 import { statusInfo } from './status';
 import { Store, initialAppState } from './state/store';
+import { applyAppearanceToDom, normalizeAppearance } from './state/appearance';
 import { bindBackend } from './state/bind-backend';
 import { createBackend } from './services/backend';
 import { AudioFeed, MockAudioProducer } from './services/audio-feed';
+import { createApprovalModal } from './components/approval-modal';
 import { mountDemoPanel } from './components/demo-panel';
 
 const CLIPS = {
@@ -271,10 +273,14 @@ async function boot(): Promise<void> {
     }
   });
 
-  const stageWrap = h('div', { class: 'companion-stage' }, characterBtn, dock, chatPopover);
+  const approvalModal = createApprovalModal(store, backend);
+  const stageWrap = h('div', { class: 'companion-stage' }, characterBtn, dock, chatPopover, approvalModal);
   root.replaceChildren(stageWrap);
 
-  store.subscribe((s) => {
+  store.subscribe((s, prev) => {
+    if (s.appearance !== prev.appearance || s === prev) {
+      applyAppearanceToDom(s.appearance);
+    }
     const info = statusInfo(s.status);
     stageWrap.dataset.visual = info.visual;
     producer?.setState(info.visual);
@@ -287,13 +293,15 @@ async function boot(): Promise<void> {
     setVideoPlaying(vIdle, !hidden && !talking);
 
     // Update Microphone button icon, tooltip, aria state, and status dot
-    const micLabel = s.micMuted ? 'Mic Off' : 'Mic On';
-    micCtl.icWrap.replaceChildren(icon(s.micMuted ? 'micOff' : 'mic', 'size-[18px]'));
+    const voiceOn = s.voiceEnabled !== false;
+    const micLabel = !voiceOn ? 'Voice Off' : s.micMuted ? 'Mic Off' : 'Mic On';
+    micCtl.icWrap.replaceChildren(icon(!voiceOn || s.micMuted ? 'micOff' : 'mic', 'size-[18px]'));
     micCtl.tip.textContent = micLabel;
+    micCtl.btn.disabled = !voiceOn;
     micCtl.btn.setAttribute('aria-label', micLabel);
-    micCtl.btn.setAttribute('aria-pressed', String(!s.micMuted));
-    micCtl.btn.classList.toggle('is-muted', s.micMuted);
-    micDot.classList.toggle('is-muted', s.micMuted);
+    micCtl.btn.setAttribute('aria-pressed', String(voiceOn && !s.micMuted));
+    micCtl.btn.classList.toggle('is-muted', !voiceOn || s.micMuted);
+    micDot.classList.toggle('is-muted', !voiceOn || s.micMuted);
 
     // Update latest J.A.R.V.I.S. reply in the compact chat popover (with sanitized Markdown)
     const lastJarvis = [...s.messages].reverse().find((m) => m.role === 'jarvis');
@@ -317,7 +325,15 @@ async function boot(): Promise<void> {
     mountDemoPanel(root, store);
   }
   const init = await backend.getInitialState().catch(() => null);
-  store.set({ ...(init ?? {}), placement: 'floating', ready: true });
+  const appearance = normalizeAppearance(init?.appearance);
+  applyAppearanceToDom(appearance);
+  store.set({
+    ...(init ?? {}),
+    voiceEnabled: init?.voiceEnabled ?? true,
+    appearance,
+    placement: 'floating',
+    ready: true,
+  });
 }
 
 void boot();

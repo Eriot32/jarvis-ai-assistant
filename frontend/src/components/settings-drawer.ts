@@ -199,8 +199,16 @@ export function createSettingsDrawer(
       ),
     );
     b.addEventListener('click', () => {
-      const curMotion = store.get().appearance.motion;
-      commitAppearance({ ...preset.settings, motion: curMotion }, true);
+      const cur = store.get().appearance;
+      commitAppearance(
+        {
+          ...preset.settings,
+          motion: cur.motion,
+          dashboardAvatarSize: cur.dashboardAvatarSize,
+          floatingCompanionSize: cur.floatingCompanionSize,
+        },
+        true,
+      );
     });
     return { preset, btn: b };
   });
@@ -342,6 +350,64 @@ export function createSettingsDrawer(
     ...motionBtns.map((m) => m.btn),
   );
 
+  // --- Appearance -> Character Size (Independent Dashboard Avatar & Floating Companion) ---
+  const dashSizeVal = h('span', { class: 'slider-value', 'data-readout': 'dashboard-avatar-size' }, '100%');
+  const dashSizeInput = h('input', {
+    id: 'set-dashboard-avatar-size',
+    class: 'range-slider',
+    type: 'range',
+    min: '70',
+    max: '140',
+    step: '1',
+    value: '100',
+    'aria-label': 'Dashboard Avatar Size percentage',
+  });
+  dashSizeInput.addEventListener('input', () => {
+    const val = Number(dashSizeInput.value);
+    dashSizeVal.textContent = `${val}%`;
+    commitAppearance({ ...store.get().appearance, dashboardAvatarSize: val }, false);
+  });
+  dashSizeInput.addEventListener('change', () => {
+    commitAppearance({ ...store.get().appearance, dashboardAvatarSize: Number(dashSizeInput.value) }, true);
+  });
+
+  const floatSizeVal = h('span', { class: 'slider-value', 'data-readout': 'floating-companion-size' }, '100%');
+  const floatSizeInput = h('input', {
+    id: 'set-floating-companion-size',
+    class: 'range-slider',
+    type: 'range',
+    min: '70',
+    max: '140',
+    step: '1',
+    value: '100',
+    'aria-label': 'Floating Companion Size percentage',
+  });
+  floatSizeInput.addEventListener('input', () => {
+    const val = Number(floatSizeInput.value);
+    floatSizeVal.textContent = `${val}%`;
+    commitAppearance({ ...store.get().appearance, floatingCompanionSize: val }, false);
+  });
+  floatSizeInput.addEventListener('change', () => {
+    commitAppearance({ ...store.get().appearance, floatingCompanionSize: Number(floatSizeInput.value) }, true);
+  });
+
+  const btnResetCharSize = h(
+    'button',
+    { class: 'btn btn-secondary btn-sm', type: 'button', 'data-action': 'reset-character-size' },
+    'Restore Defaults',
+  );
+  btnResetCharSize.addEventListener('click', () => {
+    commitAppearance(
+      {
+        ...store.get().appearance,
+        dashboardAvatarSize: DEFAULT_APPEARANCE.dashboardAvatarSize,
+        floatingCompanionSize: DEFAULT_APPEARANCE.floatingCompanionSize,
+      },
+      true,
+    );
+    toast('Character sizes restored to 100%.', 'info');
+  });
+
   const btnResetAppearance = h('button', { class: 'btn btn-secondary', type: 'button' }, 'Restore default appearance');
   btnResetAppearance.addEventListener('click', async () => {
     const res = await backend.resetAppearance().catch(() => null);
@@ -360,6 +426,19 @@ export function createSettingsDrawer(
       input,
     );
 
+  const characterSizeSection = h(
+    'div',
+    { class: 'appearance-subsection', 'data-section': 'character-size' },
+    h(
+      'div',
+      { class: 'card-head' },
+      h('h4', { class: 'card-subtitle' }, 'Character Size'),
+      btnResetCharSize,
+    ),
+    sliderField('set-dashboard-avatar-size', 'Dashboard Avatar Size', dashSizeVal, dashSizeInput),
+    sliderField('set-floating-companion-size', 'Floating Companion Size', floatSizeVal, floatSizeInput),
+  );
+
   const appearanceCard = h(
     'section',
     { class: 'card appearance-card' },
@@ -375,9 +454,17 @@ export function createSettingsDrawer(
     sliderField('set-bg-blur', 'Glass blur', blurVal, blurInput),
     sliderField('set-bg-gradient', 'Ambient gradient intensity', gradVal, gradInput),
     h('div', { class: 'toggle-group' }, glowToggle.row, borderToggle.row),
+    characterSizeSection,
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Motion & transitions'), motionSeg),
     h('div', { class: 'btn-row' }, btnResetAppearance),
   );
+
+  // Lock appearance & character size controls to the configured Windows appearance preset.
+  appearanceBadge.textContent = 'Locked';
+  appearanceCard.setAttribute('aria-disabled', 'true');
+  appearanceCard.querySelectorAll('input, button').forEach((el) => {
+    (el as HTMLInputElement | HTMLButtonElement).disabled = true;
+  });
 
   const syncAppearanceUi = (cfg: AppearanceSettings) => {
     opacityInput.value = String(cfg.opacity);
@@ -386,6 +473,10 @@ export function createSettingsDrawer(
     blurVal.textContent = `${cfg.blur} px`;
     gradInput.value = String(cfg.gradientIntensity);
     gradVal.textContent = `${cfg.gradientIntensity}%`;
+    dashSizeInput.value = String(cfg.dashboardAvatarSize);
+    dashSizeVal.textContent = `${cfg.dashboardAvatarSize}%`;
+    floatSizeInput.value = String(cfg.floatingCompanionSize);
+    floatSizeVal.textContent = `${cfg.floatingCompanionSize}%`;
     glowToggle.input.checked = cfg.ambientGlow;
     borderToggle.input.checked = cfg.glassBorder;
 
@@ -444,14 +535,13 @@ export function createSettingsDrawer(
         'div',
         {},
         h('h2', { id: 'drawer-title', class: 'drawer-title' }, 'Settings'),
-        h('p', { class: 'drawer-sub' }, 'Configure window glass appearance, AI provider, and apps.'),
+        h('p', { class: 'drawer-sub' }, 'Configure AI provider and apps.'),
       ),
       btnClose,
     ),
     h(
       'div',
       { class: 'drawer-body' },
-      appearanceCard,
       providerCard,
       h(
         'section',
