@@ -33,13 +33,10 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
     sync();
   });
 
-  const btnPtt = h(
-    'button',
-    { class: 'btn btn-ptt', type: 'button', 'aria-label': 'Speak to Jarvis' },
-    icon('mic', 'size-4'),
-    h('span', { class: 'ptt-label hide-sm' }, 'Speak'),
+  const btnMic = h('button', { class: 'btn btn-ptt', type: 'button' });
+  btnMic.addEventListener('click', () =>
+    void withBusy(btnMic, () => backend.setMicMuted(!store.get().micMuted), { silentOk: true }),
   );
-  btnPtt.addEventListener('click', () => void withBusy(btnPtt, () => backend.pushToTalk(), { silentOk: true }));
 
   const btnAction = h('button', { class: 'btn btn-send', type: 'button' });
   let submitting = false;
@@ -52,7 +49,7 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
     submitting = true;
     btnAction.disabled = true;
     try {
-      const res = await backend.sendMessage(text).catch(() => null);
+      const res = await backend.sendMessage(text, false).catch(() => null);
       if (res?.ok) {
         input.value = '';
         grow();
@@ -98,7 +95,14 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   }
 
   store.subscribe((s) => {
-    btnPtt.title = s.micMuted ? 'Microphone is muted' : 'Push to talk';
+    btnMic.replaceChildren(
+      icon(s.micMuted ? 'micOff' : 'mic', 'size-4'),
+      h('span', { class: 'ptt-label hide-sm' }, s.micMuted ? 'Mic off' : 'Mic on'),
+    );
+    btnMic.className = `btn btn-ptt${s.micMuted ? ' is-muted' : ''}`;
+    btnMic.setAttribute('aria-label', s.micMuted ? 'Turn voice commands on' : 'Turn voice commands off');
+    btnMic.setAttribute('aria-pressed', String(!s.micMuted));
+    btnMic.title = s.micMuted ? 'Voice commands are off' : 'Voice commands are on';
     sync();
   });
 
@@ -112,8 +116,13 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   const bottomRow = h(
     'div',
     { class: 'composer-bottom' },
-    h('div', { class: 'composer-left-tools' }, h('span', { class: 'composer-hint hide-md' }, 'Enter to send · Shift+Enter for new line')),
-    h('div', { class: 'composer-right-tools' }, btnPtt, btnAction),
+    h(
+      'div',
+      { class: 'composer-left-tools' },
+      btnMic,
+      h('span', { class: 'composer-hint hide-md' }, 'Enter to send · Shift+Enter for new line'),
+    ),
+    h('div', { class: 'composer-right-tools' }, btnAction),
   );
 
   const card = h('div', { class: 'composer-card composer-field' }, topRow, bottomRow);

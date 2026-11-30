@@ -37,7 +37,11 @@ async function boot(): Promise<void> {
   const sidebar = createSidebar(store, backend, drawer.open);
   const header = createHeader(store);
   const stage = createAvatarStage(store, feed, producer);
-  const chat = createChatView(store);
+  const chat = createChatView(store, backend, (id) => {
+    void backend.regenerateMessage(id).then((res) => {
+      if (!res.ok) toast(res.message, 'error');
+    });
+  });
   const composer = createComposer(store, backend);
   const quickCards = createQuickCards(backend);
 
@@ -153,12 +157,29 @@ async function boot(): Promise<void> {
       view: initialView,
       ready: true,
     });
+    // Belt-and-suspenders: ensure previous chats surface on first open even if
+    // the initial-state payload carried none (bridge serialization or timing gap).
+    // Clicking "New Chat" works because it reloads conversations via create_conversation;
+    // fetch them here so they appear immediately without that manual trigger.
+    if (!(init.conversations ?? []).length) {
+      void backend.listConversations().then((conversations) => {
+        if (conversations?.length) {
+          store.set({ conversations });
+        }
+      }).catch(() => {});
+    }
     if (!init.configured) {
       setTimeout(() => drawer.open(), 250);
     }
   } catch {
     store.set({ ready: true, status: 'OFFLINE' });
     toast('Could not reach the Jarvis backend.', 'error');
+    // Even if getInitialState faulted, list_conversations may still be reachable.
+    void backend.listConversations().then((conversations) => {
+      if (conversations?.length) {
+        store.set({ conversations });
+      }
+    }).catch(() => {});
   }
 }
 

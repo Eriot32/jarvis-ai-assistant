@@ -12,13 +12,16 @@ still apply.
 """
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable
+
+from jarvis.observability import log_event
 
 logger = logging.getLogger('jarvis.tools.registry')
 
 # Per-turn call limits, keyed by tool name. Unlisted tools are unlimited.
-TOOL_TURN_LIMITS = {'search_web': 2, 'read_url': 2}
+TOOL_TURN_LIMITS = {'search_web': 2, 'read_url': 2, 'fetch_page': 2}
 TOOL_BUDGET_REFUSAL = (
     'Tool budget used for this question. Stop calling tools and answer now '
     'from what you already have.'
@@ -84,8 +87,22 @@ def all_tools():
     return list(_REGISTRY.values())
 
 
+def _brief_args(args):
+    """Shorten long argument values so one call cannot flood the log."""
+    if not isinstance(args, dict):
+        return {'args': str(args)[:200]}
+    brief = {}
+    for key, value in args.items():
+        if isinstance(value, str) and len(value) > 200:
+            brief[key] = value[:200] + '...'
+        else:
+            brief[key] = value
+    return brief
+
+
 def execute_tool(name, args):
     """Executes a tool by name with arguments and returns a clean result string."""
+    started = time.monotonic()
     try:
         tool = _REGISTRY.get(name)
         if not tool:
@@ -95,7 +112,18 @@ def execute_tool(name, args):
             logger.info('Per-turn budget used for tool: %s', name)
             return TOOL_BUDGET_REFUSAL
         args = args if isinstance(args, dict) else {}
-        return tool.fn(**args)
+        result = tool.fn(**args)
+        log_event(
+            logger, 'tool.call', tool=name, args=_brief_args(args), ok=True,
+            ms=round((time.monotonic() - started) * 1000),
+            chars=len(result) if isinstance(result, str) else 0,
+        )
+        return result
     except Exception as e:
+        log_event(
+            logger, 'tool.call', tool=name, args=_brief_args(args), ok=False,
+            ms=round((time.monotonic() - started) * 1000),
+            error=f'{type(e).__name__}: {e}',
+        )
         logger.exception('Tool %s raised', name)
         return f'Error executing {name}: {str(e)}'

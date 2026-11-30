@@ -79,12 +79,15 @@ class GeminiProvider:
 
     def __init__(self, api_key, model, base_url=None,
                  timeout_ms=DEFAULT_TIMEOUT_MS,
-                 max_retries=DEFAULT_MAX_RETRIES, client=None):
+                 max_retries=DEFAULT_MAX_RETRIES, client=None,
+                 output_cap=None, extra_body=None):
         self.api_key = (api_key or "").strip()
         self.model = model
         self.base_url = (base_url or "").strip() or None
         self.timeout_ms = int(timeout_ms)
         self.max_retries = max(0, int(max_retries))
+        self.output_cap = output_cap or OUTPUT_CAP
+        self.extra_body = dict(extra_body or {})
         self._client = client
 
     @property
@@ -268,7 +271,7 @@ class GeminiProvider:
     def _build_config(self, system, tools, tool_choice='auto'):
         config = genai_types.GenerateContentConfig(
             temperature=0.35,
-            max_output_tokens=OUTPUT_CAP,
+            max_output_tokens=self.output_cap,
             automatic_function_calling=genai_types.AutomaticFunctionCallingConfig(
                 disable=True),
             automatic_continuation=False,
@@ -320,8 +323,16 @@ class GeminiProvider:
             response_content = getattr(candidates[0], "content", None)
             parts = list(getattr(response_content, "parts", None) or [])
 
-        text_parts = [p.text for p in parts if getattr(p, "text", None)]
+        text_parts = [
+            p.text for p in parts
+            if getattr(p, "text", None) and not getattr(p, "thought", False)
+        ]
         text = "\n".join(text_parts)
+        thought_parts = [
+            p.text for p in parts
+            if getattr(p, "text", None) and getattr(p, "thought", False)
+        ]
+        reasoning = "\n".join(thought_parts) or None
 
         tool_calls = []
         for index, p in enumerate(parts):
@@ -370,6 +381,7 @@ class GeminiProvider:
             usage=usage,
             provider=self.provider,
             model=model,
+            reasoning=reasoning,
         )
 
     @staticmethod
@@ -381,6 +393,7 @@ class GeminiProvider:
             input_tokens=getattr(usage_meta, "prompt_token_count", None),
             output_tokens=getattr(usage_meta, "candidates_token_count", None),
             total_tokens=getattr(usage_meta, "total_token_count", None),
+            reasoning_tokens=getattr(usage_meta, "thoughts_token_count", None),
         )
 
     # ------------------------------------------------------------------

@@ -59,12 +59,17 @@ hiddenimports = [
     'jarvis.llm.providers.gemini',
     'PIL', 'pyperclip', 'sounddevice', 'pyttsx3', 'pyttsx3.drivers',
     'pyttsx3.drivers.sapi5', 'pythoncom', 'win32com', 'win32crypt', 'win32cred',
+    'keyring', 'keyring.backends.Windows',
     'win32gui', 'win32con', 'win32api', 'win32process', 'psutil',
 ]
 tmp_ret = collect_all('imageio_ffmpeg')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 tmp_ret = collect_all('edge_tts')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+# Readable page text for search_web result enrichment and fetch_page.
+for _pkg in ('trafilatura', 'lxml', 'lxml_html_clean'):
+    tmp_ret = collect_all(_pkg)
+    datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 # PyWebView UI: WebView2 loader DLLs + bundled JS (webview), .NET bridge
 # (pythonnet/clr_loader). The compiled frontend (npm run build in frontend/)

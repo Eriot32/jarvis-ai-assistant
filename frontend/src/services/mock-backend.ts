@@ -9,6 +9,8 @@ import type {
   InitialState,
   OpResult,
   Placement,
+  SearchKeyStatus,
+  SearchProviderId,
   ServiceSettings,
   ServiceSettingsInput,
   StatusKey,
@@ -51,6 +53,7 @@ export class MockBackend implements Backend {
   private muted = false;
   private generating = false;
   private cancel = false;
+  private speechTimer: ReturnType<typeof setTimeout> | null = null;
   private activeConversationId: string | null = null;
   private conversations: ConversationDetail[] = [];
   private settings: ServiceSettings = {
@@ -62,6 +65,10 @@ export class MockBackend implements Backend {
     hasApiKey: true,
     providers: PROVIDERS,
     dataDir: 'C:\\Users\\Master\\AppData\\Local\\Jarvis\\data',
+    searchKeys: {
+      tavily: { set: false, source: '' },
+      serper: { set: false, source: '' },
+    },
   };
 
   constructor() {
@@ -160,7 +167,7 @@ export class MockBackend implements Backend {
     };
   }
 
-  async sendMessage(text: string): Promise<OpResult> {
+  async sendMessage(text: string, _viaVoice = false): Promise<OpResult> {
     const clean = text.trim();
     if (!clean) return { ok: false, message: 'Empty instruction.' };
     if (this.generating) return { ok: false, message: 'A response is already running.' };
@@ -209,8 +216,8 @@ export class MockBackend implements Backend {
   }
 
   private fakeReply(prompt: string): string {
-    if (/code|typescript|snippet|hello/i.test(prompt)) {
-      return `Right away, Master. Here is a quick example:\n\`\`\`ts\nconst greet = (name: string) => \`Hello, \${name}!\`;\nconsole.log(greet('Master'));\n\`\`\``;
+    if (/code|typescript|snippet|hello|markdown/i.test(prompt)) {
+      return `## TypeScript Overview\nHere is a reference link to [MDN Web Docs](https://developer.mozilla.org) and a quick snippet:\n\`\`\`ts\nconst greet = (name: string) => \`Hello, \${name}!\`;\nconsole.log(greet('Master'));\n\`\`\``;
     }
     return `Right away, Master. I received "${prompt.slice(0, 80)}" and saved it to your local conversation history.`;
   }
@@ -277,6 +284,29 @@ export class MockBackend implements Backend {
     await wait(300);
     this.status(this.restingStatus());
     return { ok: true, message: 'Stopped.' };
+  }
+
+  async regenerateMessage(messageId?: string): Promise<OpResult> {
+    if (this.generating) return { ok: false, message: 'Wait for this reply to finish first.' };
+    const conv = this.conversations.find((c) => c.id === this.activeConversationId);
+    if (!conv) return { ok: false, message: 'Nothing to regenerate.' };
+    const target = messageId
+      ? conv.messages.findIndex((m) => m.id === messageId)
+      : conv.messages.length - 1;
+    if (target < 0) return { ok: false, message: 'That message is no longer here.' };
+    let index = target;
+    while (index >= 0 && conv.messages[index].role !== 'master') index -= 1;
+    if (index < 0) return { ok: false, message: 'Nothing to regenerate.' };
+    const prompt = conv.messages[index].text;
+    conv.messages = conv.messages.slice(0, index);
+    this.saveHistory();
+    this.emit({
+      type: 'conversation_loaded',
+      conversationId: conv.id,
+      messages: conv.messages,
+      view: 'chat',
+    });
+    return this.sendMessage(prompt);
   }
 
   async createConversation(): Promise<OpResult & { conversationId?: string | null; messages?: ChatMessage[] }> {
@@ -380,6 +410,24 @@ export class MockBackend implements Backend {
     return { ok: true, message: muted ? 'Microphone muted.' : 'Microphone live.', muted };
   }
 
+  async speakText(_text: string, messageId?: string | null): Promise<OpResult> {
+    if (this.speechTimer) clearTimeout(this.speechTimer);
+    const id = messageId ?? null;
+    this.emit({ type: 'speech', id, active: true });
+    this.speechTimer = setTimeout(() => {
+      this.speechTimer = null;
+      this.emit({ type: 'speech', id, active: false });
+    }, 2500);
+    return { ok: true, message: 'Speaking.' };
+  }
+
+  async stopSpeech(): Promise<OpResult> {
+    if (this.speechTimer) clearTimeout(this.speechTimer);
+    this.speechTimer = null;
+    this.emit({ type: 'speech', id: null, active: false });
+    return { ok: true, message: 'Speech stopped.' };
+  }
+
   async testMicrophone(): Promise<OpResult> {
     if (this.muted) return { ok: false, message: 'Unmute the microphone first.' };
     this.status('LISTENING_COMMAND');
@@ -426,16 +474,47 @@ export class MockBackend implements Backend {
       provider: input.provider,
       model: input.model.trim(),
       endpoint: input.endpoint.trim(),
-      language: input.language || 'auto',
+      language: input.language || this.settings.language || 'auto',
       hasApiKey: this.settings.hasApiKey || !!input.apiKey,
     };
     return { ok: true, message: 'Saved. Key stored in Windows Credential Manager.' };
+  }
+
+  async saveLanguage(language: string): Promise<OpResult & { language?: string }> {
+    await wait(60);
+    const valid = LANGUAGES.some((l) => l.id === language) ? language : 'auto';
+    this.settings = { ...this.settings, language: valid };
+    return { ok: true, message: 'Language saved.', language: valid };
   }
 
   async testConnection(input: ServiceSettingsInput): Promise<OpResult> {
     await wait(900);
     if (!input.model.trim()) return { ok: false, message: 'Model ID is required.' };
     return { ok: true, message: `Connected to ${input.provider} (mock).` };
+  }
+
+  async saveSearchKeys(
+    keys: Partial<Record<SearchProviderId, string | null>>,
+  ): Promise<OpResult & { searchKeys?: Record<SearchProviderId, SearchKeyStatus> }> {
+    await wait(120);
+    const next = { ...this.settings.searchKeys };
+    for (const provider of ['tavily', 'serper'] as SearchProviderId[]) {
+      if (!(provider in keys)) continue;
+      const value = keys[provider];
+      next[provider] = value === null ? { set: false, source: '' } : { set: true, source: 'keyring' };
+    }
+    this.settings = { ...this.settings, searchKeys: next };
+    return { ok: true, message: 'Search key saved (mock).', searchKeys: next };
+  }
+
+  async testSearchKey(
+    provider: SearchProviderId,
+  ): Promise<OpResult & { state?: 'valid' | 'invalid' | 'quota' | 'network' }> {
+    await wait(700);
+    if (!this.settings.searchKeys[provider]?.set) {
+      return { ok: false, state: 'invalid', message: `No ${provider} key is set yet.` };
+    }
+    return { ok: true, state: 'valid', message: `${provider} key works (mock).` };
   }
 
   async scanApps(): Promise<OpResult> {

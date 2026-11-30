@@ -73,7 +73,7 @@ class FakeAgent:
         self.saved = []
 
     def _create_chat_completion(self, messages, on_delta=None, cancel_event=None,
-                                tools=None, tool_choice='auto'):
+                                tools=None, tool_choice='auto', on_reasoning=None):
         self.llm_calls.append([dict(m) for m in messages])
         self.llm_kwargs.append({
             'on_delta': on_delta,

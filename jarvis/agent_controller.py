@@ -98,7 +98,7 @@ class AgentController:
 
     def run(self, task, on_status=None, on_tool_callback=None, on_delta=None,
             cancel_event=None, max_iterations=DEFAULT_MAX_ITERATIONS,
-            is_voice_command=False):
+            is_voice_command=False, on_reasoning=None):
         """Execute a multi-step task. Returns the final report string.
 
         cancel_event: threading.Event checked before every LLM request and
@@ -152,6 +152,7 @@ class AgentController:
             search_sources = []
             seen_urls = set()
             stream_delta = on_delta
+            stream_reasoning = on_reasoning
             history_messages = []
             fallback_used = False
             forced_tool = None
@@ -169,7 +170,8 @@ class AgentController:
 
                 if iteration >= max_iterations:
                     final_text = self._final_answer(
-                        agent, task_messages, stream_delta, cancelled)
+                        agent, task_messages, stream_delta, cancelled,
+                        on_reasoning=stream_reasoning)
                     if final_text:
                         return report('AGENT_ITERATION_LIMIT', final_text)
                     return report(
@@ -190,7 +192,8 @@ class AgentController:
                     ]
                 response = agent._create_chat_completion(
                     call_messages, on_delta=stream_delta,
-                    cancel_event=cancelled, tool_choice=forced_tool or 'auto')
+                    cancel_event=cancelled, tool_choice=forced_tool or 'auto',
+                    on_reasoning=stream_reasoning)
                 forced_tool = None
 
                 # A cancel that landed mid-stream discards the partial reply
@@ -384,7 +387,8 @@ class AgentController:
         return None
 
     @staticmethod
-    def _final_answer(agent, task_messages, on_delta, cancel_event):
+    def _final_answer(agent, task_messages, on_delta, cancel_event,
+                      on_reasoning=None):
         """One tool-less answer call when the step cap is reached.
 
         Returns the model text, or an empty string when the call fails or
@@ -397,7 +401,7 @@ class AgentController:
         try:
             response = agent._create_chat_completion(
                 messages, on_delta=on_delta, cancel_event=cancel_event,
-                tools=None)
+                tools=None, on_reasoning=on_reasoning)
             return (response.text or '').strip()
         except Exception:
             logger.exception('Final tool-less answer failed')

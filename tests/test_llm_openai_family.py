@@ -131,6 +131,25 @@ class RequestBuildingTest(FamilyTestBase):
         other = 'max_tokens' if cap_param == 'max_completion_tokens' else 'max_completion_tokens'
         self.assertNotIn(other, seen)
 
+    def test_the_exact_request_payload_is_logged(self):
+        provider = self.make_provider()
+        sent = {}
+
+        def fake_create(**kwargs):
+            sent.update(kwargs)
+            return fake_completion()
+
+        provider._client = types.SimpleNamespace(
+            chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=fake_create)))
+        with self.assertLogs('jarvis.llm.request', level='INFO') as captured:
+            provider.complete([{'role': 'user', 'content': 'hi'}], TOOLS_SCHEMA)
+
+        record = captured.records[0]
+        self.assertEqual(record.jarvis_event, 'llm.request')
+        self.assertEqual(record.jarvis_fields['payload'], sent)
+        self.assertEqual(record.jarvis_fields['provider'], provider.PROVIDER_ID)
+        self.assertFalse(record.jarvis_fields['stream'])
+
 
 class ErrorClassificationTest(FamilyTestBase):
     def _assert_kind(self, exc, expected_kind):

@@ -52,6 +52,12 @@ export interface ChatMessage {
   pending?: boolean;
   status?: 'complete' | 'streaming' | 'interrupted' | 'failed';
   createdAt?: string;
+  /** Display-only reasoning text. Never persisted, never sent back to the model. */
+  thinking?: string;
+  /** True once the answer has started, so the block can stop showing a live caret. */
+  thinkingDone?: boolean;
+  /** Rough token estimate for the collapsed header label. */
+  thinkingTokens?: number | null;
 }
 
 export interface ConversationSummary {
@@ -88,6 +94,17 @@ export interface ServiceSettings {
   hasApiKey: boolean;
   providers: ProviderOption[];
   dataDir: string;
+  /** Presence and origin only — key material never leaves the backend. */
+  searchKeys: Record<SearchProviderId, SearchKeyStatus>;
+}
+
+export type SearchProviderId = 'tavily' | 'serper';
+
+export type SearchKeySource = 'env' | 'keyring' | 'config' | '';
+
+export interface SearchKeyStatus {
+  set: boolean;
+  source: SearchKeySource;
 }
 
 export interface ServiceSettingsInput {
@@ -128,7 +145,9 @@ export type BackendEvent =
   | { type: 'generating'; active: boolean }
   | { type: 'message'; message: ChatMessage }
   | { type: 'message_delta'; id: string; text: string }
+  | { type: 'message_thinking'; id: string; text: string; done: boolean; tokens?: number | null }
   | { type: 'message_done'; id: string }
+  | { type: 'speech'; id: string | null; active: boolean }
   | { type: 'mic_muted'; muted: boolean }
   | { type: 'placement'; placement: Placement }
   | { type: 'navigate'; view: 'home' | 'chat' }
@@ -140,9 +159,14 @@ export type BackendEvent =
 export interface Backend {
   readonly kind: 'mock' | 'pywebview';
   getInitialState(): Promise<InitialState>;
-  sendMessage(text: string): Promise<OpResult>;
+  sendMessage(text: string, viaVoice?: boolean): Promise<OpResult>;
   stopGeneration(): Promise<OpResult>;
+  /** Re-run the instruction behind one reply and drop what followed it. */
+  regenerateMessage(messageId?: string): Promise<OpResult>;
   pushToTalk(): Promise<OpResult>;
+  /** Speak a completed reply on demand, stopping whatever was playing. */
+  speakText(text: string, messageId?: string | null): Promise<OpResult>;
+  stopSpeech(): Promise<OpResult>;
   setMicMuted(muted: boolean): Promise<OpResult & { muted: boolean }>;
   testMicrophone(): Promise<OpResult>;
   setSpeaker(name: string): Promise<OpResult>;
@@ -151,6 +175,14 @@ export interface Backend {
   activateDashboard(): Promise<OpResult>;
   getServiceSettings(): Promise<ServiceSettings>;
   saveServiceSettings(input: ServiceSettingsInput): Promise<OpResult>;
+  saveLanguage(language: string): Promise<OpResult & { language?: string }>;
+  /** `null` removes a stored key; an omitted provider is left unchanged. */
+  saveSearchKeys(
+    keys: Partial<Record<SearchProviderId, string | null>>,
+  ): Promise<OpResult & { searchKeys?: Record<SearchProviderId, SearchKeyStatus> }>;
+  testSearchKey(
+    provider: SearchProviderId,
+  ): Promise<OpResult & { state?: 'valid' | 'invalid' | 'quota' | 'network' }>;
   testConnection(input: ServiceSettingsInput): Promise<OpResult>;
   scanApps(): Promise<OpResult>;
   getAppearance(): Promise<AppearanceSettings>;

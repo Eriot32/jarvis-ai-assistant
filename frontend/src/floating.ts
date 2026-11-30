@@ -1,5 +1,6 @@
 import './styles.css';
 import { h, icon } from './dom';
+import { bindCopy, renderMarkdown } from './markdown';
 import { statusInfo } from './status';
 import { Store, initialAppState } from './state/store';
 import { bindBackend } from './state/bind-backend';
@@ -44,20 +45,27 @@ async function boot(): Promise<void> {
   const vTalk = h('video', {
     class: 'companion-video companion-video-talk',
     src: CLIPS.talking,
-    autoplay: true,
     loop: true,
     muted: true,
     playsinline: true,
+    preload: 'auto',
   });
   vIdle.muted = true;
   vTalk.muted = true;
 
+  const setVideoPlaying = (video: HTMLVideoElement, shouldPlay: boolean) => {
+    if (shouldPlay) {
+      if (video.paused) void video.play().catch(() => {});
+    } else if (!video.paused) {
+      video.pause();
+    }
+  };
+
   const characterBtn = h(
-    'div',
+    'button',
     {
       class: 'companion-character pywebview-drag-region',
-      role: 'button',
-      tabindex: '0',
+      type: 'button',
       'aria-label': 'J.A.R.V.I.S. floating companion — click to toggle control dock',
       'aria-expanded': 'false',
     },
@@ -110,9 +118,10 @@ async function boot(): Promise<void> {
   // --- Separate Compact Chat Popover ---
   const popReply = h(
     'div',
-    { class: 'companion-chat-reply', role: 'log', 'aria-live': 'polite' },
+    { class: 'companion-chat-reply msg-body', role: 'log', 'aria-live': 'polite' },
     "Hi, Master. I'm right here with you.",
   );
+  bindCopy(popReply);
   const popClose = h(
     'button',
     { class: 'companion-chat-close', type: 'button', 'aria-label': 'Close chat popover', title: 'Close' },
@@ -265,16 +274,17 @@ async function boot(): Promise<void> {
   const stageWrap = h('div', { class: 'companion-stage' }, characterBtn, dock, chatPopover);
   root.replaceChildren(stageWrap);
 
-  store.subscribe((s, prev) => {
+  store.subscribe((s) => {
     const info = statusInfo(s.status);
     stageWrap.dataset.visual = info.visual;
     producer?.setState(info.visual);
 
     const talking = info.visual === 'speaking';
-    if (talking !== (statusInfo(prev.status).visual === 'speaking') || prev === s) {
-      vTalk.classList.toggle('is-on', talking);
-      vIdle.classList.toggle('is-on', !talking);
-    }
+    const hidden = document.hidden;
+    vTalk.classList.toggle('is-on', talking);
+    vIdle.classList.toggle('is-on', !talking);
+    setVideoPlaying(vTalk, !hidden && talking);
+    setVideoPlaying(vIdle, !hidden && !talking);
 
     // Update Microphone button icon, tooltip, aria state, and status dot
     const micLabel = s.micMuted ? 'Mic Off' : 'Mic On';
@@ -285,14 +295,14 @@ async function boot(): Promise<void> {
     micCtl.btn.classList.toggle('is-muted', s.micMuted);
     micDot.classList.toggle('is-muted', s.micMuted);
 
-    // Update latest J.A.R.V.I.S. reply in the compact chat popover
+    // Update latest J.A.R.V.I.S. reply in the compact chat popover (with sanitized Markdown)
     const lastJarvis = [...s.messages].reverse().find((m) => m.role === 'jarvis');
     if (lastJarvis) {
       if (lastJarvis.pending && !lastJarvis.text) {
         popReply.textContent = 'Preparing response…';
         popReply.classList.add('is-pending');
       } else {
-        popReply.textContent = lastJarvis.text;
+        popReply.innerHTML = renderMarkdown(lastJarvis.text);
         popReply.classList.toggle('is-pending', !!lastJarvis.pending);
       }
     }

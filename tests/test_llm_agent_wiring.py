@@ -62,6 +62,35 @@ class FakeProvider:
 class ProviderBuildTest(unittest.TestCase):
     """Provider + key resolution at construction time."""
 
+    def test_generation_settings_reach_the_adapter(self):
+        """The agent must build adapters with the configured budget.
+
+        Constructing ``provider_cls(...)`` directly would silently fall back
+        to the adapter's small default cap and cut long answers short.
+        """
+        agent = JarvisAgent(
+            api_key='sk-test', base_url='https://api.openai.com/v1',
+            model='test-model', provider='openai',
+            output_cap=12345,
+            extra_body={'chat_template_kwargs': {'enable_thinking': True}},
+        )
+        self.assertEqual(agent._provider.output_cap, 12345)
+        self.assertEqual(
+            agent._provider.extra_body,
+            {'chat_template_kwargs': {'enable_thinking': True}},
+        )
+
+    def test_reconfigure_updates_generation_settings(self):
+        agent = JarvisAgent(
+            api_key='sk-test', base_url='https://api.openai.com/v1',
+            model='test-model', provider='openai',
+        )
+        agent.reconfigure(
+            model='other-model', output_cap=999, extra_body={'x': 1},
+        )
+        self.assertEqual(agent._provider.output_cap, 999)
+        self.assertEqual(agent._provider.extra_body, {'x': 1})
+
     def test_explicit_key_builds_provider_without_store(self):
         agent = JarvisAgent(
             api_key='sk-test', base_url='https://api.openai.com/v1',

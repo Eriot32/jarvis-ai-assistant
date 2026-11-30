@@ -9,9 +9,12 @@ and app catalog indexer without modification.
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
+import urllib.parse
+import webbrowser
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,7 +25,14 @@ from jarvis.agent_controller import TaskSequence
 from jarvis.audio_visualizer import AudioVisualizerTap
 from jarvis.config import DATA_DIR, DEFAULT_APPEARANCE, load_config, normalize_appearance, save_config
 from jarvis.history.store import ChatHistoryStore
-from jarvis.llm.credentials import CredentialStore, CredentialStoreError
+from jarvis.llm.credentials import (
+    SEARCH_PROVIDERS,
+    CredentialStore,
+    CredentialStoreError,
+    clear_search_key,
+    search_key_status,
+    set_search_key,
+)
 from jarvis.llm.manager import PROVIDER_LABELS, PROVIDER_REGISTRY, apply_settings
 from jarvis.translation import LANGUAGE_LABELS
 from jarvis.voice import ButlerSpeaker, JarvisVoiceDaemon, MicrophoneManager
@@ -52,14 +62,23 @@ class JarvisBridgeAPI:
     def get_initial_state(self):
         return self._app.get_initial_state()
 
-    def send_message(self, text):
-        return self._app.send_message(text)
+    def send_message(self, text, via_voice=False):
+        return self._app.send_message(text, via_voice=via_voice)
 
     def stop_generation(self):
         return self._app.stop_generation()
 
+    def regenerate_message(self, message_id=None):
+        return self._app.regenerate_message(message_id)
+
     def push_to_talk(self):
         return self._app.push_to_talk()
+
+    def speak_text(self, text, message_id=None):
+        return self._app.speak_text(text, message_id)
+
+    def stop_speech(self):
+        return self._app.stop_speech()
 
     def set_mic_muted(self, muted):
         return self._app.set_mic_muted(muted)
@@ -81,6 +100,15 @@ class JarvisBridgeAPI:
 
     def save_service_settings(self, settings):
         return self._app.save_service_settings(settings)
+
+    def save_language(self, language):
+        return self._app.save_language(language)
+
+    def save_search_keys(self, keys):
+        return self._app.save_search_keys(keys)
+
+    def test_search_key(self, provider):
+        return self._app.test_search_key(provider)
 
     def test_connection(self, settings):
         return self._app.test_connection(settings)
@@ -123,6 +151,9 @@ class JarvisBridgeAPI:
 
     def search_conversations(self, query):
         return self._app.search_conversations(query)
+
+    def open_external_url(self, url):
+        return self._app.open_external_url(url)
 
 
 def _apply_transparent_window_style(win) -> bool:
@@ -224,6 +255,15 @@ def _appearance_from_camel(raw) -> dict:
     if 'gradientIntensity' in mapped and 'gradient_intensity' not in mapped:
         mapped['gradient_intensity'] = mapped['gradientIntensity']
     return normalize_appearance(mapped)
+
+
+def _estimate_tokens(text) -> int:
+    """Rough display estimate for a text length (~4 characters per token).
+
+    Streaming never carries real usage, so the UI header shows an estimate;
+    the authoritative counts stay in the logged model response.
+    """
+    return max(1, round(len(text or '') / 4))
 
 
 def _apply_main_window_appearance(win, appearance: dict) -> bool:
@@ -335,6 +375,8 @@ class JarvisWebviewApp:
             base_url=self.config.get('base_url'),
             model=self.config.get('model'),
             credential_store=credential_store,
+            output_cap=self.config.get('max_output_tokens') or 8192,
+            extra_body=self.config.get('extra_body') or {},
         )
         self.audio_tap = AudioVisualizerTap(on_frame=self._emit_audio_frame)
         self.speaker = speaker_cls(
@@ -366,20 +408,13 @@ class JarvisWebviewApp:
         self._is_busy = False
         self._ptt_busy = False
         self._scan_busy = False
+        self._speech_message_id = None
         self._placement = 'center'
         self._status = 'MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING'
 
         # Resolve initial speaker list and selection (matches legacy MenuBar).
         self._speakers, self._selected_speaker = self._resolve_speakers()
         self.speaker.set_output_device(self._selected_speaker)
-
-        self._messages = [
-            {
-                'id': self._next_id(),
-                'role': 'jarvis',
-                'text': "Hi, Master. I’m here and ready whenever you are.",
-            }
-        ]
 
         # Windows and external subscribers (used by unit tests & smoke probes).
         self._main_window = None
@@ -439,7 +474,23 @@ class JarvisWebviewApp:
         with self._lock:
             self._messages.append(msg)
         self._emit({'type': 'message', 'message': dict(msg)})
+        if role == 'jarvis':
+            self._maybe_emit_search_hint()
         return msg['id']
+
+    def _maybe_emit_search_hint(self):
+        """One subtle, non-blocking hint per session when no search key is set."""
+        try:
+            from jarvis.tools.search_backends import take_keyless_notice
+
+            if take_keyless_notice():
+                self._emit({
+                    'type': 'toast',
+                    'level': 'info',
+                    'text': 'Search quality is limited without a key',
+                })
+        except Exception:
+            pass
 
     def _default_greeting_messages(self):
         return [
@@ -575,6 +626,25 @@ class JarvisWebviewApp:
     def search_conversations(self, query):
         return self.history.search_conversations(query=str(query or ''))
 
+    def open_external_url(self, url):
+        raw = str(url or '').strip()
+        if not raw:
+            return {'ok': False, 'message': 'Empty URL.'}
+        try:
+            parsed = urllib.parse.urlsplit(raw)
+        except Exception:
+            return {'ok': False, 'message': 'Invalid URL.'}
+        scheme = (parsed.scheme or '').lower()
+        if scheme not in ('http', 'https', 'mailto'):
+            return {'ok': False, 'message': 'Blocked unsafe URL scheme.'}
+        if scheme in ('http', 'https') and not parsed.netloc:
+            return {'ok': False, 'message': 'Invalid URL host.'}
+        try:
+            webbrowser.open(raw, new=2)
+            return {'ok': True, 'message': 'Opened in external browser.'}
+        except Exception as exc:
+            return {'ok': False, 'message': f'Could not open URL: {exc}'}
+
     def get_conversation(self, conversation_id):
         conv = self.history.get_conversation(str(conversation_id or ''))
         if conv is None:
@@ -632,11 +702,11 @@ class JarvisWebviewApp:
         self._emit_conversations_changed()
         return {'ok': True, 'message': 'Conversation deleted.'}
 
-    def send_message(self, text):
+    def send_message(self, text, via_voice=False):
         clean = str(text or '').strip()
         if not clean:
             return {'ok': False, 'message': 'Empty instruction.'}
-        return self._dispatch_instruction(clean, is_voice_command=False)
+        return self._dispatch_instruction(clean, is_voice_command=bool(via_voice))
 
     def _dispatch_instruction(self, text, is_voice_command=False):
         with self._lock:
@@ -647,6 +717,12 @@ class JarvisWebviewApp:
             cancel_event = threading.Event()
             self._agent_cancel = cancel_event
             conv_id = self._active_conversation_id
+
+        # A new turn always silences whatever is still being spoken.
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
 
         if conv_id is None:
             created = self.history.create_conversation(
@@ -676,6 +752,50 @@ class JarvisWebviewApp:
             if self.task_sequence.is_current(seq):
                 self._set_status(status)
 
+        # Thinking and answer text stream separately. Thinking is display-only:
+        # it is never written to history, so it disappears on restart.
+        answer_parts = []
+        thinking_parts = []
+        state = {'thinking_done': False, 'last_flush': 0.0, 'last_answer': 0.0}
+
+        def _emit_thinking(done=False):
+            if not self.task_sequence.is_current(seq):
+                return
+            body = ''.join(thinking_parts)
+            self._emit({
+                'type': 'message_thinking',
+                'id': pending_id,
+                'text': body,
+                'done': bool(done),
+                'tokens': _estimate_tokens(body) if done else None,
+            })
+
+        def _on_reasoning(piece):
+            if not piece:
+                return
+            thinking_parts.append(piece)
+            now = time.monotonic()
+            if now - state['last_flush'] >= 0.12:
+                state['last_flush'] = now
+                _emit_thinking()
+
+        def _on_delta(piece):
+            if not piece:
+                return
+            if not state['thinking_done']:
+                state['thinking_done'] = True
+                if thinking_parts:
+                    _emit_thinking(done=True)
+            answer_parts.append(piece)
+            now = time.monotonic()
+            if now - state['last_answer'] >= 0.08 and self.task_sequence.is_current(seq):
+                state['last_answer'] = now
+                self._emit({
+                    'type': 'message_delta',
+                    'id': pending_id,
+                    'text': ''.join(answer_parts),
+                })
+
         def _worker():
             start_time = time.time()
             failed = False
@@ -687,6 +807,8 @@ class JarvisWebviewApp:
                     on_status=_on_status,
                     cancel_event=cancel_event,
                     max_iterations=int(self.config.get('agent_max_iterations', 20)),
+                    on_delta=_on_delta,
+                    on_reasoning=_on_reasoning,
                 )
                 spoken_response = self.agent.last_spoken_response or response
             except Exception as exc:
@@ -694,13 +816,19 @@ class JarvisWebviewApp:
                 logger.warning('Command processing error: %s', exc)
                 response = f'I ran into an unexpected issue, Master: {exc}'
                 spoken_response = 'I ran into an unexpected issue, Master.'
+            if thinking_parts and not state['thinking_done']:
+                state['thinking_done'] = True
+                _emit_thinking(done=True)
             duration = time.time() - start_time
-            self._render_resolution(seq, conv_id, pending_id, response, duration, spoken_response, failed=failed)
+            self._render_resolution(
+                seq, conv_id, pending_id, response, duration, spoken_response,
+                failed=failed, auto_speak=is_voice_command,
+            )
 
         threading.Thread(target=_worker, daemon=True).start()
         return {'ok': True, 'message': 'Sent.', 'conversationId': conv_id}
 
-    def _render_resolution(self, seq, conv_id, pending_id, response, duration, spoken_response=None, failed=False):
+    def _render_resolution(self, seq, conv_id, pending_id, response, duration, spoken_response=None, failed=False, auto_speak=False):
         if not self.task_sequence.is_current(seq):
             return
         formatted = f'{response}  ({duration:.1f}s)'
@@ -728,10 +856,67 @@ class JarvisWebviewApp:
         self._set_status(self._resting_status())
         self._emit_conversations_changed()
         self._emit({'type': 'generating', 'active': False})
-        try:
-            self.speaker.speak_async(spoken_response or response)
-        except Exception:
-            pass
+        if auto_speak and not self.voice_daemon.is_muted:
+            try:
+                self.speaker.speak_async(spoken_response or response)
+                if getattr(self.speaker, 'is_speaking', False):
+                    self._speech_message_id = pending_id
+                    self._emit({'type': 'speech', 'id': pending_id, 'active': True})
+            except Exception:
+                pass
+
+    def regenerate_message(self, message_id=None):
+        """Re-run the instruction behind one answer, dropping what followed it.
+
+        ``message_id`` targets any of my earlier replies; omitted means the
+        newest one. The turn and everything below it are removed first, so the
+        conversation rewinds before the fresh answer streams in.
+        """
+        with self._lock:
+            if self._is_busy:
+                return {'ok': False, 'message': 'Wait for this reply to finish first, Master.'}
+            conv_id = self._active_conversation_id
+            if conv_id is None:
+                return {'ok': False, 'message': 'Nothing to regenerate.'}
+            target = len(self._messages) - 1
+            if message_id is not None:
+                target = -1
+                for index in range(len(self._messages) - 1, -1, -1):
+                    if str(self._messages[index].get('id')) == str(message_id):
+                        target = index
+                        break
+                if target < 0:
+                    return {'ok': False, 'message': 'That message is no longer here.'}
+                if self._messages[target].get('role') != 'jarvis':
+                    return {'ok': False, 'message': 'Pick one of my replies to regenerate.'}
+            user_index = -1
+            for index in range(target, -1, -1):
+                if self._messages[index].get('role') == 'master':
+                    user_index = index
+                    break
+            prompt = ''
+            if user_index >= 0:
+                prompt = str(self._messages[user_index].get('text') or '').strip()
+            if not prompt:
+                return {'ok': False, 'message': 'Nothing to regenerate.'}
+            doomed = [dict(m) for m in self._messages[user_index:]]
+            self._messages = self._messages[:user_index]
+            remaining = [dict(m) for m in self._messages]
+        if not prompt:
+            return {'ok': False, 'message': 'Nothing to regenerate.'}
+        for msg in doomed:
+            try:
+                self.history.delete_message(msg['id'])
+            except Exception:
+                pass
+        self._sync_agent_context(remaining)
+        self._emit({
+            'type': 'conversation_loaded',
+            'conversationId': conv_id,
+            'messages': remaining,
+            'view': 'chat',
+        })
+        return self._dispatch_instruction(prompt)
 
     def stop_generation(self):
         with self._lock:
@@ -752,6 +937,10 @@ class JarvisWebviewApp:
 
         if cancel is not None:
             cancel.set()
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
         for pm in pending_msgs:
             try:
                 if pm.get('text'):
@@ -782,10 +971,33 @@ class JarvisWebviewApp:
     # Voice, microphone & speaker controls
     # ------------------------------------------------------------------
 
+    def speak_text(self, text, message_id=None):
+        """Speak one completed reply on demand, whatever the mic state is."""
+        payload = re.sub(r'\s*\(\d+(?:\.\d+)?s\)\s*$', '', str(text or '')).strip()
+        if not payload:
+            return {'ok': False, 'message': 'Nothing to speak.'}
+        try:
+            self.speaker.speak_async(payload)
+        except Exception as exc:
+            return {'ok': False, 'message': f'Could not speak: {exc}'}
+        if getattr(self.speaker, 'is_speaking', False):
+            self._speech_message_id = message_id
+            self._emit({'type': 'speech', 'id': message_id, 'active': True})
+        return {'ok': True, 'message': 'Speaking.'}
+
+    def stop_speech(self):
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
+        return {'ok': True, 'message': 'Speech stopped.'}
+
     def push_to_talk(self):
         with self._lock:
             if self._is_busy or self._ptt_busy:
                 return {'ok': False, 'message': 'Already busy, Master.'}
+            if self.voice_daemon.is_muted:
+                return {'ok': False, 'message': 'Microphone is muted, Master.'}
             self._ptt_busy = True
 
         self._set_status('LISTENING_COMMAND')
@@ -999,6 +1211,7 @@ class JarvisWebviewApp:
             'language': self.config.get('language') or 'auto',
             'languages': [{'id': key, 'label': label} for key, label in LANGUAGE_LABELS.items()],
             'dataDir': DATA_DIR,
+            'searchKeys': self._search_key_status(),
         }
 
     def save_service_settings(self, settings):
@@ -1019,7 +1232,11 @@ class JarvisWebviewApp:
         if not ok:
             return {'ok': False, 'message': message}
 
-        self.agent.reconfigure(base_url=endpoint, model=model, provider=provider)
+        self.agent.reconfigure(
+            base_url=endpoint, model=model, provider=provider,
+            output_cap=self.config.get('max_output_tokens') or 8192,
+            extra_body=self.config.get('extra_body') or {},
+        )
         language = str(settings.get('language') or 'auto').strip().lower()
         if language not in LANGUAGE_LABELS:
             language = 'auto'
@@ -1041,6 +1258,19 @@ class JarvisWebviewApp:
         except Exception:
             pass
         return {'ok': True, 'message': message}
+
+    def save_language(self, language):
+        clean = str(language or 'auto').strip().lower()
+        if clean not in LANGUAGE_LABELS:
+            return {'ok': False, 'message': 'Invalid language selection.'}
+        self.config['language'] = clean
+        self.agent.language = clean
+        save_config(self.config)
+        return {
+            'ok': True,
+            'message': f'Language saved ({LANGUAGE_LABELS[clean]}).',
+            'language': clean,
+        }
 
     def test_connection(self, settings):
         if not isinstance(settings, dict):
@@ -1072,6 +1302,65 @@ class JarvisWebviewApp:
             provider=provider,
         )
         return {'ok': bool(ok), 'message': str(msg)}
+
+    def _search_key_status(self):
+        status = {}
+        for provider in SEARCH_PROVIDERS:
+            try:
+                status[provider] = search_key_status(provider)
+            except Exception:
+                status[provider] = {'set': False, 'source': ''}
+        return status
+
+    def _reset_search_cache(self):
+        try:
+            from jarvis.tools.search_backends import clear_cache
+
+            clear_cache()
+        except Exception:
+            pass
+
+    def save_search_keys(self, keys):
+        if not isinstance(keys, dict):
+            return {'ok': False, 'message': 'Invalid settings payload.'}
+        changed = []
+        for provider in SEARCH_PROVIDERS:
+            if provider not in keys:
+                continue
+            value = keys.get(provider)
+            if value is None:
+                try:
+                    clear_search_key(provider)
+                except Exception:
+                    return {'ok': False, 'message': f'Could not remove the {provider} key.'}
+                changed.append(f'{provider} key removed')
+                continue
+            text = str(value).strip()
+            if not text:
+                continue
+            try:
+                where = set_search_key(provider, text)
+            except CredentialStoreError:
+                return {'ok': False, 'message': f'Could not store the {provider} key.'}
+            place = 'Windows Credential Manager' if where == 'keyring' else 'the config file'
+            changed.append(f'{provider} key saved to {place}')
+        if not changed:
+            return {'ok': False, 'message': 'Type a key to save, or use Remove.'}
+        self._reset_search_cache()
+        return {
+            'ok': True,
+            'message': '; '.join(changed) + '.',
+            'searchKeys': self._search_key_status(),
+        }
+
+    def test_search_key(self, provider):
+        name = str(provider or '').strip().lower()
+        if name not in SEARCH_PROVIDERS:
+            return {'ok': False, 'state': 'invalid', 'message': 'Unknown search provider.'}
+        from jarvis.tools.search_backends import test_key
+
+        state, message = test_key(name)
+        return {'ok': state == 'valid', 'state': state, 'message': message}
 
     def get_appearance(self):
         return _appearance_to_camel(self.config.get('appearance'))
@@ -1164,6 +1453,9 @@ class JarvisWebviewApp:
             self._set_status('SPEAKING')
         else:
             self.audio_tap.stop_tts_stream()
+            if self._speech_message_id:
+                self._emit({'type': 'speech', 'id': self._speech_message_id, 'active': False})
+                self._speech_message_id = None
             if not self._is_busy:
                 self._set_status('MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING')
 

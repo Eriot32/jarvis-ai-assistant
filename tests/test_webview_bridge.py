@@ -108,7 +108,7 @@ class FakeAgent:
         self.reply = 'Certainly, Master.'
 
     def process(self, text, on_tool_callback=None, is_voice_command=False, on_status=None,
-                cancel_event=None, max_iterations=None):
+                cancel_event=None, max_iterations=None, on_delta=None, on_reasoning=None):
         if on_status:
             on_status('AGENT_WAITING_MODEL')
         if on_tool_callback:
@@ -116,13 +116,18 @@ class FakeAgent:
         self.last_spoken_response = self.reply
         return f'{self.reply} [{text}]'
 
-    def reconfigure(self, api_key=None, base_url=None, model=None, provider=None):
+    def reconfigure(self, api_key=None, base_url=None, model=None, provider=None,
+                    output_cap=None, extra_body=None):
         if provider is not None:
             self.provider_id = provider
         if model is not None:
             self.model = model
         if base_url is not None:
             self.base_url = base_url
+        if output_cap is not None:
+            self.output_cap = output_cap
+        if extra_body is not None:
+            self.extra_body = extra_body
         self.configured = bool(self.provider_id and self.model)
 
     def test_connection(self, api_key=None, base_url=None, model=None, provider=None):
@@ -220,7 +225,113 @@ class WebviewBridgeTest(unittest.TestCase):
         self.assertEqual(state['messages'][1]['role'], 'master')
         self.assertEqual(state['messages'][1]['text'], 'hello jarvis')
         self.assertIn('Certainly, Master. [hello jarvis]', state['messages'][2]['text'])
+        self.assertEqual(self.app.speaker.spoken, [])
+
+    def test_voice_submission_autospeaks_reply(self):
+        done = threading.Event()
+        self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)
+
+        res = self.api.send_message('hello jarvis', via_voice=True)
+        self.assertTrue(res['ok'])
+        self.assertTrue(done.wait(timeout=2.0))
+
         self.assertIn('Certainly, Master.', self.app.speaker.spoken[-1])
+
+    def test_thinking_streams_before_the_answer(self):
+        done = threading.Event()
+        self.app.subscribe(
+            lambda e: done.set()
+            if e.get('type') == 'generating' and not e.get('active')
+            else None
+        )
+
+        def process(text, on_tool_callback=None, is_voice_command=False, on_status=None,
+                    cancel_event=None, max_iterations=None, on_delta=None,
+                    on_reasoning=None):
+            on_reasoning('weighing options')
+            on_delta('Final answer.')
+            return 'Final answer.'
+
+        self.app.agent.process = process
+        self.assertTrue(self.api.send_message('think hard')['ok'])
+        self.assertTrue(done.wait(timeout=2.0))
+
+        thinking = [e for e in self.events if e.get('type') == 'message_thinking']
+        self.assertTrue(thinking)
+        self.assertEqual(thinking[0]['text'], 'weighing options')
+        self.assertFalse(thinking[0]['done'])
+        closed = [e for e in thinking if e['done']]
+        self.assertTrue(closed)
+        self.assertTrue(closed[0]['tokens'])
+        self.assertTrue(any(e.get('type') == 'message_delta' for e in self.events))
+
+    def test_regenerate_replaces_the_last_turn(self):
+        done = threading.Event()
+        self.app.subscribe(
+            lambda e: done.set()
+            if e.get('type') == 'generating' and not e.get('active')
+            else None
+        )
+        self.assertTrue(self.api.send_message('first question')['ok'])
+        self.assertTrue(done.wait(timeout=2.0))
+
+        done.clear()
+        res = self.app.regenerate_message()
+        self.assertTrue(res['ok'], res)
+        self.assertTrue(done.wait(timeout=2.0))
+
+        state = self.api.get_initial_state()
+        texts = [m['text'] for m in state['messages']]
+        self.assertEqual(texts.count('first question'), 1)
+        self.assertEqual(len(state['messages']), 3)
+
+    def test_regenerate_mid_conversation_drops_everything_below(self):
+        done = threading.Event()
+        self.app.subscribe(
+            lambda e: done.set()
+            if e.get('type') == 'generating' and not e.get('active')
+            else None
+        )
+        self.assertTrue(self.api.send_message('first question')['ok'])
+        self.assertTrue(done.wait(timeout=2.0))
+
+        done.clear()
+        self.assertTrue(self.api.send_message('second question')['ok'])
+        self.assertTrue(done.wait(timeout=2.0))
+
+        state = self.api.get_initial_state()
+        self.assertEqual(len(state['messages']), 5)
+        first_reply_id = state['messages'][2]['id']
+
+        done.clear()
+        res = self.app.regenerate_message(first_reply_id)
+        self.assertTrue(res['ok'], res)
+        self.assertTrue(done.wait(timeout=2.0))
+
+        state = self.api.get_initial_state()
+        texts = [m['text'] for m in state['messages']]
+        self.assertEqual(len(state['messages']), 3)
+        self.assertIn('first question', texts)
+        self.assertNotIn('second question', texts)
+
+    def test_regenerate_rejects_a_user_message_id(self):
+        done = threading.Event()
+        self.app.subscribe(
+            lambda e: done.set()
+            if e.get('type') == 'generating' and not e.get('active')
+            else None
+        )
+        self.assertTrue(self.api.send_message('only question')['ok'])
+        self.assertTrue(done.wait(timeout=2.0))
+
+        state = self.api.get_initial_state()
+        question_id = next(
+            m['id'] for m in state['messages'] if m['role'] == 'master'
+        )
+        before = len(state['messages'])
+        res = self.app.regenerate_message(question_id)
+        self.assertFalse(res['ok'])
+        self.assertEqual(len(self.api.get_initial_state()['messages']), before)
 
     def test_stop_generation_cancels_running_agent_and_drops_late_result(self):
         entered = threading.Event()
@@ -228,7 +339,8 @@ class WebviewBridgeTest(unittest.TestCase):
         seen_cancel = {}
 
         def slow_run(task, on_status=None, on_tool_callback=None,
-                     cancel_event=None, max_iterations=20, is_voice_command=False):
+                     cancel_event=None, max_iterations=20, is_voice_command=False,
+                     on_delta=None, on_reasoning=None):
             seen_cancel['ev'] = cancel_event
             entered.set()
             release.wait(timeout=3.0)
@@ -422,7 +534,8 @@ class WebviewBridgeTest(unittest.TestCase):
         release = threading.Event()
 
         def slow_process(text, on_tool_callback=None, is_voice_command=False,
-                         on_status=None, cancel_event=None, max_iterations=10):
+                         on_status=None, cancel_event=None, max_iterations=10,
+                         on_delta=None, on_reasoning=None):
             entered.set()
             release.wait(timeout=2.0)
             return 'late answer for conv1'
@@ -442,6 +555,25 @@ class WebviewBridgeTest(unittest.TestCase):
         # Delete active conversation -> returns to empty Home cleanly
         self.assertTrue(self.api.delete_conversation(conv2_id)['ok'])
         self.assertEqual([c['id'] for c in self.api.list_conversations()], [conv1_id])
+
+    def test_save_language_and_open_external_url_security(self):
+        # Language auto-saves independently without requiring full provider save
+        lang_res = self.api.save_language('id')
+        self.assertTrue(lang_res['ok'])
+        self.assertEqual(lang_res['language'], 'id')
+        self.assertEqual(self.app.config['language'], 'id')
+        self.assertEqual(self.app.agent.language, 'id')
+
+        bad_lang = self.api.save_language('klingon')
+        self.assertFalse(bad_lang['ok'])
+
+        # External link opener blocks unsafe schemes and allows https://
+        self.assertFalse(self.api.open_external_url('javascript:alert(1)')['ok'])
+        self.assertFalse(self.api.open_external_url('file:///C:/Windows/System32')['ok'])
+        with patch('jarvis.ui.webview_app.webbrowser.open', return_value=True) as mock_open:
+            ok_url = self.api.open_external_url('https://developer.mozilla.org/en-US/')
+            self.assertTrue(ok_url['ok'])
+            mock_open.assert_called_once_with('https://developer.mozilla.org/en-US/', new=2)
 
 
 if __name__ == '__main__':

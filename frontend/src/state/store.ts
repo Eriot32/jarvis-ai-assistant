@@ -14,6 +14,7 @@ export interface AppState {
   selectedSpeaker: string;
   placement: Placement;
   isGenerating: boolean;
+  speakingId: string | null;
   messages: ChatMessage[];
   settingsOpen: boolean;
   connection: ConnectionStatus;
@@ -62,6 +63,7 @@ export function initialAppState(): AppState {
     selectedSpeaker: 'Windows Default',
     placement: 'center',
     isGenerating: false,
+    speakingId: null,
     messages: [],
     settingsOpen: false,
     connection: 'unknown',

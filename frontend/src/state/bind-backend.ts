@@ -21,12 +21,24 @@ export function bindBackend(store: Store, backend: Backend): () => void {
       case 'message_delta':
         store.set({ messages: patch(s.messages, e.id, { text: e.text, pending: true }) });
         break;
+      case 'message_thinking':
+        store.set({
+          messages: patch(s.messages, e.id, {
+            thinking: e.text,
+            thinkingDone: e.done,
+            ...(e.done ? { thinkingTokens: e.tokens ?? null } : {}),
+          }),
+        });
+        break;
       case 'message_done': {
         const done = patch(s.messages, e.id, { pending: false });
         // Drop an empty placeholder (e.g. stopped before any text arrived).
-        store.set({ messages: done.filter((m) => m.id !== e.id || m.text) });
+        store.set({ messages: done.filter((m) => m.id !== e.id || m.text || m.thinking) });
         break;
       }
+      case 'speech':
+        store.set({ speakingId: e.active ? e.id : null });
+        break;
       case 'mic_muted':
         store.set({ micMuted: e.muted });
         break;
