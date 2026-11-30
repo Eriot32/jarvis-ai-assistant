@@ -53,7 +53,8 @@ datas = [
 ]
 binaries = []
 hiddenimports = [
-    'jarvis.ui.webview_app', 'jarvis.audio_visualizer', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation', 'jarvis.tts',
+    'jarvis.ui.webview_app', 'jarvis.ui.native_window', 'jarvis.audio_visualizer', 'jarvis.agent', 'jarvis.voice', 'jarvis.tools', 'jarvis.app_index', 'jarvis.memory', 'jarvis.config', 'jarvis.translation', 'jarvis.tts',
+    'jarvis.security', 'jarvis.security.policy', 'jarvis.security.paths', 'jarvis.security.approval', 'jarvis.security.audit',
     'jarvis.llm', 'jarvis.llm.base', 'jarvis.llm.manager', 'jarvis.llm.credentials', 'jarvis.llm.capabilities',
     'jarvis.llm.providers.openai', 'jarvis.llm.providers.groq', 'jarvis.llm.providers.openrouter',
     'jarvis.llm.providers.gemini',
@@ -61,6 +62,9 @@ hiddenimports = [
     'pyttsx3.drivers.sapi5', 'pythoncom', 'win32com', 'win32crypt', 'win32cred',
     'keyring', 'keyring.backends.Windows',
     'win32gui', 'win32con', 'win32api', 'win32process', 'psutil',
+    'jarvis.tools.audio', 'jarvis.tools.ui_automation', 'jarvis.tools.browser',
+    'jarvis.reminders', 'jarvis.tools.reminders', 'jarvis.workflow', 'jarvis.tools.workflow',
+    'playwright', 'playwright.sync_api',
 ]
 tmp_ret = collect_all('imageio_ffmpeg')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]

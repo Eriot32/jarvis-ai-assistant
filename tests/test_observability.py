@@ -5,6 +5,7 @@ import unittest
 from io import StringIO
 
 from jarvis.observability import JsonFormatter, log_event
+from jarvis.security.policy import TOOL_BASE_TIERS, PermissionTier
 from jarvis.tools.registry import Tool, _REGISTRY, execute_tool
 
 
@@ -63,6 +64,8 @@ class ToolCallLoggingTests(unittest.TestCase):
             name='probe_tool', schema={}, fn=lambda **_: 'ok',
         )
         self.addCleanup(_REGISTRY.pop, 'probe_tool', None)
+        TOOL_BASE_TIERS['probe_tool'] = PermissionTier.READ_ONLY
+        self.addCleanup(TOOL_BASE_TIERS.pop, 'probe_tool', None)
 
         with self.assertLogs('jarvis.tools.registry', level='INFO') as captured:
             result = execute_tool('probe_tool', {'value': 'x' * 300})

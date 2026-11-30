@@ -257,6 +257,10 @@ export function createChatView(
   };
 
   store.subscribe((s, prev) => {
+    const convSwitched = s.activeConversationId !== prev.activeConversationId;
+    if (convSwitched) {
+      pinnedBottom = true;
+    }
     if (s.messages === prev.messages && s.speakingId === prev.speakingId && nodes.size) return;
     if (s.messages === prev.messages) {
       if (s.speakingId !== prev.speakingId) {
@@ -265,7 +269,9 @@ export function createChatView(
       }
       return;
     }
-    const stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_BOTTOM_PX;
+    const stick =
+      scroller.clientHeight <= 0 ||
+      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_BOTTOM_PX;
     const seen = new Set<string>();
     let anchor: Element | null = null;
     let addedNew = false;
@@ -318,8 +324,9 @@ export function createChatView(
       }
     }
     empty.hidden = s.messages.length > 0;
-    if (stick || addedNew) {
-      scrollToBottom(addedNew);
+    if (stick || pinnedBottom || convSwitched) {
+      pinnedBottom = true;
+      scrollToBottom(addedNew && !convSwitched);
     }
   });
 

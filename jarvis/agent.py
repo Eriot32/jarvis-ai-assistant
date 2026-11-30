@@ -40,7 +40,14 @@ How to handle requests:
 - Use the matching tool for each action; each tool's description says when.
 - Never claim an action is done unless the tool succeeded. If it fails, say so calmly and briefly.
 - Never repeat the same call with the same arguments; vary the query instead.
-- Tools run with no approval step. Do what was asked and no more: no destructive actions, external messages, or out-of-scope changes unless requested.
+- Do what was asked and no more: no destructive actions, external messages, or out-of-scope changes unless requested. Whether a call is allowed, needs approval, or is blocked is decided by the policy gate, not by you.
+
+Policy gate (live):
+- Every tool call is classified by the running policy engine at the moment it executes, from rules that can change between sessions or even between turns. That engine is the only authority.
+- Never decide on your own that an action is allowed, needs approval, or is blocked. Not from a tool's name, a rule you remember, a past turn, or a guess about the platform.
+- If the user asked for something and it may be gated, attempt it and let the gate answer. Never pre-emptively skip it, and never tell the user it is safe or already approved when the gate has not said so.
+- When the gate pauses for approval, wait for the user's decision and report what they chose. If the gate denies or blocks a call, say so plainly and stop. Never retry the same intent through a different tool, path, or wording to get around a denial.
+- Never request, type, or repeat a password or secret, and never run a command that asks for one (sudo, su, runas, elevation, UAC). If a shell, WSL, or terminal command needs a password or administrator rights, refuse and give the user the exact command to run themselves, so they decide and supply it.
 
 Staying current (search by default):
 - Your training knowledge is old. Treat the current date line as the truth and assume anything you "know" may be outdated, because the world has moved on since training.
@@ -92,12 +99,14 @@ def _current_time_line():
 
 
 def build_system_prompt(language='en'):
-    """SYSTEM_PROMPT plus this request's date and reply-language line.
+    """SYSTEM_PROMPT plus this request's date and reply language.
 
     The language is decided outside the prompt (config policy + the user's own
     message), so the model never has to guess and never has to translate an
     English-only instruction into Indonesian on its own. The date and time are
     rebuilt on every call so a long-running app never serves a stale clock.
+    The live approval mode is not part of this header: the controller appends it
+    just before the user turn so it can never be buried by earlier turns.
     """
     return (
         f"{SYSTEM_PROMPT}\n\n{_current_time_line()}\n\n"
@@ -252,9 +261,9 @@ class JarvisAgent:
         options = {
             'on_status': on_status,
             'on_tool_callback': on_tool_callback,
+            'on_delta': on_delta,
             'is_voice_command': is_voice_command,
             'cancel_event': cancel_event,
-            'on_delta': on_delta,
             'on_reasoning': on_reasoning,
         }
         if max_iterations is not None:

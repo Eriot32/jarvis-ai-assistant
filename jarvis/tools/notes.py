@@ -56,7 +56,12 @@ def _recall(key=''):
         return 'Persistent memory subsystem is unavailable.'
     if key:
         val = _memory.get_note(key)
-        return f'Record for "{key}": {val}' if val else f'No record found for "{key}", Master.'
+        if val is not None:
+            return f'Record for "{key}": {val}'
+        matches = _memory.search_notes(key, limit=5) if hasattr(_memory, 'search_notes') else []
+        if matches:
+            return 'Matching records:\n' + '\n'.join(f'- {k}: {v}' for k, v in matches)
+        return f'No record found for "{key}", Master.'
     else:
         notes = _memory.get_all_notes()
         if notes:

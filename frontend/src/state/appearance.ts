@@ -1,20 +1,22 @@
 import type { AppearanceSettings, BackgroundMode, MotionPreference } from '../types';
 
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
-  mode: 'solid',
-  opacity: 100,
-  blur: 0,
+  mode: 'transparent',
+  opacity: 50,
+  blur: 26,
   ambientGlow: true,
   glassBorder: true,
-  gradientIntensity: 70,
+  gradientIntensity: 100,
   motion: 'full',
+  dashboardAvatarSize: 140,
+  floatingCompanionSize: 140,
 };
 
 export interface AppearancePreset {
   id: string;
   name: string;
   description: string;
-  settings: AppearanceSettings;
+  settings: Omit<AppearanceSettings, 'dashboardAvatarSize' | 'floatingCompanionSize'>;
 }
 
 export const APPEARANCE_PRESETS: AppearancePreset[] = [
@@ -81,6 +83,12 @@ export function normalizeAppearance(raw?: Partial<AppearanceSettings> | null): A
   }
   if (raw.motion === 'full' || raw.motion === 'reduced' || raw.motion === 'minimal') {
     base.motion = raw.motion as MotionPreference;
+  }
+  if (typeof raw.dashboardAvatarSize === 'number' && Number.isFinite(raw.dashboardAvatarSize)) {
+    base.dashboardAvatarSize = Math.max(70, Math.min(140, Math.round(raw.dashboardAvatarSize)));
+  }
+  if (typeof raw.floatingCompanionSize === 'number' && Number.isFinite(raw.floatingCompanionSize)) {
+    base.floatingCompanionSize = Math.max(70, Math.min(140, Math.round(raw.floatingCompanionSize)));
   }
   return base;
 }
@@ -154,4 +162,6 @@ export function applyAppearanceToDom(raw: AppearanceSettings): void {
   root.style.setProperty('--island-glow-2', (0.11 * glowScale).toFixed(3));
   root.style.setProperty('--glass-border-alpha', cfg.glassBorder ? '0.15' : '0.04');
   root.style.setProperty('--shell-border-alpha', cfg.glassBorder ? '0.16' : '0.05');
+  root.style.setProperty('--dashboard-avatar-scale', (cfg.dashboardAvatarSize / 100).toFixed(3));
+  root.style.setProperty('--floating-companion-scale', (cfg.floatingCompanionSize / 100).toFixed(3));
 }

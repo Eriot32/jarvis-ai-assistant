@@ -12,6 +12,7 @@ export const STATUS: Record<string, StatusInfo> = {
   WAKE_TRIGGERED: { label: 'Ready', visual: 'listening' },
   LISTENING_COMMAND: { label: 'Listening', visual: 'listening' },
   MIC_MUTED: { label: 'Mic muted', visual: 'muted' },
+  VOICE_OFF: { label: 'Voice off', visual: 'muted' },
   SPEAKING: { label: 'Speaking to Master', visual: 'speaking' },
   AGENT_THINKING: { label: 'Thinking', visual: 'thinking' },
   AGENT_WAITING_MODEL: { label: 'Waiting for model', visual: 'thinking' },

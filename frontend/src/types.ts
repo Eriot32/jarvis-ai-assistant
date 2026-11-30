@@ -10,6 +10,7 @@ export type StatusKey =
   | 'WAKE_TRIGGERED'
   | 'LISTENING_COMMAND'
   | 'MIC_MUTED'
+  | 'VOICE_OFF'
   | 'SPEAKING'
   | 'AGENT_THINKING'
   | 'AGENT_WAITING_MODEL'
@@ -38,6 +39,8 @@ export interface AppearanceSettings {
   glassBorder: boolean;
   gradientIntensity: number;
   motion: MotionPreference;
+  dashboardAvatarSize: number;
+  floatingCompanionSize: number;
 }
 
 export interface AppearanceResult extends OpResult {
@@ -96,9 +99,13 @@ export interface ServiceSettings {
   dataDir: string;
   /** Presence and origin only — key material never leaves the backend. */
   searchKeys: Record<SearchProviderId, SearchKeyStatus>;
+  approvalMode: ApprovalMode;
 }
 
 export type SearchProviderId = 'tavily' | 'serper';
+
+/** Tier-2 (privileged or destructive) tool approval policy. */
+export type ApprovalMode = 'ask' | 'allow' | 'deny';
 
 export type SearchKeySource = 'env' | 'keyring' | 'config' | '';
 
@@ -116,8 +123,20 @@ export interface ServiceSettingsInput {
   apiKey?: string;
 }
 
+export interface ToolApprovalRequest {
+  requestId: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  tier: string;
+  impact: string;
+  timeoutSeconds: number;
+  createdAt: number;
+  conversationId?: string | null;
+}
+
 export interface InitialState {
   status: StatusKey;
+  voiceEnabled?: boolean;
   micMuted: boolean;
   speakers: string[];
   selectedSpeaker: string;
@@ -127,6 +146,16 @@ export interface InitialState {
   appearance?: AppearanceSettings;
   conversations?: ConversationSummary[];
   activeConversationId?: string | null;
+  windowMaximized?: boolean;
+  pendingApproval?: ToolApprovalRequest | null;
+}
+
+export interface WindowRectInput {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  dpr?: number;
 }
 
 export interface OpResult {
@@ -149,10 +178,15 @@ export type BackendEvent =
   | { type: 'message_done'; id: string }
   | { type: 'speech'; id: string | null; active: boolean }
   | { type: 'mic_muted'; muted: boolean }
+  | { type: 'voice_enabled'; enabled: boolean }
+  | { type: 'appearance'; appearance: AppearanceSettings }
   | { type: 'placement'; placement: Placement }
   | { type: 'navigate'; view: 'home' | 'chat' }
   | { type: 'conversations'; conversations: ConversationSummary[]; activeConversationId: string | null }
   | { type: 'conversation_loaded'; conversationId: string | null; messages: ChatMessage[]; view: 'home' | 'chat' }
+  | { type: 'window_state'; maximized?: boolean; maxHover?: boolean }
+  | { type: 'approval_request'; request: ToolApprovalRequest }
+  | { type: 'approval_resolved'; requestId: string; approved: boolean; decision: string; reason: string }
   | { type: 'toast'; level: 'info' | 'success' | 'error'; text: string };
 
 /** Thin bridge surface. Phase 2 maps each call onto existing Python methods. */
@@ -167,6 +201,7 @@ export interface Backend {
   /** Speak a completed reply on demand, stopping whatever was playing. */
   speakText(text: string, messageId?: string | null): Promise<OpResult>;
   stopSpeech(): Promise<OpResult>;
+  setVoiceEnabled(enabled: boolean): Promise<OpResult & { enabled: boolean }>;
   setMicMuted(muted: boolean): Promise<OpResult & { muted: boolean }>;
   testMicrophone(): Promise<OpResult>;
   setSpeaker(name: string): Promise<OpResult>;
@@ -180,6 +215,7 @@ export interface Backend {
   saveSearchKeys(
     keys: Partial<Record<SearchProviderId, string | null>>,
   ): Promise<OpResult & { searchKeys?: Record<SearchProviderId, SearchKeyStatus> }>;
+  setApprovalMode(mode: ApprovalMode): Promise<OpResult & { mode?: ApprovalMode }>;
   testSearchKey(
     provider: SearchProviderId,
   ): Promise<OpResult & { state?: 'valid' | 'invalid' | 'quota' | 'network' }>;
@@ -196,5 +232,11 @@ export interface Backend {
   pinConversation(conversationId: string, pinned: boolean): Promise<OpResult & { conversation?: ConversationSummary }>;
   deleteConversation(conversationId: string): Promise<OpResult>;
   searchConversations(query: string): Promise<ConversationSummary[]>;
+  openExternalUrl?(url: string): Promise<OpResult>;
+  windowMinimize(): Promise<OpResult>;
+  windowToggleMaximize(): Promise<OpResult & { maximized?: boolean }>;
+  windowClose(): Promise<OpResult>;
+  windowSetMaxButtonRect(rect: WindowRectInput): Promise<OpResult>;
+  resolveToolApproval(requestId: string, approved: boolean): Promise<OpResult>;
   on(handler: (event: BackendEvent) => void): () => void;
 }

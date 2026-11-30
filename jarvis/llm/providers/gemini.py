@@ -310,6 +310,67 @@ class GeminiProvider:
             raise self.classify_exception(exc) from exc
         return self.parse_response(raw)
 
+    def stream_complete(self, messages, tools, on_delta=None, cancel_event=None,
+                        tool_choice='auto'):
+        """Stream text deltas from Gemini while accumulating tool calls."""
+        system, contents = self.serialize_messages(messages)
+        text_parts = []
+        tool_calls = []
+        raw_finish = None
+        try:
+            stream = self.client.models.generate_content_stream(
+                model=self.model,
+                contents=contents,
+                config=self._build_config(system, tools, tool_choice),
+            )
+            for chunk in stream:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                candidates = getattr(chunk, 'candidates', None) or []
+                if not candidates:
+                    continue
+                cand = candidates[0]
+                raw_finish = getattr(cand, 'finish_reason', None) or raw_finish
+                content = getattr(cand, 'content', None)
+                for part in list(getattr(content, 'parts', None) or []):
+                    piece = getattr(part, 'text', None)
+                    if piece:
+                        text_parts.append(piece)
+                        if on_delta is not None:
+                            on_delta(piece)
+                    call = getattr(part, 'function_call', None)
+                    if call is not None:
+                        try:
+                            tool_calls.append(ToolCall(
+                                id=getattr(call, 'id', None) or f'call_{len(tool_calls)}',
+                                name=call.name,
+                                arguments=json.dumps(getattr(call, 'args', None) or {}),
+                            ))
+                        except Exception:
+                            pass
+        except Exception as exc:
+            raise self.classify_exception(exc) from exc
+
+        text = ''.join(text_parts)
+        cancelled = cancel_event is not None and cancel_event.is_set()
+        if cancelled:
+            return LLMResponse(
+                text=text, tool_calls=(), finish_reason='other',
+                raw_finish_reason=raw_finish,
+                status='ok' if text else 'empty',
+                usage=None, provider='gemini', model=self.model,
+            )
+        return LLMResponse(
+            text=text,
+            tool_calls=tuple(tool_calls),
+            finish_reason='tool_calls' if tool_calls else ('stop' if text else 'other'),
+            raw_finish_reason=raw_finish,
+            status='ok' if (text or tool_calls) else 'empty',
+            usage=None,
+            provider='gemini',
+            model=self.model,
+        )
+
     # ------------------------------------------------------------------
     # Response parsing
     # ------------------------------------------------------------------

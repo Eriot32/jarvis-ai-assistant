@@ -20,6 +20,7 @@ loop stop, or failure) are merged back, not from a cancelled request.
 """
 import json
 import logging
+import re
 import threading
 from datetime import datetime
 
@@ -50,6 +51,58 @@ WRAP_UP_THRESHOLD = 2
 # iteration limit while nothing new happens.
 MAX_CONSECUTIVE_DUPLICATES = 3
 TOOL_NAMES = {tool['function']['name'] for tool in TOOLS}
+
+# One line per approval mode, phrased so the model cannot read it as permission
+# to skip the gate: only the policy engine decides, and it decides per call.
+_GATE_STATES = {
+    'ask': (
+        'privileged calls pause for the user to approve or deny, so never '
+        'promise one will run until they answer'
+    ),
+    'allow': (
+        'privileged calls run without asking, though it can still block one '
+        'outright'
+    ),
+    'deny': (
+        'privileged calls are refused; say so plainly instead of looking for '
+        'another way to do it'
+    ),
+}
+
+
+def gate_status_message():
+    """Live approval mode for the request about to run.
+
+    Read from config on every call, exactly like PolicyEngine._approval_mode(),
+    so a settings change applies on the next turn without a restart. The
+    controller appends this right before the user turn: earlier turns may hold
+    refusals from a mode that is no longer in force, and a header at the top of
+    a long history does not reliably outweigh them.
+    """
+    try:
+        from jarvis.config import load_config, normalize_approval_mode
+
+        mode = normalize_approval_mode(load_config().get('approval_mode'))
+    except Exception:
+        mode = 'ask'
+    return (
+        f"Live policy gate, for this request only: approval mode is {mode.upper()}. "
+        f"The gate classifies every tool call as it executes, and {_GATE_STATES[mode]}. "
+        'This is current; anything earlier in this conversation about approval '
+        'being denied or blocked is stale. Never pre-refuse a requested action '
+        'because of it: attempt it and report what the gate answers.'
+    )
+
+
+def _requires_filesystem_write(task: str) -> bool:
+    """Return True when the user explicitly requests writing/saving a file."""
+    low = str(task or '').lower()
+    if any(tok in low for tok in ('write_file', 'append_file', 'edit_file')):
+        return True
+    return bool(re.search(
+        r'\b(save\s+(it|this|the\s+\w+)?\s*(as|to|in)|write\s+to|create\s+(a\s+)?file)\b',
+        low,
+    ))
 
 
 class TaskSequence:
@@ -143,8 +196,11 @@ class AgentController:
                 {'role': 'system', 'content': build_system_prompt(reply_language)}
             ]
             task_messages += list(agent.conversation_history)
+            gate_notice = gate_status_message()
+            task_messages.append({'role': 'system', 'content': gate_notice})
             task_messages.append({'role': 'user', 'content': model_input})
-            logger.info('agent system prompt:\n%s', task_messages[0]['content'])
+            logger.debug('agent system prompt:\n%s', task_messages[0]['content'])
+            logger.debug('live gate notice: %s', gate_notice)
 
             executed_calls = set()
             consecutive_duplicates = 0
@@ -157,6 +213,8 @@ class AgentController:
             fallback_used = False
             forced_tool = None
             wrap_up_sent = False
+            last_tool_failure = None
+            successful_fs_writes = set()
 
             def report(status_key, text):
                 self._emit(on_status, status_key)
@@ -226,10 +284,21 @@ class AgentController:
                             forced_tool = chosen
                             continue
                     # No further actions wanted: the reply itself is the report.
-                    return report(
-                        'AGENT_COMPLETE',
-                        (response.text or '').strip() or "Task complete, Master."
-                    )
+                    reply_text = (response.text or '').strip()
+                    if not reply_text and last_tool_failure:
+                        return report(
+                            'AGENT_FAILED',
+                            f"I could not complete the task, Master. {last_tool_failure}",
+                        )
+                    if _requires_filesystem_write(task) and not successful_fs_writes:
+                        return report(
+                            'AGENT_FAILED',
+                            "I could not complete the requested file operation, Master: "
+                            "no file write tool succeeded.",
+                        )
+                    if not reply_text:
+                        reply_text = "Task complete, Master."
+                    return report('AGENT_COMPLETE', reply_text)
 
                 # Mirror the model turn into the task history so tool results
                 # stay attached to the calls that requested them.
@@ -298,6 +367,15 @@ class AgentController:
                             logger.exception('on_tool_callback failed for %s', fn_name)
 
                     result = execute_tool(fn_name, fn_args)
+                    res_str = str(result or '')
+                    if res_str.startswith((
+                        'FAILED:', 'Error', 'Permission denied',
+                        'Security policy blocked', 'BLOCKED_BY_DIALOG:',
+                        'AMBIGUOUS:', 'NOT VERIFIED:',
+                    )):
+                        last_tool_failure = f"{fn_name}: {res_str[:300]}"
+                    elif fn_name in ('write_file', 'append_file', 'edit_file', 'run_cross_app_workflow'):
+                        successful_fs_writes.add(fn_name)
                     tool_message = {
                         'role': 'tool',
                         'tool_call_id': tc.id,

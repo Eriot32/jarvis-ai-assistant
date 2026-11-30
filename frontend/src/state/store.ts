@@ -1,4 +1,11 @@
-import type { AppearanceSettings, ChatMessage, ConversationSummary, Placement, StatusKey } from '../types';
+import type {
+  AppearanceSettings,
+  ChatMessage,
+  ConversationSummary,
+  Placement,
+  StatusKey,
+  ToolApprovalRequest,
+} from '../types';
 import { DEFAULT_APPEARANCE } from './appearance';
 
 export type ConnectionStatus = 'unknown' | 'testing' | 'connected' | 'error';
@@ -8,6 +15,7 @@ export interface AppState {
   ready: boolean;
   view: ViewTab;
   status: StatusKey;
+  voiceEnabled: boolean;
   micMuted: boolean;
   micBusy: boolean;
   speakers: string[];
@@ -22,6 +30,9 @@ export interface AppState {
   appearance: AppearanceSettings;
   conversations: ConversationSummary[];
   activeConversationId: string | null;
+  windowMaximized: boolean;
+  windowMaxHovered: boolean;
+  pendingApproval: ToolApprovalRequest | null;
 }
 
 type Listener = (state: AppState, prev: AppState) => void;
@@ -57,6 +68,7 @@ export function initialAppState(): AppState {
     ready: false,
     view: 'home',
     status: 'IDLE_LISTENING',
+    voiceEnabled: true,
     micMuted: false,
     micBusy: false,
     speakers: ['Windows Default'],
@@ -71,5 +83,8 @@ export function initialAppState(): AppState {
     appearance: { ...DEFAULT_APPEARANCE },
     conversations: [],
     activeConversationId: null,
+    windowMaximized: false,
+    windowMaxHovered: false,
+    pendingApproval: null,
   };
 }

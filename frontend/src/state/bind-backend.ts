@@ -42,6 +42,12 @@ export function bindBackend(store: Store, backend: Backend): () => void {
       case 'mic_muted':
         store.set({ micMuted: e.muted });
         break;
+      case 'voice_enabled':
+        store.set({ voiceEnabled: e.enabled });
+        break;
+      case 'appearance':
+        store.set({ appearance: e.appearance });
+        break;
       case 'placement':
         store.set({ placement: e.placement });
         break;
@@ -59,7 +65,22 @@ export function bindBackend(store: Store, backend: Backend): () => void {
           activeConversationId: e.conversationId,
           messages: e.messages,
           view: e.view,
+          pendingApproval: null,
         });
+        break;
+      case 'window_state':
+        store.set({
+          ...(typeof e.maximized === 'boolean' ? { windowMaximized: e.maximized } : {}),
+          ...(typeof e.maxHover === 'boolean' ? { windowMaxHovered: e.maxHover } : {}),
+        });
+        break;
+      case 'approval_request':
+        store.set({ pendingApproval: e.request });
+        break;
+      case 'approval_resolved':
+        if (s.pendingApproval?.requestId === e.requestId) {
+          store.set({ pendingApproval: null });
+        }
         break;
       case 'toast':
         // Routed by main.ts; kept here for exhaustiveness.

@@ -8,8 +8,7 @@ const PLACEHOLDER = 'Ask J.A.R.V.I.S. anything…';
 /**
  * Floating rounded glass composer card.
  * Top row: sparkle icon + auto-growing textarea.
- * Bottom bar: keyboard hint on left, PTT Speak + Send/Stop on right.
- * (No duplicate Settings button inside the composer.)
+ * Bottom bar: microphone toggle + hint on left, Send/Stop on right.
  */
 export function createComposer(store: Store, backend: Backend): HTMLElement {
 

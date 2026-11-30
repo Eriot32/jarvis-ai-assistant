@@ -126,7 +126,7 @@ class WebviewAudioIntegrationTest(unittest.TestCase):
         self.save_patch.start()
 
         self.app = JarvisWebviewApp(
-            start_voice=False,
+            start_voice=True,
             speaker_cls=FakeSpeaker,
             mic_cls=FakeMic,
             daemon_cls=FakeDaemon,

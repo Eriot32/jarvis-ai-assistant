@@ -89,5 +89,33 @@ class YouTubeSearchTests(unittest.TestCase):
         self.assertIsNotNone(get_tool("play_youtube"))
 
 
+class CloseApplicationSafetyTests(unittest.TestCase):
+    def test_close_application_uses_exact_stem_and_protects_system_processes(self):
+        terminated = []
+
+        class FakeProc:
+            def __init__(self, pid, name):
+                self.info = {"pid": pid, "name": name}
+
+            def terminate(self):
+                terminated.append(self.info["name"])
+
+        procs = [
+            FakeProc(1, "svchost.exe"),
+            FakeProc(2, "chromedriver.exe"),
+            FakeProc(3, "chrome.exe"),
+        ]
+        with patch.object(apps.psutil, "process_iter", return_value=procs), \
+             patch.object(apps.psutil, "wait_procs", return_value=([], [])):
+            r_sub = apps._close_application("host")
+            r_sys = apps._close_application("svchost")
+            r_ok = apps._close_application("chrome")
+
+        self.assertIn("No running processes", r_sub)
+        self.assertIn("protected", r_sys.lower())
+        self.assertEqual(terminated, ["chrome.exe"])
+        self.assertIn("chrome.exe", r_ok)
+
+
 if __name__ == "__main__":
     unittest.main()

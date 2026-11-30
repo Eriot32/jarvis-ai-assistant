@@ -156,6 +156,7 @@ class OpenAICompatProvider:
             for chunk in stream:
                 if cancel_event is not None and cancel_event.is_set():
                     break
+                self._raise_if_in_body_error(chunk)
                 choices = getattr(chunk, 'choices', None) or ()
                 if not choices:
                     continue
@@ -301,6 +302,8 @@ class OpenAICompatProvider:
 
     def classify_exception(self, exc):
         """Convert an SDK exception into a raised ProviderError."""
+        if isinstance(exc, ProviderError):
+            raise exc
         raise self._classify_exception(exc)
 
     def _classify_exception(self, exc):
