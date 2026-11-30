@@ -880,11 +880,18 @@ class JarvisVoiceDaemon:
         self.WAKE_WORDS_ACTIVE = [w.lower() for w in (wake_words or self.WAKE_WORDS)]
         self._thread = None
         self._is_active = False
+        self._generation = 0
+        self._lifecycle_lock = threading.Lock()
         self._last_command = ''
         self._last_command_at = 0.0
         self._muted = bool(muted)
         self._mute_lock = threading.Lock()
         self._last_stt_notice = 0.0
+
+    @property
+    def is_active(self):
+        with self._lifecycle_lock:
+            return self._is_active
 
     @property
     def is_muted(self):
@@ -895,27 +902,45 @@ class JarvisVoiceDaemon:
         """Pause/resume microphone capture; spoken responses remain unaffected."""
         with self._mute_lock:
             self._muted = bool(muted)
-            self.mic._running = self._is_active and not self._muted
-        self.set_status('MIC_MUTED' if muted else 'IDLE_LISTENING')
+            active = self._is_active
+            self.mic._running = active and not self._muted
+        if active:
+            self.set_status('MIC_MUTED' if self._muted else 'IDLE_LISTENING')
 
     def start(self):
-        if self._is_active:
-            return
-        self._is_active = True
-        self.mic._running = not self.is_muted
-        self._thread = threading.Thread(target=self._loop, daemon=True)
-        self._thread.start()
+        with self._lifecycle_lock:
+            if self._is_active and self._thread is not None and self._thread.is_alive():
+                return
+            self._is_active = True
+            self._generation += 1
+            gen = self._generation
+            self.mic._running = not self.is_muted
+            self._thread = threading.Thread(
+                target=self._loop,
+                args=(gen,),
+                name=f'JarvisVoiceDaemon-{gen}',
+                daemon=True,
+            )
+            self._thread.start()
 
     def stop(self):
-        self._is_active = False
-        self.mic._running = False
+        with self._lifecycle_lock:
+            self._is_active = False
+            self._generation += 1
+            self.mic._running = False
+
+    def _is_current_generation(self, gen):
+        with self._lifecycle_lock:
+            return self._is_active and self._generation == gen
 
     def set_status(self, text):
         if self.on_status:
             self.on_status(text)
 
-    def _forward_command_once(self, text):
+    def _forward_command_once(self, text, gen=None):
         """Ignore an immediate duplicate transcript from room noise or speaker echo."""
+        if gen is not None and not self._is_current_generation(gen):
+            return
         normalized = ' '.join(text.lower().split())
         now = time.monotonic()
         if normalized == self._last_command and now - self._last_command_at < 12.0:
@@ -926,9 +951,13 @@ class JarvisVoiceDaemon:
         if self.on_command:
             self.on_command(text)
 
-    def _loop(self):
-        self.set_status('IDLE_LISTENING')
-        while self._is_active:
+    def _loop(self, gen=None):
+        if gen is None:
+            gen = self._generation
+        if not self._is_current_generation(gen):
+            return
+        self.set_status('MIC_MUTED' if self.is_muted else 'IDLE_LISTENING')
+        while self._is_current_generation(gen):
             try:
                 if self.is_muted:
                     self.set_status('MIC_MUTED')
@@ -947,7 +976,7 @@ class JarvisVoiceDaemon:
                     meter_callback=self.on_meter,
                     chunk_callback=self.on_chunk,
                 )
-                if not audio or not self._is_active:
+                if not audio or not self._is_current_generation(gen):
                     continue
 
                 if getattr(self.speaker, 'is_speaking', False):
@@ -955,6 +984,8 @@ class JarvisVoiceDaemon:
 
                 self.set_status('PROCESSING_AUDIO')
                 transcript = self.mic.transcribe(audio)
+                if not self._is_current_generation(gen):
+                    break
 
                 if not transcript or not transcript.strip():
                     self.set_status('IDLE_LISTENING')
@@ -990,16 +1021,20 @@ class JarvisVoiceDaemon:
                         break
 
                 if wake_found:
+                    if not self._is_current_generation(gen):
+                        break
                     self.set_status('WAKE_TRIGGERED')
                     if self.on_wake:
                         self.on_wake()
 
                     if command_tail:
                         # User spoke command with wake word in one sentence (e.g. "Jarvis open steam")
-                        self._forward_command_once(command_tail)
+                        self._forward_command_once(command_tail, gen=gen)
                     else:
                         # Prompt with unflappable etiquette and listen for direct command
                         self.speaker.speak("At your command, Master.")
+                        if not self._is_current_generation(gen):
+                            break
                         self.set_status('LISTENING_COMMAND')
                         cmd_audio = self.mic.capture_utterance(
                             max_seconds=8.0,
@@ -1007,23 +1042,29 @@ class JarvisVoiceDaemon:
                             meter_callback=self.on_meter,
                             chunk_callback=self.on_chunk,
                         )
+                        if not self._is_current_generation(gen):
+                            break
                         cmd_text = self.mic.transcribe(cmd_audio)
+                        if not self._is_current_generation(gen):
+                            break
                         if cmd_text:
-                            self._forward_command_once(cmd_text)
+                            self._forward_command_once(cmd_text, gen=gen)
                         else:
                             self.speaker.speak("Standing by, Master.")
                 else:
                     # Master spoke directly without a wake word (e.g. "open steam for me", "what time is it")
                     # Forward immediately to Jarvis UI
                     if len(clean) >= 2:
-                        self._forward_command_once(transcript.strip())
+                        self._forward_command_once(transcript.strip(), gen=gen)
 
-                self.set_status('IDLE_LISTENING')
+                if self._is_current_generation(gen):
+                    self.set_status('IDLE_LISTENING')
 
             except Exception as e:
                 logging.getLogger('jarvis.voice').warning(f'Voice loop notice: {e}')
                 time.sleep(0.4)
-                self.set_status('IDLE_LISTENING')
+                if self._is_current_generation(gen):
+                    self.set_status('IDLE_LISTENING')
 
 
 # Backwards compatibility alias

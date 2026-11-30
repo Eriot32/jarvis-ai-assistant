@@ -482,6 +482,37 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
   );
 
   // --- Controls menu (preserved single authoritative home for hardware/display/settings controls) ---
+  const voiceStatusPill = h('span', { class: 'rail-voice-pill', 'aria-hidden': 'true' }, 'ON');
+  const btnVoice = h(
+    'button',
+    {
+      class: 'rail-item rail-util rail-voice-toggle is-on',
+      type: 'button',
+      'data-action': 'toggle-voice-assistant',
+      role: 'switch',
+      'aria-checked': 'true',
+      'aria-label': 'Voice Assistant',
+      title: 'Voice Assistant is ON — click to disable microphone listening and spoken TTS replies',
+    },
+    h('span', { class: 'rail-icon' }, icon('wave', 'size-4')),
+    h('span', { class: 'rail-label' }, 'Voice Assistant'),
+    voiceStatusPill,
+  );
+  let voiceBusy = false;
+  btnVoice.addEventListener('click', async () => {
+    if (voiceBusy) return;
+    voiceBusy = true;
+    const want = !store.get().voiceEnabled;
+    try {
+      const res = await withBusy(btnVoice, () => backend.setVoiceEnabled(want), { silentOk: true });
+      if (res?.ok) {
+        store.set({ voiceEnabled: res.enabled });
+      }
+    } finally {
+      voiceBusy = false;
+    }
+  });
+
   const btnMic = h(
     'button',
     { class: 'rail-item rail-util btn-mic', type: 'button', 'aria-pressed': 'false' },
@@ -489,6 +520,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     h('span', { class: 'rail-label' }, 'Mic on'),
   );
   btnMic.addEventListener('click', async () => {
+    if (!store.get().voiceEnabled) return;
     const want = !store.get().micMuted;
     store.set({ micBusy: true });
     const res = await withBusy(btnMic, () => backend.setMicMuted(want), { silentOk: true });
@@ -549,6 +581,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     'div',
     { class: 'rail-foot', role: 'group', 'aria-label': 'Controls' },
     h('span', { class: 'rail-section-label' }, 'Controls'),
+    btnVoice,
     btnMic,
     speakerRow,
     placementRow,
@@ -560,14 +593,29 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     btnHome.classList.toggle('is-active', s.view === 'home');
     btnHome.setAttribute('aria-current', s.view === 'home' ? 'page' : 'false');
 
+    const voiceOn = s.voiceEnabled !== false;
+    btnVoice.classList.toggle('is-on', voiceOn);
+    btnVoice.classList.toggle('is-off', !voiceOn);
+    btnVoice.setAttribute('aria-checked', String(voiceOn));
+    btnVoice.title = voiceOn
+      ? 'Voice Assistant is ON — click to disable microphone listening and spoken TTS replies'
+      : 'Voice Assistant is OFF — click to enable microphone listening and spoken TTS replies';
+    voiceStatusPill.textContent = voiceOn ? 'ON' : 'OFF';
+
     const micIcon = btnMic.querySelector('.rail-icon');
     const micLbl = btnMic.querySelector('.rail-label');
-    if (micIcon) micIcon.replaceChildren(icon(s.micMuted ? 'micOff' : 'mic', 'size-4'));
-    if (micLbl) micLbl.textContent = s.micMuted ? 'Mic off' : 'Mic on';
-    btnMic.classList.toggle('is-muted', s.micMuted);
-    btnMic.classList.toggle('is-off', s.micMuted);
-    btnMic.setAttribute('aria-pressed', String(s.micMuted));
-    btnMic.title = s.micMuted ? 'Unmute microphone' : 'Mute microphone';
+    if (micIcon) micIcon.replaceChildren(icon(!voiceOn || s.micMuted ? 'micOff' : 'mic', 'size-4'));
+    if (micLbl) micLbl.textContent = !voiceOn ? 'Mic unavailable' : s.micMuted ? 'Mic off' : 'Mic on';
+    btnMic.disabled = !voiceOn;
+    btnMic.classList.toggle('is-unavailable', !voiceOn);
+    btnMic.classList.toggle('is-muted', voiceOn && s.micMuted);
+    btnMic.classList.toggle('is-off', !voiceOn || s.micMuted);
+    btnMic.setAttribute('aria-pressed', String(voiceOn && s.micMuted));
+    btnMic.title = !voiceOn
+      ? 'Microphone unavailable while Voice Assistant is off'
+      : s.micMuted
+        ? 'Unmute microphone'
+        : 'Mute microphone';
 
     const spkKey = s.speakers.join('\0');
     if (spkKey !== lastSpeakers) {

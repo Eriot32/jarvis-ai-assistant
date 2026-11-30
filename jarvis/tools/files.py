@@ -1,7 +1,58 @@
-"""File read/write/edit/append, search, and directory listing."""
+"""File read/write/edit/append, search, and directory listing.
+
+All path resolution and protection rules flow through `jarvis.security.paths.PathPolicy`
+for defense-in-depth alongside the centralized `PolicyEngine` in `execute_tool()`.
+"""
 
 import os
-from jarvis.tools.registry import register
+import tempfile
+from jarvis.security.paths import PathPolicy
+from jarvis.tools.registry import get_policy_engine, register
+
+
+def _active_path_policy() -> PathPolicy:
+    return get_policy_engine().path_policy
+
+
+def _read_text_with_encoding(resolved: str) -> tuple[str, str]:
+    """Read text file supporting UTF-8-SIG, UTF-8, UTF-16, and Windows-1252; reject binary files."""
+    with open(resolved, 'rb') as f:
+        raw = f.read()
+
+    if raw.startswith((b'\xff\xfe', b'\xfe\xff')):
+        return raw.decode('utf-16'), 'utf-16'
+    if raw.startswith(b'\xef\xbb\xbf'):
+        return raw.decode('utf-8-sig'), 'utf-8-sig'
+    if b'\x00' in raw[:8192]:
+        raise ValueError('Unsupported binary file (contains null bytes).')
+
+    for enc in ('utf-8', 'cp1252'):
+        try:
+            return raw.decode(enc), enc
+        except UnicodeDecodeError:
+            continue
+    raise ValueError('Unable to decode file with UTF-8, UTF-16, or Windows-1252.')
+
+
+def _atomic_write_text(resolved: str, content: str, encoding: str = 'utf-8') -> None:
+    """Write text atomically via a temporary file in the same directory."""
+    parent = os.path.dirname(os.path.abspath(resolved))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix='.jarvis_tmp_', dir=parent or None)
+    try:
+        with os.fdopen(fd, 'w', encoding=encoding, newline='') as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, resolved)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
+        raise
 
 
 @register(
@@ -22,11 +73,15 @@ from jarvis.tools.registry import register
 )
 def _read_file(path):
     try:
-        path = os.path.expanduser(path)
-        if not os.path.exists(path):
-            return f'File not found at path: {path}'
-        with open(path, 'r', encoding='utf-8', errors='replace') as f:
-            content = f.read()
+        check = _active_path_policy().validate_read(str(path or ''))
+        if not check.allowed:
+            return f'Error reading file: {check.reason}'
+        resolved = check.resolved_path
+        if not os.path.exists(resolved):
+            return f'File not found at path: {resolved}'
+        if not os.path.isfile(resolved):
+            return f'Error reading file: path is not a regular file: {resolved}'
+        content, _enc = _read_text_with_encoding(resolved)
         if len(content) > 5000:
             content = content[:5000] + f'\n... [Truncated for brevity, {len(content)} total characters]'
         return content
@@ -58,16 +113,16 @@ def _open_file(path):
             return 'Error opening file: a file path is required.'
 
         expanded = os.path.expandvars(os.path.expanduser(raw_path))
-        # Refuse UNC shares and Windows device namespaces: opening these can
-        # trigger remote content or access special device paths.
         if expanded.startswith(('\\\\', '//')):
             return 'Error opening file: network and device paths are not allowed.'
 
-        # Resolve symlinks/junctions before the final path check as well, so a
-        # local-looking link cannot redirect the default handler to a UNC path.
-        resolved = os.path.realpath(os.path.abspath(os.path.normpath(expanded)))
-        if resolved.startswith(('\\\\', '//')):
-            return 'Error opening file: network and device paths are not allowed.'
+        check = _active_path_policy().validate_read(raw_path)
+        if not check.allowed:
+            if 'UNC network and Windows device paths' in check.reason or 'network or device path' in check.reason:
+                return 'Error opening file: network and device paths are not allowed.'
+            return f'Error opening file: {check.reason}'
+
+        resolved = check.resolved_path
         if not os.path.exists(resolved):
             return f'File not found at path: {resolved}'
         if not os.path.isfile(resolved):
@@ -101,11 +156,12 @@ def _open_file(path):
 )
 def _write_file(path, content):
     try:
-        path = os.path.expanduser(path)
-        os.makedirs(os.path.dirname(path) if os.path.dirname(path) else '.', exist_ok=True)
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(content)
-        return f'File saved successfully: {path}, Master.'
+        check = _active_path_policy().validate_write(str(path or ''))
+        if not check.allowed:
+            return f'Error writing file: {check.reason}'
+        resolved = check.resolved_path
+        _atomic_write_text(resolved, content, encoding='utf-8')
+        return f'File saved successfully: {resolved}, Master.'
     except Exception as e:
         return f'Error writing file: {str(e)}'
 
@@ -121,27 +177,37 @@ def _write_file(path, content):
                 'properties': {
                     'path': {'type': 'string', 'description': 'Path to the file to modify'},
                     'find_text': {'type': 'string', 'description': 'Existing text block to find'},
-                    'replace_text': {'type': 'string', 'description': 'New text to replace it with'}
+                    'replace_text': {'type': 'string', 'description': 'New text to replace it with'},
+                    'replace_all': {'type': 'boolean', 'description': 'Replace all occurrences instead of only the first (default false)', 'default': False},
+                    'expected_original': {'type': 'string', 'description': 'Optional expected full file content to guard against concurrent edits'}
                 },
                 'required': ['path', 'find_text', 'replace_text']
             }
         }
     },
 )
-def _edit_file(path, find_text, replace_text):
-    """Finds and replaces specific text within a file."""
+def _edit_file(path, find_text, replace_text, replace_all=False, expected_original=None):
+    """Finds and replaces specific text within a file safely with atomic write."""
     try:
-        path = os.path.expanduser(path)
-        if not os.path.exists(path):
-            return f'File not found at path: {path}'
-        with open(path, 'r', encoding='utf-8', errors='replace') as f:
-            content = f.read()
+        check = _active_path_policy().validate_write(str(path or ''))
+        if not check.allowed:
+            return f'Error editing file: {check.reason}'
+        resolved = check.resolved_path
+        if not os.path.exists(resolved):
+            return f'File not found at path: {resolved}'
+        content, enc = _read_text_with_encoding(resolved)
+        if expected_original is not None and content != expected_original:
+            return f'Error editing file: {resolved} changed since it was read (expected_original mismatch).'
         if find_text not in content:
-            return f'The specified target text was not found inside {path}, Master.'
-        new_content = content.replace(find_text, replace_text)
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(new_content)
-        return f'File {path} updated successfully, Master.'
+            return f'The specified target text was not found inside {resolved}, Master.'
+        if replace_all:
+            count = content.count(find_text)
+            new_content = content.replace(find_text, replace_text)
+        else:
+            count = 1
+            new_content = content.replace(find_text, replace_text, 1)
+        _atomic_write_text(resolved, new_content, encoding=enc)
+        return f'File {resolved} updated successfully ({count} replacement(s)), Master.'
     except Exception as e:
         return f'Error editing file: {str(e)}'
 
@@ -166,13 +232,25 @@ def _edit_file(path, find_text, replace_text):
 def _append_file(path, content):
     """Appends content to the end of a file."""
     try:
-        path = os.path.expanduser(path)
-        os.makedirs(os.path.dirname(path) if os.path.dirname(path) else '.', exist_ok=True)
-        with open(path, 'a', encoding='utf-8') as f:
+        check = _active_path_policy().validate_write(str(path or ''))
+        if not check.allowed:
+            return f'Error appending to file: {check.reason}'
+        resolved = check.resolved_path
+        parent = os.path.dirname(resolved)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(resolved, 'a', encoding='utf-8') as f:
             f.write(content + '\n')
-        return f'Appended content to {path}, Master.'
+        return f'Appended content to {resolved}, Master.'
     except Exception as e:
         return f'Error appending to file: {str(e)}'
+
+
+_SKIP_SCAN_DIRS = frozenset({
+    '.git', '.venv', 'venv', 'node_modules', '__pycache__',
+    '.pytest_cache', '.mypy_cache', '.ruff_cache', '.vite', 'dist', 'build',
+    '.ssh', '.gnupg', '.aws', '.kube', 'appdata',
+})
 
 
 @register(
@@ -195,42 +273,40 @@ def _append_file(path, content):
     },
 )
 def _scan_files(directory='.', query='', extension='', max_results=30):
-    """Scans and searches for files matching query and/or extension, resolving drive paths and user folders."""
-    alias_dirs = {
-        'downloads': os.path.expanduser(r'~\Downloads'),
-        'desktop': os.path.expanduser(r'~\Desktop'),
-        'documents': os.path.expanduser(r'~\Documents'),
-        'pictures': os.path.expanduser(r'~\Pictures'),
-        'videos': os.path.expanduser(r'~\Videos'),
-        'home': os.path.expanduser('~'),
-    }
-    clean_dir = directory.lower().strip().replace('/', '\\')
-    target_dir = alias_dirs.get(clean_dir, os.path.expanduser(directory))
+    """Scans and searches for files matching query and/or extension while skipping sensitive folders."""
+    policy = _active_path_policy()
+    raw_dir = str(directory or '.').strip()
+    target_candidate = policy.resolve_directory_alias(raw_dir) if raw_dir != '.' else '.'
+    check = policy.validate_read(target_candidate)
+    if not check.allowed:
+        return f'Error scanning files: {check.reason}'
 
-    if not os.path.exists(target_dir):
-        for drive in [r'C:\\', r'D:\\', r'E:\\']:
-            cand = os.path.join(drive, directory.lstrip('\\/'))
-            if os.path.exists(cand):
-                target_dir = cand
-                break
-
+    target_dir = check.resolved_path
     if not os.path.exists(target_dir):
         return f'Directory not found: {directory}, Master.'
 
     matches = []
-    q_lower = query.lower().strip()
-    ext_lower = extension.lower().strip()
+    q_lower = str(query or '').lower().strip()
+    ext_lower = str(extension or '').lower().strip()
     if ext_lower and not ext_lower.startswith('.'):
         ext_lower = '.' + ext_lower
 
-    for root, dirs, files in os.walk(target_dir):
+    for root, dirs, files in os.walk(target_dir, followlinks=False):
+        dirs[:] = [
+            d for d in dirs
+            if d.lower() not in _SKIP_SCAN_DIRS and not os.path.islink(os.path.join(root, d))
+        ]
         for f in files:
             f_lower = f.lower()
+            if f_lower == '.env' or (f_lower.startswith('.env.') and f_lower not in ('.env.example', '.env.sample', '.env.template')):
+                continue
             if ext_lower and not f_lower.endswith(ext_lower):
                 continue
             if q_lower and q_lower not in f_lower:
                 continue
             full_path = os.path.join(root, f)
+            if not policy.validate_read(full_path).allowed:
+                continue
             try:
                 size = os.path.getsize(full_path)
                 matches.append(f'{f} ({_format_size(size)}) -> {full_path}')
@@ -264,15 +340,19 @@ def _scan_files(directory='.', query='', extension='', max_results=30):
 )
 def _list_directory(path='.'):
     try:
-        path = os.path.expanduser(path)
-        if not os.path.exists(path):
-            cand = os.path.join(r'C:\\', path.lstrip('\\/'))
-            if os.path.exists(cand):
-                path = cand
-        items = os.listdir(path)
+        policy = _active_path_policy()
+        raw_dir = str(path or '.').strip()
+        target_candidate = policy.resolve_directory_alias(raw_dir) if raw_dir != '.' else '.'
+        check = policy.validate_read(target_candidate)
+        if not check.allowed:
+            return f'Error: {check.reason}'
+        resolved = check.resolved_path
+        if not os.path.exists(resolved):
+            return f'Error: Directory not found: {resolved}'
+        items = os.listdir(resolved)
         result = []
-        for item in sorted(items):
-            full = os.path.join(path, item)
+        for item in sorted(items)[:100]:
+            full = os.path.join(resolved, item)
             if os.path.isdir(full):
                 result.append(f'[DIR]  {item}')
             else:

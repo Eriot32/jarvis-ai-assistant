@@ -6,9 +6,9 @@ Each tool module decorates its implementation:
     def _write_file(path, content): ...
 
 Importing jarvis.tools imports every tool module, which fills the registry.
-Every valid registered tool executes automatically in execute_tool(); there is
-no approval step. Validation, exception handling, per-turn budgets, and logging
-still apply.
+All executions pass through `execute_tool()`, which enforces per-turn budgets,
+centralized `PolicyEngine` permission tiers, path protections, Tier 2 human
+approval, and redacted execution audit logging.
 """
 import logging
 import threading
@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from jarvis.observability import log_event
+from jarvis.security.policy import PolicyEngine
 
 logger = logging.getLogger('jarvis.tools.registry')
 
@@ -53,6 +54,12 @@ class ToolBudget:
 
 _BUDGET = ToolBudget(TOOL_TURN_LIMITS)
 begin_turn = _BUDGET.begin_turn
+
+_POLICY_ENGINE = PolicyEngine()
+
+
+def get_policy_engine() -> PolicyEngine:
+    return _POLICY_ENGINE
 
 
 @dataclass(frozen=True)
@@ -101,7 +108,7 @@ def _brief_args(args):
 
 
 def execute_tool(name, args):
-    """Executes a tool by name with arguments and returns a clean result string."""
+    """Executes a tool by name through the centralized PolicyEngine."""
     started = time.monotonic()
     try:
         tool = _REGISTRY.get(name)
@@ -111,12 +118,15 @@ def execute_tool(name, args):
         if not _BUDGET.consume(name):
             logger.info('Per-turn budget used for tool: %s', name)
             return TOOL_BUDGET_REFUSAL
-        args = args if isinstance(args, dict) else {}
-        result = tool.fn(**args)
+        clean_args = args if isinstance(args, dict) else {}
+        result = _POLICY_ENGINE.execute(name, clean_args, tool.fn)
+        res_str = str(result or '')
         log_event(
-            logger, 'tool.call', tool=name, args=_brief_args(args), ok=True,
+            logger, 'tool.call', tool=name, args=_brief_args(clean_args),
+            ok=not res_str.startswith(
+                ('FAILED:', 'Error', 'Permission denied', 'Security policy blocked')),
             ms=round((time.monotonic() - started) * 1000),
-            chars=len(result) if isinstance(result, str) else 0,
+            chars=len(res_str),
         )
         return result
     except Exception as e:

@@ -28,3 +28,6 @@ pywebview==6.2.1
 pythonnet==3.2.1
 # Readable page text for search_web result enrichment and fetch_page.
 trafilatura==2.3.1
+# Browser automation runtime (jarvis/tools/browser.py, imported lazily).
+playwright==1.65.2
+greenlet==3.5.6

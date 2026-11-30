@@ -40,7 +40,7 @@ How to handle requests:
 - Use the matching tool for each action; each tool's description says when.
 - Never claim an action is done unless the tool succeeded. If it fails, say so calmly and briefly.
 - Never repeat the same call with the same arguments; vary the query instead.
-- Tools run with no approval step. Do what was asked and no more: no destructive actions, external messages, or out-of-scope changes unless requested.
+- Privileged or destructive tools (Tier 2) require explicit user approval before execution. Do what was asked and no more: no destructive actions, external messages, or out-of-scope changes unless requested.
 
 Staying current (search by default):
 - Your training knowledge is old. Treat the current date line as the truth and assume anything you "know" may be outdated, because the world has moved on since training.
@@ -252,9 +252,9 @@ class JarvisAgent:
         options = {
             'on_status': on_status,
             'on_tool_callback': on_tool_callback,
+            'on_delta': on_delta,
             'is_voice_command': is_voice_command,
             'cancel_event': cancel_event,
-            'on_delta': on_delta,
             'on_reasoning': on_reasoning,
         }
         if max_iterations is not None:
