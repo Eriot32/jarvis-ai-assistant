@@ -52,6 +52,47 @@ WRAP_UP_THRESHOLD = 2
 MAX_CONSECUTIVE_DUPLICATES = 3
 TOOL_NAMES = {tool['function']['name'] for tool in TOOLS}
 
+# One line per approval mode, phrased so the model cannot read it as permission
+# to skip the gate: only the policy engine decides, and it decides per call.
+_GATE_STATES = {
+    'ask': (
+        'privileged calls pause for the user to approve or deny, so never '
+        'promise one will run until they answer'
+    ),
+    'allow': (
+        'privileged calls run without asking, though it can still block one '
+        'outright'
+    ),
+    'deny': (
+        'privileged calls are refused; say so plainly instead of looking for '
+        'another way to do it'
+    ),
+}
+
+
+def gate_status_message():
+    """Live approval mode for the request about to run.
+
+    Read from config on every call, exactly like PolicyEngine._approval_mode(),
+    so a settings change applies on the next turn without a restart. The
+    controller appends this right before the user turn: earlier turns may hold
+    refusals from a mode that is no longer in force, and a header at the top of
+    a long history does not reliably outweigh them.
+    """
+    try:
+        from jarvis.config import load_config, normalize_approval_mode
+
+        mode = normalize_approval_mode(load_config().get('approval_mode'))
+    except Exception:
+        mode = 'ask'
+    return (
+        f"Live policy gate, for this request only: approval mode is {mode.upper()}. "
+        f"The gate classifies every tool call as it executes, and {_GATE_STATES[mode]}. "
+        'This is current; anything earlier in this conversation about approval '
+        'being denied or blocked is stale. Never pre-refuse a requested action '
+        'because of it: attempt it and report what the gate answers.'
+    )
+
 
 def _requires_filesystem_write(task: str) -> bool:
     """Return True when the user explicitly requests writing/saving a file."""
@@ -155,8 +196,11 @@ class AgentController:
                 {'role': 'system', 'content': build_system_prompt(reply_language)}
             ]
             task_messages += list(agent.conversation_history)
+            gate_notice = gate_status_message()
+            task_messages.append({'role': 'system', 'content': gate_notice})
             task_messages.append({'role': 'user', 'content': model_input})
             logger.debug('agent system prompt:\n%s', task_messages[0]['content'])
+            logger.debug('live gate notice: %s', gate_notice)
 
             executed_calls = set()
             consecutive_duplicates = 0

@@ -797,5 +797,45 @@ class ArgumentNormalizationTests(AgentControllerTestBase):
         self.assertEqual(len(self.tools.calls), 1)
 
 
+class LiveGateNoticeTests(AgentControllerTestBase):
+    """The approval mode is stated at the end of every request, not in the header."""
+
+    def test_notice_is_sent_immediately_before_the_user_turn(self):
+        agent = FakeAgent(script=[plain_msg('On it, Master.')])
+        with mock.patch('jarvis.config.load_config',
+                        return_value={'approval_mode': 'allow'}):
+            self.run_agent(agent, 'run ipconfig')
+
+        sent = agent.llm_calls[0]
+        self.assertEqual(sent[-1], {'role': 'user', 'content': 'run ipconfig'})
+        self.assertEqual(sent[-2]['role'], 'system')
+        self.assertIn('approval mode is ALLOW.', sent[-2]['content'])
+        self.assertIn('stale', sent[-2]['content'])
+
+    def test_notice_is_rebuilt_for_each_turn(self):
+        agent = FakeAgent(script=[plain_msg('First, Master.'),
+                                  plain_msg('Second, Master.')])
+        with mock.patch('jarvis.config.load_config',
+                        return_value={'approval_mode': 'deny'}):
+            self.run_agent(agent, 'kill notepad')
+        with mock.patch('jarvis.config.load_config',
+                        return_value={'approval_mode': 'ask'}):
+            self.run_agent(agent, 'kill notepad')
+
+        first, second = agent.llm_calls
+        self.assertIn('approval mode is DENY.', first[-2]['content'])
+        self.assertIn('approval mode is ASK.', second[-2]['content'])
+        # The newer notice sits after the older turn, closest to the model.
+        self.assertEqual(second[-2]['role'], 'system')
+        self.assertEqual(second[-1], {'role': 'user', 'content': 'kill notepad'})
+
+    def test_notice_is_not_persisted_in_conversation_history(self):
+        agent = FakeAgent(script=[plain_msg('Done, Master.')])
+        self.run_agent(agent, 'hello')
+
+        roles = [m['role'] for m in agent.conversation_history]
+        self.assertEqual(roles, ['user', 'assistant'])
+
+
 if __name__ == '__main__':
     unittest.main()
