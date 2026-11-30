@@ -601,14 +601,14 @@
     min-height: 0;
     min-width: 0;
     width: 100%;
-    max-width: 792px;
-    justify-self: start;
+    max-width: none;
+    justify-self: stretch;
     gap: 8px;
   }
   .workspace[data-view="chat"] .composer {
     width: 100%;
-    max-width: 792px;
-    justify-self: start;
+    max-width: none;
+    justify-self: stretch;
   }
   .workspace[data-view="chat"][data-placement="floating"] .stage-col {
     display: none;
@@ -761,7 +761,7 @@
     border: 1px solid rgba(241, 109, 136, 0.38);
     color: var(--color-danger);
   }
-  .msg-actions { display: flex; justify-content: flex-start; margin-top: 4px; }
+  .msg-actions { display: flex; justify-content: flex-start; gap: 4px; margin-top: 4px; }
   .msg-regen {
     display: inline-flex;
     align-items: center;
@@ -778,6 +778,7 @@
     transition: opacity 140ms ease, color 140ms ease;
   }
   .msg-regen:hover { opacity: 1; color: var(--color-cyan); }
+  .msg-regen.is-active { opacity: 1; color: var(--color-cyan); }
   .msg-regen:focus-visible { opacity: 1; outline: 2px solid var(--color-cyan); outline-offset: 1px; }
   .msg-regen:disabled { opacity: 0.25; cursor: default; }
   .msg-body { min-width: 0; white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.55; }
@@ -1116,6 +1117,12 @@
     color: var(--color-purple-bright);
   }
   .btn-ptt:hover:not(:disabled) { background: rgba(167, 139, 250, 0.26); }
+  .btn-ptt.is-muted {
+    background: transparent;
+    border-color: var(--color-line);
+    color: var(--color-muted);
+  }
+  .btn-ptt.is-muted:hover:not(:disabled) { background: var(--glass-hover); color: var(--color-text); }
   .btn-ptt[aria-busy="true"] > svg { animation: pulse 1s ease-in-out infinite; }
 
   .btn-send {

@@ -147,6 +147,7 @@ export type BackendEvent =
   | { type: 'message_delta'; id: string; text: string }
   | { type: 'message_thinking'; id: string; text: string; done: boolean; tokens?: number | null }
   | { type: 'message_done'; id: string }
+  | { type: 'speech'; id: string | null; active: boolean }
   | { type: 'mic_muted'; muted: boolean }
   | { type: 'placement'; placement: Placement }
   | { type: 'navigate'; view: 'home' | 'chat' }
@@ -158,11 +159,14 @@ export type BackendEvent =
 export interface Backend {
   readonly kind: 'mock' | 'pywebview';
   getInitialState(): Promise<InitialState>;
-  sendMessage(text: string): Promise<OpResult>;
+  sendMessage(text: string, viaVoice?: boolean): Promise<OpResult>;
   stopGeneration(): Promise<OpResult>;
   /** Re-run the instruction behind one reply and drop what followed it. */
   regenerateMessage(messageId?: string): Promise<OpResult>;
   pushToTalk(): Promise<OpResult>;
+  /** Speak a completed reply on demand, stopping whatever was playing. */
+  speakText(text: string, messageId?: string | null): Promise<OpResult>;
+  stopSpeech(): Promise<OpResult>;
   setMicMuted(muted: boolean): Promise<OpResult & { muted: boolean }>;
   testMicrophone(): Promise<OpResult>;
   setSpeaker(name: string): Promise<OpResult>;

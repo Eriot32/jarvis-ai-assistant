@@ -53,6 +53,7 @@ export class MockBackend implements Backend {
   private muted = false;
   private generating = false;
   private cancel = false;
+  private speechTimer: ReturnType<typeof setTimeout> | null = null;
   private activeConversationId: string | null = null;
   private conversations: ConversationDetail[] = [];
   private settings: ServiceSettings = {
@@ -166,7 +167,7 @@ export class MockBackend implements Backend {
     };
   }
 
-  async sendMessage(text: string): Promise<OpResult> {
+  async sendMessage(text: string, _viaVoice = false): Promise<OpResult> {
     const clean = text.trim();
     if (!clean) return { ok: false, message: 'Empty instruction.' };
     if (this.generating) return { ok: false, message: 'A response is already running.' };
@@ -407,6 +408,24 @@ export class MockBackend implements Backend {
     this.emit({ type: 'mic_muted', muted });
     if (!this.generating) this.status(this.restingStatus());
     return { ok: true, message: muted ? 'Microphone muted.' : 'Microphone live.', muted };
+  }
+
+  async speakText(_text: string, messageId?: string | null): Promise<OpResult> {
+    if (this.speechTimer) clearTimeout(this.speechTimer);
+    const id = messageId ?? null;
+    this.emit({ type: 'speech', id, active: true });
+    this.speechTimer = setTimeout(() => {
+      this.speechTimer = null;
+      this.emit({ type: 'speech', id, active: false });
+    }, 2500);
+    return { ok: true, message: 'Speaking.' };
+  }
+
+  async stopSpeech(): Promise<OpResult> {
+    if (this.speechTimer) clearTimeout(this.speechTimer);
+    this.speechTimer = null;
+    this.emit({ type: 'speech', id: null, active: false });
+    return { ok: true, message: 'Speech stopped.' };
   }
 
   async testMicrophone(): Promise<OpResult> {

@@ -36,6 +36,9 @@ export function bindBackend(store: Store, backend: Backend): () => void {
         store.set({ messages: done.filter((m) => m.id !== e.id || m.text || m.thinking) });
         break;
       }
+      case 'speech':
+        store.set({ speakingId: e.active ? e.id : null });
+        break;
       case 'mic_muted':
         store.set({ micMuted: e.muted });
         break;

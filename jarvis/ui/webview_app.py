@@ -9,6 +9,7 @@ and app catalog indexer without modification.
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -61,8 +62,8 @@ class JarvisBridgeAPI:
     def get_initial_state(self):
         return self._app.get_initial_state()
 
-    def send_message(self, text):
-        return self._app.send_message(text)
+    def send_message(self, text, via_voice=False):
+        return self._app.send_message(text, via_voice=via_voice)
 
     def stop_generation(self):
         return self._app.stop_generation()
@@ -72,6 +73,12 @@ class JarvisBridgeAPI:
 
     def push_to_talk(self):
         return self._app.push_to_talk()
+
+    def speak_text(self, text, message_id=None):
+        return self._app.speak_text(text, message_id)
+
+    def stop_speech(self):
+        return self._app.stop_speech()
 
     def set_mic_muted(self, muted):
         return self._app.set_mic_muted(muted)
@@ -401,20 +408,13 @@ class JarvisWebviewApp:
         self._is_busy = False
         self._ptt_busy = False
         self._scan_busy = False
+        self._speech_message_id = None
         self._placement = 'center'
         self._status = 'MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING'
 
         # Resolve initial speaker list and selection (matches legacy MenuBar).
         self._speakers, self._selected_speaker = self._resolve_speakers()
         self.speaker.set_output_device(self._selected_speaker)
-
-        self._messages = [
-            {
-                'id': self._next_id(),
-                'role': 'jarvis',
-                'text': "Hi, Master. I’m here and ready whenever you are.",
-            }
-        ]
 
         # Windows and external subscribers (used by unit tests & smoke probes).
         self._main_window = None
@@ -702,11 +702,11 @@ class JarvisWebviewApp:
         self._emit_conversations_changed()
         return {'ok': True, 'message': 'Conversation deleted.'}
 
-    def send_message(self, text):
+    def send_message(self, text, via_voice=False):
         clean = str(text or '').strip()
         if not clean:
             return {'ok': False, 'message': 'Empty instruction.'}
-        return self._dispatch_instruction(clean, is_voice_command=False)
+        return self._dispatch_instruction(clean, is_voice_command=bool(via_voice))
 
     def _dispatch_instruction(self, text, is_voice_command=False):
         with self._lock:
@@ -717,6 +717,12 @@ class JarvisWebviewApp:
             cancel_event = threading.Event()
             self._agent_cancel = cancel_event
             conv_id = self._active_conversation_id
+
+        # A new turn always silences whatever is still being spoken.
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
 
         if conv_id is None:
             created = self.history.create_conversation(
@@ -814,12 +820,15 @@ class JarvisWebviewApp:
                 state['thinking_done'] = True
                 _emit_thinking(done=True)
             duration = time.time() - start_time
-            self._render_resolution(seq, conv_id, pending_id, response, duration, spoken_response, failed=failed)
+            self._render_resolution(
+                seq, conv_id, pending_id, response, duration, spoken_response,
+                failed=failed, auto_speak=is_voice_command,
+            )
 
         threading.Thread(target=_worker, daemon=True).start()
         return {'ok': True, 'message': 'Sent.', 'conversationId': conv_id}
 
-    def _render_resolution(self, seq, conv_id, pending_id, response, duration, spoken_response=None, failed=False):
+    def _render_resolution(self, seq, conv_id, pending_id, response, duration, spoken_response=None, failed=False, auto_speak=False):
         if not self.task_sequence.is_current(seq):
             return
         formatted = f'{response}  ({duration:.1f}s)'
@@ -847,10 +856,14 @@ class JarvisWebviewApp:
         self._set_status(self._resting_status())
         self._emit_conversations_changed()
         self._emit({'type': 'generating', 'active': False})
-        try:
-            self.speaker.speak_async(spoken_response or response)
-        except Exception:
-            pass
+        if auto_speak and not self.voice_daemon.is_muted:
+            try:
+                self.speaker.speak_async(spoken_response or response)
+                if getattr(self.speaker, 'is_speaking', False):
+                    self._speech_message_id = pending_id
+                    self._emit({'type': 'speech', 'id': pending_id, 'active': True})
+            except Exception:
+                pass
 
     def regenerate_message(self, message_id=None):
         """Re-run the instruction behind one answer, dropping what followed it.
@@ -924,6 +937,10 @@ class JarvisWebviewApp:
 
         if cancel is not None:
             cancel.set()
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
         for pm in pending_msgs:
             try:
                 if pm.get('text'):
@@ -954,10 +971,33 @@ class JarvisWebviewApp:
     # Voice, microphone & speaker controls
     # ------------------------------------------------------------------
 
+    def speak_text(self, text, message_id=None):
+        """Speak one completed reply on demand, whatever the mic state is."""
+        payload = re.sub(r'\s*\(\d+(?:\.\d+)?s\)\s*$', '', str(text or '')).strip()
+        if not payload:
+            return {'ok': False, 'message': 'Nothing to speak.'}
+        try:
+            self.speaker.speak_async(payload)
+        except Exception as exc:
+            return {'ok': False, 'message': f'Could not speak: {exc}'}
+        if getattr(self.speaker, 'is_speaking', False):
+            self._speech_message_id = message_id
+            self._emit({'type': 'speech', 'id': message_id, 'active': True})
+        return {'ok': True, 'message': 'Speaking.'}
+
+    def stop_speech(self):
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
+        return {'ok': True, 'message': 'Speech stopped.'}
+
     def push_to_talk(self):
         with self._lock:
             if self._is_busy or self._ptt_busy:
                 return {'ok': False, 'message': 'Already busy, Master.'}
+            if self.voice_daemon.is_muted:
+                return {'ok': False, 'message': 'Microphone is muted, Master.'}
             self._ptt_busy = True
 
         self._set_status('LISTENING_COMMAND')
@@ -1413,6 +1453,9 @@ class JarvisWebviewApp:
             self._set_status('SPEAKING')
         else:
             self.audio_tap.stop_tts_stream()
+            if self._speech_message_id:
+                self._emit({'type': 'speech', 'id': self._speech_message_id, 'active': False})
+                self._speech_message_id = None
             if not self._is_busy:
                 self._set_status('MIC_MUTED' if self.voice_daemon.is_muted else 'IDLE_LISTENING')
 

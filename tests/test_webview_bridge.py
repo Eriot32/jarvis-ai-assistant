@@ -225,6 +225,16 @@ class WebviewBridgeTest(unittest.TestCase):
         self.assertEqual(state['messages'][1]['role'], 'master')
         self.assertEqual(state['messages'][1]['text'], 'hello jarvis')
         self.assertIn('Certainly, Master. [hello jarvis]', state['messages'][2]['text'])
+        self.assertEqual(self.app.speaker.spoken, [])
+
+    def test_voice_submission_autospeaks_reply(self):
+        done = threading.Event()
+        self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)
+
+        res = self.api.send_message('hello jarvis', via_voice=True)
+        self.assertTrue(res['ok'])
+        self.assertTrue(done.wait(timeout=2.0))
+
         self.assertIn('Certainly, Master.', self.app.speaker.spoken[-1])
 
     def test_thinking_streams_before_the_answer(self):

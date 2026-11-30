@@ -17,10 +17,12 @@ import type {
 
 interface RawPywebviewApi {
   get_initial_state(): Promise<InitialState>;
-  send_message(text: string): Promise<OpResult>;
+  send_message(text: string, viaVoice?: boolean): Promise<OpResult>;
   stop_generation(): Promise<OpResult>;
   regenerate_message(messageId?: string): Promise<OpResult>;
   push_to_talk(): Promise<OpResult>;
+  speak_text(text: string, messageId?: string | null): Promise<OpResult>;
+  stop_speech(): Promise<OpResult>;
   set_mic_muted(muted: boolean): Promise<OpResult & { muted: boolean }>;
   test_microphone(): Promise<OpResult>;
   set_speaker(name: string): Promise<OpResult>;
@@ -87,8 +89,8 @@ export class PywebviewBackend implements Backend {
     return this.api.get_initial_state();
   }
 
-  sendMessage(text: string): Promise<OpResult> {
-    return this.api.send_message(text);
+  sendMessage(text: string, viaVoice?: boolean): Promise<OpResult> {
+    return this.api.send_message(text, !!viaVoice);
   }
 
   stopGeneration(): Promise<OpResult> {
@@ -101,6 +103,14 @@ export class PywebviewBackend implements Backend {
 
   pushToTalk(): Promise<OpResult> {
     return this.api.push_to_talk();
+  }
+
+  speakText(text: string, messageId?: string | null): Promise<OpResult> {
+    return this.api.speak_text(text, messageId ?? null);
+  }
+
+  stopSpeech(): Promise<OpResult> {
+    return this.api.stop_speech();
   }
 
   setMicMuted(muted: boolean): Promise<OpResult & { muted: boolean }> {

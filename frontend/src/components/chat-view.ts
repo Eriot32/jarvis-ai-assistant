@@ -1,6 +1,6 @@
 import { h, icon } from '../dom';
 import { bindCopy, renderMarkdown } from '../markdown';
-import type { ChatMessage } from '../types';
+import type { Backend, ChatMessage } from '../types';
 import type { Store } from '../state/store';
 
 const NEAR_BOTTOM_PX = 90;
@@ -106,7 +106,9 @@ function syncStatusBadge(head: HTMLElement, m: ChatMessage): void {
 }
 
 function createBubble(
+  store: Store,
   m: ChatMessage,
+  backend: Backend,
   onRegenerate?: (id: string) => void,
 ): {
   el: HTMLElement;
@@ -114,6 +116,7 @@ function createBubble(
   body: HTMLElement;
   thinking: ThinkingNode;
   regen?: HTMLButtonElement;
+  speak?: HTMLButtonElement;
 } {
   const who = m.role === 'master' ? 'Master' : m.role === 'system' ? 'System' : 'J.A.R.V.I.S.';
   const head = h(
@@ -128,6 +131,7 @@ function createBubble(
   const body = h('div', { class: 'msg-body' });
   fillBody(body, m);
   let regen: HTMLButtonElement | undefined;
+  let speak: HTMLButtonElement | undefined;
   if (m.role === 'jarvis' && onRegenerate) {
     regen = h(
       'button',
@@ -141,6 +145,14 @@ function createBubble(
     );
     regen.addEventListener('click', () => onRegenerate(m.id));
   }
+  if (m.role === 'jarvis') {
+    speak = h('button', { class: 'msg-regen', type: 'button' }, icon('speaker', 'size-3'));
+    speak.hidden = !!m.pending;
+    speak.addEventListener('click', () => {
+      const active = store.get().speakingId === m.id;
+      void (active ? backend.stopSpeech() : backend.speakText(m.text, m.id)).catch(() => undefined);
+    });
+  }
   const st = m.status || (m.pending ? 'streaming' : 'complete');
   const el = h(
     'article',
@@ -152,14 +164,15 @@ function createBubble(
     head,
     thinking.el,
     body,
-    regen ? h('footer', { class: 'msg-actions' }, regen) : null,
+    regen || speak ? h('footer', { class: 'msg-actions' }, regen ?? null, speak ?? null) : null,
   );
-  return { el, head, body, thinking, regen };
+  return { el, head, body, thinking, regen, speak };
 }
 
 /** Scrollable conversation timeline. In-place streaming updates, smooth auto-scroll. */
 export function createChatView(
   store: Store,
+  backend: Backend,
   onRegenerate?: (id: string) => void,
 ): HTMLElement {
   const list = h('div', { class: 'chat-list' });
@@ -191,6 +204,7 @@ export function createChatView(
       body: HTMLElement;
       thinking: ThinkingNode;
       regen?: HTMLButtonElement;
+      speak?: HTMLButtonElement;
       msg: ChatMessage;
     }
   >();
@@ -209,6 +223,14 @@ export function createChatView(
     syncStatusBadge(node.head, node.msg);
     renderThinking(node.thinking, node.msg);
     if (node.regen) node.regen.disabled = !!node.msg.pending || store.get().isGenerating;
+    if (node.speak) {
+      const active = store.get().speakingId === node.msg.id;
+      node.speak.hidden = !!node.msg.pending;
+      node.speak.replaceChildren(icon(active ? 'stop' : 'speaker', 'size-3'));
+      node.speak.setAttribute('aria-label', active ? 'Stop speaking' : 'Speak this reply');
+      node.speak.title = active ? 'Stop speaking' : 'Speak this reply';
+      node.speak.classList.toggle('is-active', active);
+    }
     fillBody(node.body, node.msg);
   };
 
@@ -235,7 +257,14 @@ export function createChatView(
   };
 
   store.subscribe((s, prev) => {
-    if (s.messages === prev.messages && nodes.size) return;
+    if (s.messages === prev.messages && s.speakingId === prev.speakingId && nodes.size) return;
+    if (s.messages === prev.messages) {
+      if (s.speakingId !== prev.speakingId) {
+        if (prev.speakingId) paint(prev.speakingId);
+        if (s.speakingId) paint(s.speakingId);
+      }
+      return;
+    }
     const stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_BOTTOM_PX;
     const seen = new Set<string>();
     let anchor: Element | null = null;
@@ -246,7 +275,7 @@ export function createChatView(
       const cached = nodes.get(m.id);
       let el: HTMLElement;
       if (!cached) {
-        const created = createBubble(m, onRegenerate);
+        const created = createBubble(store, m, backend, onRegenerate);
         el = created.el;
         nodes.set(m.id, {
           el,
@@ -254,6 +283,7 @@ export function createChatView(
           body: created.body,
           thinking: created.thinking,
           regen: created.regen,
+          speak: created.speak,
           msg: m,
         });
         addedNew = true;
