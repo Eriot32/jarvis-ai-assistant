@@ -109,13 +109,11 @@ function createBubble(
   store: Store,
   m: ChatMessage,
   backend: Backend,
-  onRegenerate?: (id: string) => void,
 ): {
   el: HTMLElement;
   head: HTMLElement;
   body: HTMLElement;
   thinking: ThinkingNode;
-  regen?: HTMLButtonElement;
   speak?: HTMLButtonElement;
 } {
   const who = m.role === 'master' ? 'Master' : m.role === 'system' ? 'System' : 'J.A.R.V.I.S.';
@@ -130,27 +128,19 @@ function createBubble(
   renderThinking(thinking, m);
   const body = h('div', { class: 'msg-body' });
   fillBody(body, m);
-  let regen: HTMLButtonElement | undefined;
   let speak: HTMLButtonElement | undefined;
-  if (m.role === 'jarvis' && onRegenerate) {
-    regen = h(
-      'button',
-      {
-        class: 'msg-regen',
-        type: 'button',
-        'aria-label': 'Regenerate this reply',
-        title: 'Regenerate this reply',
-      },
-      icon('refresh', 'size-3'),
-    );
-    regen.addEventListener('click', () => onRegenerate(m.id));
-  }
   if (m.role === 'jarvis') {
     speak = h('button', { class: 'msg-regen', type: 'button' }, icon('speaker', 'size-3'));
     speak.hidden = !!m.pending;
     speak.addEventListener('click', () => {
       const active = store.get().speakingId === m.id;
-      void (active ? backend.stopSpeech() : backend.speakText(m.text, m.id)).catch(() => undefined);
+      if (active) {
+        void backend.stopSpeech().catch(() => undefined);
+        return;
+      }
+      // Read the text at click time: streaming replaces the message object.
+      const live = store.get().messages.find((x) => x.id === m.id);
+      void backend.speakText(live?.text ?? m.text, m.id).catch(() => undefined);
     });
   }
   const st = m.status || (m.pending ? 'streaming' : 'complete');
@@ -164,17 +154,13 @@ function createBubble(
     head,
     thinking.el,
     body,
-    regen || speak ? h('footer', { class: 'msg-actions' }, regen ?? null, speak ?? null) : null,
+    speak ? h('footer', { class: 'msg-actions' }, speak) : null,
   );
-  return { el, head, body, thinking, regen, speak };
+  return { el, head, body, thinking, speak };
 }
 
 /** Scrollable conversation timeline. In-place streaming updates, smooth auto-scroll. */
-export function createChatView(
-  store: Store,
-  backend: Backend,
-  onRegenerate?: (id: string) => void,
-): HTMLElement {
+export function createChatView(store: Store, backend: Backend): HTMLElement {
   const list = h('div', { class: 'chat-list' });
   const empty = h(
     'div',
@@ -203,7 +189,6 @@ export function createChatView(
       head: HTMLElement;
       body: HTMLElement;
       thinking: ThinkingNode;
-      regen?: HTMLButtonElement;
       speak?: HTMLButtonElement;
       msg: ChatMessage;
     }
@@ -222,7 +207,6 @@ export function createChatView(
     node.el.dataset.status = st;
     syncStatusBadge(node.head, node.msg);
     renderThinking(node.thinking, node.msg);
-    if (node.regen) node.regen.disabled = !!node.msg.pending || store.get().isGenerating;
     if (node.speak) {
       const active = store.get().speakingId === node.msg.id;
       node.speak.hidden = !!node.msg.pending;
@@ -281,14 +265,13 @@ export function createChatView(
       const cached = nodes.get(m.id);
       let el: HTMLElement;
       if (!cached) {
-        const created = createBubble(store, m, backend, onRegenerate);
+        const created = createBubble(store, m, backend);
         el = created.el;
         nodes.set(m.id, {
           el,
           head: created.head,
           body: created.body,
           thinking: created.thinking,
-          regen: created.regen,
           speak: created.speak,
           msg: m,
         });

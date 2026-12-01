@@ -195,8 +195,6 @@ export interface Backend {
   getInitialState(): Promise<InitialState>;
   sendMessage(text: string, viaVoice?: boolean): Promise<OpResult>;
   stopGeneration(): Promise<OpResult>;
-  /** Re-run the instruction behind one reply and drop what followed it. */
-  regenerateMessage(messageId?: string): Promise<OpResult>;
   pushToTalk(): Promise<OpResult>;
   /** Speak a completed reply on demand, stopping whatever was playing. */
   speakText(text: string, messageId?: string | null): Promise<OpResult>;

@@ -301,29 +301,6 @@ export class MockBackend implements Backend {
     return { ok: true, message: 'Stopped.' };
   }
 
-  async regenerateMessage(messageId?: string): Promise<OpResult> {
-    if (this.generating) return { ok: false, message: 'Wait for this reply to finish first.' };
-    const conv = this.conversations.find((c) => c.id === this.activeConversationId);
-    if (!conv) return { ok: false, message: 'Nothing to regenerate.' };
-    const target = messageId
-      ? conv.messages.findIndex((m) => m.id === messageId)
-      : conv.messages.length - 1;
-    if (target < 0) return { ok: false, message: 'That message is no longer here.' };
-    let index = target;
-    while (index >= 0 && conv.messages[index].role !== 'master') index -= 1;
-    if (index < 0) return { ok: false, message: 'Nothing to regenerate.' };
-    const prompt = conv.messages[index].text;
-    conv.messages = conv.messages.slice(0, index);
-    this.saveHistory();
-    this.emit({
-      type: 'conversation_loaded',
-      conversationId: conv.id,
-      messages: conv.messages,
-      view: 'chat',
-    });
-    return this.sendMessage(prompt);
-  }
-
   async createConversation(): Promise<OpResult & { conversationId?: string | null; messages?: ChatMessage[] }> {
     if (this.generating) await this.stopGeneration();
     this.activeConversationId = null;

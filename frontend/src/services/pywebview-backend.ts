@@ -21,7 +21,6 @@ interface RawPywebviewApi {
   get_initial_state(): Promise<InitialState>;
   send_message(text: string, viaVoice?: boolean): Promise<OpResult>;
   stop_generation(): Promise<OpResult>;
-  regenerate_message(messageId?: string): Promise<OpResult>;
   push_to_talk(): Promise<OpResult>;
   speak_text(text: string, messageId?: string | null): Promise<OpResult>;
   stop_speech(): Promise<OpResult>;
@@ -105,10 +104,6 @@ export class PywebviewBackend implements Backend {
 
   stopGeneration(): Promise<OpResult> {
     return this.api.stop_generation();
-  }
-
-  regenerateMessage(messageId?: string): Promise<OpResult> {
-    return this.api.regenerate_message(messageId);
   }
 
   pushToTalk(): Promise<OpResult> {
