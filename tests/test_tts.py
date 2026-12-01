@@ -78,6 +78,12 @@ class CleanForSpeechTests(unittest.TestCase):
     def test_currency_is_not_mistaken_for_math(self):
         self.assertIn('$5', clean_for_speech('It costs $5 today.', 'en'))
 
+    def test_name_is_spoken_as_silfi(self):
+        cleaned = clean_for_speech('This is S1LF1, your assistant.', 'en')
+        self.assertIn('SILFI', cleaned)
+        self.assertNotIn('S1LF1', cleaned)
+        self.assertNotIn('s1lf1', cleaned.lower())
+
     def test_numbers_are_left_readable(self):
         cleaned = clean_for_speech('Set it to 3.5 seconds on 2 devices.', 'en')
         self.assertIn('3.5', cleaned)

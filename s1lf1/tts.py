@@ -142,6 +142,9 @@ def clean_for_speech(text, language=None):
     notice = CODE_IN_CHAT.get(lang, CODE_IN_CHAT['en'])
 
     cleaned = str(text)
+    # Pronounce the name as the acronym expansion sounds: S1LF1 = SILFI.
+    cleaned = cleaned.replace('S1LF1', 'SILFI').replace('s1lf1', 'silfi')
+
     cleaned = _CODE_FENCE.sub(f' {notice} ', cleaned)
     cleaned = _IMAGE.sub(' ', cleaned)
     cleaned = _MARKDOWN_LINK.sub(r'\1', cleaned)
