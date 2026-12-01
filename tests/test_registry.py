@@ -5,7 +5,7 @@ import unittest
 from tests._platform import ensure_winreg_stub
 ensure_winreg_stub()
 
-from jarvis.tools import TOOLS, get_tool
+from s1lf1.tools import TOOLS, get_tool
 
 
 class ToolRegistryTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertIsNotNone(get_tool("play_youtube"))
 
     def test_every_tool_has_a_name_schema_and_fn(self):
-        from jarvis.tools import all_tools
+        from s1lf1.tools import all_tools
         for tool in all_tools():
             self.assertTrue(tool.name, tool)
             self.assertIn("function", tool.schema, tool.name)

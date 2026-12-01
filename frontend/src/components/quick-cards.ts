@@ -1,4 +1,4 @@
-import { h, icon } from '../dom';
+﻿import { h, icon } from '../dom';
 import type { Backend } from '../types';
 import { withBusy } from './toast';
 
@@ -65,7 +65,7 @@ export function createQuickCards(backend: Backend): HTMLElement {
   const cardScan = makeCard(
     'apps',
     'Scan My Apps',
-    'Refresh the desktop catalog so Jarvis can launch apps by name.',
+    'Refresh the desktop catalog so s1lf1 can launch apps by name.',
     'Scan apps',
     'Scan installed apps',
     (btn) => void withBusy(btn, () => backend.scanApps()),
@@ -73,3 +73,4 @@ export function createQuickCards(backend: Backend): HTMLElement {
 
   return h('section', { class: 'quick-cards', 'aria-label': 'Quick actions' }, cardMic, cardVoice, cardScan);
 }
+

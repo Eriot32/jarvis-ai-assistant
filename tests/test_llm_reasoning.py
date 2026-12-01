@@ -16,9 +16,9 @@ All clients are fakes; nothing touches the network.
 import unittest
 from types import SimpleNamespace
 
-from jarvis.llm.base import Usage
-from jarvis.llm.providers.openai import OpenAIProvider
-from jarvis.llm.providers.openai_compat import OpenAICompatProvider
+from s1lf1.llm.base import Usage
+from s1lf1.llm.providers.openai import OpenAIProvider
+from s1lf1.llm.providers.openai_compat import OpenAICompatProvider
 
 
 class FakeCompatProvider(OpenAICompatProvider):

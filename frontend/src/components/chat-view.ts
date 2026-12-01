@@ -1,4 +1,4 @@
-import { h, icon } from '../dom';
+﻿import { h, icon } from '../dom';
 import { bindCopy, renderMarkdown } from '../markdown';
 import type { Backend, ChatMessage } from '../types';
 import type { Store } from '../state/store';
@@ -21,7 +21,7 @@ function setThinkingOpen(node: ThinkingNode, open: boolean): void {
 }
 
 function createThinking(): ThinkingNode {
-  const label = h('span', { class: 'thinking-label' }, 'Thinking…');
+  const label = h('span', { class: 'thinking-label' }, 'Thinkingâ€¦');
   const pre = h('pre', { class: 'thinking-text' });
   const head = h(
     'button',
@@ -51,7 +51,7 @@ function renderThinking(node: ThinkingNode, m: ChatMessage): void {
   const live = !m.thinkingDone;
   node.el.classList.toggle('is-live', live);
   const label = live
-    ? 'Thinking…'
+    ? 'Thinkingâ€¦'
     : m.thinkingTokens
       ? `Thought for ~${m.thinkingTokens} tokens`
       : 'Thought process';
@@ -64,11 +64,11 @@ function fillBody(body: HTMLElement, m: ChatMessage): void {
   if (m.pending && !m.text && !m.thinking) {
     body.replaceChildren(
       h('span', { class: 'typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
-      h('span', { class: 'msg-pending' }, 'J.A.R.V.I.S. is thinking…'),
+      h('span', { class: 'msg-pending' }, 'S1LF1 is thinkingâ€¦'),
     );
     return;
   }
-  if (m.role === 'jarvis') {
+  if (m.role === 's1lf1') {
     // Preserve active "Copied" button feedback on earlier code blocks while subsequent paragraphs stream
     const copiedIndices = new Set<number>();
     body.querySelectorAll<HTMLElement>('.code-block button.copy-btn').forEach((btn, idx) => {
@@ -116,11 +116,11 @@ function createBubble(
   thinking: ThinkingNode;
   speak?: HTMLButtonElement;
 } {
-  const who = m.role === 'master' ? 'Master' : m.role === 'system' ? 'System' : 'J.A.R.V.I.S.';
+  const who = m.role === 'master' ? 'Master' : m.role === 'system' ? 'System' : 'S1LF1';
   const head = h(
     'header',
     { class: 'msg-who' },
-    m.role === 'jarvis' ? icon('spark', 'size-3') : null,
+    m.role === 's1lf1' ? icon('spark', 'size-3') : null,
     h('span', { class: 'msg-who-name' }, who),
   );
   syncStatusBadge(head, m);
@@ -129,7 +129,7 @@ function createBubble(
   const body = h('div', { class: 'msg-body' });
   fillBody(body, m);
   let speak: HTMLButtonElement | undefined;
-  if (m.role === 'jarvis') {
+  if (m.role === 's1lf1') {
     speak = h('button', { class: 'msg-regen', type: 'button' }, icon('speaker', 'size-3'));
     speak.hidden = !!m.pending;
     speak.addEventListener('click', () => {
@@ -287,7 +287,7 @@ export function createChatView(store: Store, backend: Backend): HTMLElement {
           cached.msg.thinkingTokens !== m.thinkingTokens;
         cached.msg = m;
         if (changed) {
-          if (m.role === 'jarvis' && m.pending) {
+          if (m.role === 's1lf1' && m.pending) {
             schedule(m.id);
           } else {
             queued.delete(m.id);
@@ -324,3 +324,4 @@ export function createChatView(store: Store, backend: Backend): HTMLElement {
 
   return h('section', { class: 'chat', 'aria-label': 'Conversation' }, scroller);
 }
+

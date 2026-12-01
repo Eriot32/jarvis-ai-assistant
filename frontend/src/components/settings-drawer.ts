@@ -1,4 +1,4 @@
-import { h, icon } from '../dom';
+﻿import { h, icon } from '../dom';
 import type {
   AppearanceSettings,
   ApprovalMode,
@@ -81,7 +81,7 @@ export function createSettingsDrawer(
     type: 'url',
     autocomplete: 'off',
     spellcheck: 'false',
-    placeholder: 'Optional — leave blank for the provider default',
+    placeholder: 'Optional â€” leave blank for the provider default',
   });
   const language = h('select', { id: 'set-language', class: 'select w-full' });
   const langStatusBadge = h('span', { class: 'settings-badge is-saved', hidden: true, 'data-status': 'language-saved' }, 'Saved');
@@ -174,7 +174,7 @@ export function createSettingsDrawer(
     store.set({ appearance: clean });
     void backend.previewAppearance(clean).catch(() => null);
     if (persist) {
-      appearanceBadge.textContent = 'Saving…';
+      appearanceBadge.textContent = 'Savingâ€¦';
       if (saveTimer) clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
         void backend
@@ -448,7 +448,7 @@ export function createSettingsDrawer(
     h(
       'div',
       { class: 'card-head' },
-      h('h3', { class: 'card-title' }, 'Appearance · Window Background'),
+      h('h3', { class: 'card-title' }, 'Appearance Â· Window Background'),
       appearanceBadge,
     ),
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Presets'), presetGrid),
@@ -558,7 +558,7 @@ export function createSettingsDrawer(
       'p',
       { class: 'field-help', id: `set-${providerId}-help` },
       h('a', { href: linkHref, target: '_blank', rel: 'noreferrer noopener' }, 'Get free key'),
-      ' — stored in Windows Credential Manager, never in config.json.',
+      ' â€” stored in Windows Credential Manager, never in config.json.',
     );
     const payload = (value: string | null) =>
       providerId === 'tavily' ? { tavily: value } : { serper: value };
@@ -568,7 +568,7 @@ export function createSettingsDrawer(
       badge.textContent = isSet ? 'Set' : 'Not set';
       badge.classList.toggle('is-saved', isSet);
       btnRemoveKey.hidden = !isSet;
-      input.placeholder = isSet ? '•••••••• stored — type to replace' : 'Paste your key';
+      input.placeholder = isSet ? 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢ stored â€” type to replace' : 'Paste your key';
       refreshSearchHint();
     };
     searchSetters[providerId] = setStatus;
@@ -587,7 +587,7 @@ export function createSettingsDrawer(
       if (res?.ok) setStatus(res.searchKeys?.[providerId]);
     });
     btnTestKey.addEventListener('click', async () => {
-      line.textContent = 'Testing…';
+      line.textContent = 'Testingâ€¦';
       line.className = 'conn-line is-busy';
       const res = await withBusy(btnTestKey, () => backend.testSearchKey(providerId), { silentOk: true });
       line.textContent = res?.message ?? 'Test failed.';
@@ -613,7 +613,7 @@ export function createSettingsDrawer(
     'section',
     { class: 'card search-card' },
     h('div', { class: 'card-head' }, h('h3', { class: 'card-title' }, 'Web search')),
-    h('p', { class: 'card-text' }, 'Optional. Jarvis uses keyless search when these are empty.'),
+    h('p', { class: 'card-text' }, 'Optional. s1lf1 uses keyless search when these are empty.'),
     searchKeyField('tavily', 'Tavily API key', 'https://app.tavily.com'),
     searchKeyField('serper', 'Serper API key', 'https://serper.dev'),
     noSearchKeyHint,
@@ -691,7 +691,7 @@ export function createSettingsDrawer(
         'section',
         { class: 'card' },
         h('h3', { class: 'card-title' }, 'Apps'),
-        h('p', { class: 'card-text' }, 'Index installed apps so Jarvis can open them by name.'),
+        h('p', { class: 'card-text' }, 'Index installed apps so s1lf1 can open them by name.'),
         h('div', { class: 'btn-row' }, btnScan),
       ),
     ),
@@ -703,7 +703,7 @@ export function createSettingsDrawer(
 
   const fill = (s: ServiceSettings) => {
     provider.replaceChildren(
-      h('option', { value: NOT_CONFIGURED }, '— not configured —'),
+      h('option', { value: NOT_CONFIGURED }, 'â€” not configured â€”'),
       ...s.providers.map((p) => h('option', { value: p.id }, p.label)),
     );
     provider.value = s.provider || NOT_CONFIGURED;
@@ -723,12 +723,12 @@ export function createSettingsDrawer(
     const updateKeyHint = () => {
       const sel = s.providers.find((p) => p.id === provider.value);
       const stored = sel ? !!sel.hasKey : s.hasApiKey;
-      key.placeholder = stored ? '•••••••• stored — type to replace' : 'Paste your API key';
+      key.placeholder = stored ? 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢ stored â€” type to replace' : 'Paste your API key';
       syncDirtyUi();
     };
     updateKeyHint();
     provider.onchange = updateKeyHint;
-    keyHelp.textContent = 'Stored in Windows Credential Manager — never in config.json.';
+    keyHelp.textContent = 'Stored in Windows Credential Manager â€” never in config.json.';
     dataDir.textContent = s.dataDir;
     syncSearchKeys(s.searchKeys);
     syncApprovalUi(s.approvalMode);
@@ -752,7 +752,7 @@ export function createSettingsDrawer(
   });
   btnTest.addEventListener('click', async () => {
     store.set({ connection: 'testing' });
-    connLine.textContent = 'Testing connection…';
+    connLine.textContent = 'Testing connectionâ€¦';
     connLine.className = 'conn-line is-busy';
     const res = await withBusy(btnTest, () => backend.testConnection(collect()), { silentOk: true });
     store.set({ connection: res?.ok ? 'connected' : 'error' });
@@ -852,3 +852,4 @@ export function createSettingsDrawer(
 
   return { el, open: () => void open(), close: requestClose };
 }
+

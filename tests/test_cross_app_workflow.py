@@ -9,19 +9,19 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from jarvis.agent import JarvisAgent
-from jarvis.security.approval import ApprovalManager
-from jarvis.security.audit import AuditLogger
-from jarvis.security.policy import PermissionTier, PolicyEngine, classify_tool_call
-from jarvis.tools.registry import get_policy_engine
-from jarvis.workflow import CrossAppWorkflow, WorkflowStep
+from s1lf1.agent import S1LF1Agent
+from s1lf1.security.approval import ApprovalManager
+from s1lf1.security.audit import AuditLogger
+from s1lf1.security.policy import PermissionTier, PolicyEngine, classify_tool_call
+from s1lf1.tools.registry import get_policy_engine
+from s1lf1.workflow import CrossAppWorkflow, WorkflowStep
 
 
 class CrossAppWorkflowTests(unittest.TestCase):
     """Covers browser->app->filesystem coordination, isolation, security, failure, and cleanup."""
 
     def setUp(self):
-        self.temp_dir = tempfile.mkdtemp(prefix='jarvis_wf_test_')
+        self.temp_dir = tempfile.mkdtemp(prefix='s1lf1_wf_test_')
         get_policy_engine().set_execution_context(conversation_id='conv-wf-1')
 
     def tearDown(self):
@@ -147,8 +147,8 @@ class CrossAppWorkflowTests(unittest.TestCase):
         self.assertEqual(classify_tool_call('run_cross_app_workflow', {}).tier, PermissionTier.REVERSIBLE_ACTION)
 
         # Tools are always available; the model decides when to call one
-        with patch('jarvis.agent.Memory'), patch('jarvis.agent.set_memory'):
-            ag = JarvisAgent(api_key='k', base_url='https://example.com/v1', model='m')
+        with patch('s1lf1.agent.Memory'), patch('s1lf1.agent.set_memory'):
+            ag = S1LF1Agent(api_key='k', base_url='https://example.com/v1', model='m')
             ag._provider = object()
             ag.configured = True
         tc = SimpleNamespace(id='c1', name='run_cross_app_workflow', arguments='{"objective":"x","steps":[]}')
@@ -158,7 +158,7 @@ class CrossAppWorkflowTests(unittest.TestCase):
         ])
         spy = []
         with patch.object(ag, '_create_chat_completion', side_effect=lambda *a, **kw: next(resps)), \
-             patch('jarvis.agent_controller.execute_tool', side_effect=lambda n, a: spy.append(n) or 'RAN'):
+             patch('s1lf1.agent_controller.execute_tool', side_effect=lambda n, a: spy.append(n) or 'RAN'):
             reply = ag.process('Run workflow')
         self.assertEqual(spy, ['run_cross_app_workflow'])
         self.assertIn('Workflow started.', reply)
@@ -167,7 +167,7 @@ class CrossAppWorkflowTests(unittest.TestCase):
 
     def test_max_steps_exceeded_rejected(self):
         """Workflow with >MAX_WORKFLOW_STEPS is rejected at construction."""
-        from jarvis.workflow import MAX_WORKFLOW_STEPS
+        from s1lf1.workflow import MAX_WORKFLOW_STEPS
         too_many = [WorkflowStep(f's{i}', 'get_datetime') for i in range(MAX_WORKFLOW_STEPS + 1)]
         with self.assertRaises(ValueError):
             CrossAppWorkflow(objective='too many', steps=too_many, executor=lambda n, a: 'OK')
@@ -183,7 +183,7 @@ class CrossAppWorkflowTests(unittest.TestCase):
             fake_clock[0] += 10.0  # Each step "takes" 10s
             return 'OK'
 
-        with patch('jarvis.workflow.time') as mock_time:
+        with patch('s1lf1.workflow.time') as mock_time:
             mock_time.monotonic = lambda: fake_clock[0]
             mock_time.time = lambda: fake_clock[0]
             wf = CrossAppWorkflow(
@@ -202,13 +202,13 @@ class CrossAppWorkflowTests(unittest.TestCase):
 
     def test_empty_steps_raises_in_tool(self):
         """The registered tool rejects empty steps list."""
-        from jarvis.tools.workflow import run_cross_app_workflow
+        from s1lf1.tools.workflow import run_cross_app_workflow
         result = run_cross_app_workflow(objective='empty', steps=[])
         self.assertIn('FAILED', result)
 
     def test_nested_workflow_blocked(self):
         """The registered tool prevents nested run_cross_app_workflow calls."""
-        from jarvis.tools.workflow import run_cross_app_workflow
+        from s1lf1.tools.workflow import run_cross_app_workflow
         result = run_cross_app_workflow(
             objective='nested',
             steps=[{'name': 'nest', 'tool': 'run_cross_app_workflow', 'args': {}}],
@@ -345,7 +345,7 @@ class CrossAppWorkflowTests(unittest.TestCase):
 
     def test_multiple_failure_prefixes(self):
         """All recognized failure prefixes trigger step failure."""
-        from jarvis.workflow import _FAILURE_PREFIXES
+        from s1lf1.workflow import _FAILURE_PREFIXES
         for prefix in _FAILURE_PREFIXES:
             with self.subTest(prefix=prefix):
                 def mk_exec(p):
@@ -527,7 +527,7 @@ class FileSaveVerificationTests(unittest.TestCase):
     CrossAppWorkflow must independently verify filesystem writes."""
 
     def setUp(self):
-        self.temp_dir = tempfile.mkdtemp(prefix='jarvis_wf_filesave_')
+        self.temp_dir = tempfile.mkdtemp(prefix='s1lf1_wf_filesave_')
         get_policy_engine().set_execution_context(conversation_id='conv-wf-fs1')
 
     def tearDown(self):
@@ -768,9 +768,9 @@ class FileSaveVerificationTests(unittest.TestCase):
 
     def test_11_registered_tool_prefixes_failed_on_unverified_write(self):
         """run_cross_app_workflow prefixes FAILED: when a write step is not verified."""
-        from jarvis.tools.workflow import run_cross_app_workflow
+        from s1lf1.tools.workflow import run_cross_app_workflow
         target = os.path.join(self.temp_dir, 'never_created.txt')
-        with patch('jarvis.tools.registry.execute_tool', return_value=f'File saved successfully: {target}, Master.'):
+        with patch('s1lf1.tools.registry.execute_tool', return_value=f'File saved successfully: {target}, Master.'):
             out = run_cross_app_workflow(
                 objective='Save report',
                 steps=[{'name': 'save', 'tool': 'write_file', 'args': {'path': target, 'content': 'hello'}}],

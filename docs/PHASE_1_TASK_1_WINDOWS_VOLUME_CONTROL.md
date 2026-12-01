@@ -1,14 +1,14 @@
-# Phase 1 / Task 1 — Reliable Windows System Master Volume Control
+﻿# Phase 1 / Task 1 â€” Reliable Windows System Master Volume Control
 
 ## 1. Confirmed Original Root Cause
-- `jarvis/tools/system.py` (`_set_volume`) spawned a `powershell` subprocess on every call, compiling inline C# via `Add-Type` with an incomplete `IAudioEndpointVolume` COM vtable (`_0()`..`_3()`).
+- `s1lf1/tools/system.py` (`_set_volume`) spawned a `powershell` subprocess on every call, compiling inline C# via `Add-Type` with an incomplete `IAudioEndpointVolume` COM vtable (`_0()`..`_3()`).
 - It returned `"Audio master volume adjusted to {val}%, Master."` without ever reading back `GetMasterVolumeLevelScalar()` or `GetMute()`.
 - Relative adjustments (`up` / `down`) used `win32api.keybd_event(VK_VOLUME_UP/DOWN)` rather than reading the actual baseline volume.
 - There was no `get_volume` tool and no `mute` / `unmute` support in the schema.
 
 ## 2. Previous vs. New Implementation
 - **Previous:** PowerShell + `Add-Type` C# COM interop + `keybd_event` + no read-back.
-- **New:** Native Windows Core Audio via `comtypes` in `jarvis/tools/audio.py` (`IMMDeviceEnumerator` -> `IMMDevice` -> `IAudioEndpointVolume` + `IPropertyStore`), with fresh default-endpoint lookup on every call and mandatory read-back verification.
+- **New:** Native Windows Core Audio via `comtypes` in `s1lf1/tools/audio.py` (`IMMDeviceEnumerator` -> `IMMDevice` -> `IAudioEndpointVolume` + `IPropertyStore`), with fresh default-endpoint lookup on every call and mandatory read-back verification.
 
 ## 3. Windows Core Audio Architecture
 - `IMMDeviceEnumerator.GetDefaultAudioEndpoint(eRender=0, eConsole=0)` (fallback `eMultimedia=1`).
@@ -24,16 +24,16 @@
 - **`set_volume(action='set', level=None, delta=None)`** (Tier 1 `REVERSIBLE_ACTION`): supports `set`, `increase`, `decrease`, `mute`, `unmute`.
 
 ## 6. Modified Files
-- `jarvis/tools/audio.py` (new)
-- `jarvis/tools/system.py`
-- `jarvis/security/policy.py`
+- `s1lf1/tools/audio.py` (new)
+- `s1lf1/tools/system.py`
+- `s1lf1/security/policy.py`
 - `tests/test_system.py`
 - `tests/test_tool_routing.py`
 - `docs/PHASE_1_TASK_1_WINDOWS_VOLUME_CONTROL.md` (new)
 
 ## 7. Unit Test Results
 - `python3 -m unittest tests.test_system tests.test_tool_routing -v`: all volume & routing tests passing.
-- `python3 -m compileall -q jarvis tests`: exit 0.
+- `python3 -m compileall -q s1lf1 tests`: exit 0.
 - `npm --prefix frontend run build`: exit 0.
 
 ## 8. Real Windows Volume & Performance Measurements
@@ -46,3 +46,4 @@
 
 ## 9. Remaining Limitations
 - Live chat UI natural-language test through `python3 main.py --no-voice` was not run in this headless session (only direct `execute_tool` + Core Audio hardware verification).
+

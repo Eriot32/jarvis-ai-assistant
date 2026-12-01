@@ -10,9 +10,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from jarvis import config as config_module
-from jarvis.llm.credentials import CredentialStoreError
-from jarvis.llm.manager import apply_settings
+from s1lf1 import config as config_module
+from s1lf1.llm.credentials import CredentialStoreError
+from s1lf1.llm.manager import apply_settings
 
 
 class FakeStore:
@@ -57,7 +57,7 @@ class ApplySettingsTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('api key', msg.lower())
 
-    @mock.patch('jarvis.llm.manager.save_config')
+    @mock.patch('s1lf1.llm.manager.save_config')
     def test_saves_key_to_store_and_config(self, save_mock):
         config = make_config()
         store = FakeStore()
@@ -72,7 +72,7 @@ class ApplySettingsTest(unittest.TestCase):
         self.assertEqual(config['api_key'], '')  # plaintext cleared
         save_mock.assert_called_once_with(config)
 
-    @mock.patch('jarvis.llm.manager.save_config')
+    @mock.patch('s1lf1.llm.manager.save_config')
     def test_uses_stored_key_when_entry_blank(self, save_mock):
         config = make_config()
         store = FakeStore(keys={'openai': 'stored-key'})
@@ -91,7 +91,7 @@ class ApplySettingsTest(unittest.TestCase):
         self.assertEqual(config['api_key'], 'legacy-plaintext')
         self.assertEqual(config['provider'], '')
 
-    @mock.patch('jarvis.llm.manager.save_config')
+    @mock.patch('s1lf1.llm.manager.save_config')
     def test_base_url_optional(self, save_mock):
         config = make_config()
         ok, _ = apply_settings(config, FakeStore(), 'groq', 'm', '  ', 'k')

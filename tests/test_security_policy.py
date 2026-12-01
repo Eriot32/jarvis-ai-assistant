@@ -22,17 +22,17 @@ from unittest import mock
 from tests._platform import ensure_winreg_stub
 ensure_winreg_stub()
 
-from jarvis.tools import TOOLS, execute_tool, registry
-from jarvis.security.policy import (
+from s1lf1.tools import TOOLS, execute_tool, registry
+from s1lf1.security.policy import (
     DEFAULT_APPROVAL_TIMEOUT_SECONDS,
     PermissionTier,
     PolicyEngine,
     classify_tool_call,
     TOOL_BASE_TIERS,
 )
-from jarvis.security.paths import PathPolicy
-from jarvis.security.approval import ApprovalManager
-from jarvis.security.audit import AuditLogger
+from s1lf1.security.paths import PathPolicy
+from s1lf1.security.approval import ApprovalManager
+from s1lf1.security.audit import AuditLogger
 
 
 class TierClassificationTests(unittest.TestCase):
@@ -126,7 +126,7 @@ class FilesystemProtectionTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.workspace = os.path.join(self._tmp.name, 'workspace')
-        self.fake_app = os.path.join(self._tmp.name, 'jarvis_app')
+        self.fake_app = os.path.join(self._tmp.name, 's1lf1_app')
         self.fake_data = os.path.join(self.fake_app, 'data')
         self.fake_home = os.path.join(self._tmp.name, 'user_home')
         os.makedirs(self.workspace, exist_ok=True)
@@ -376,8 +376,8 @@ class ApprovalAndAuditEngineTests(unittest.TestCase):
                 self.assertIn(required_field, rec)
 
     def test_agent_controller_enforces_policy_against_prompt_injection_chain(self):
-        from jarvis.agent_controller import AgentController
-        from jarvis.llm.base import LLMResponse, ToolCall
+        from s1lf1.agent_controller import AgentController
+        from s1lf1.llm.base import LLMResponse, ToolCall
 
         env_file = os.path.join(self.workspace, '.env')
         Path(env_file).write_text('OPENAI_API_KEY=sk-live-secret-999999999999', encoding='utf-8')

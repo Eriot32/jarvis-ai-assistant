@@ -5,17 +5,17 @@ import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
-from jarvis.agent import JarvisAgent
-from jarvis.llm.base import LLMResponse, ToolCall
-from jarvis.llm.providers.gemini import GeminiProvider
+from s1lf1.agent import S1LF1Agent
+from s1lf1.llm.base import LLMResponse, ToolCall
+from s1lf1.llm.providers.gemini import GeminiProvider
 
 
 class StreamingTests(unittest.TestCase):
     """Verify end-to-end token streaming across provider, agent, controller, and bridge."""
 
     def _make_agent(self):
-        with patch('jarvis.agent.Memory'), patch('jarvis.agent.set_memory'):
-            ag = JarvisAgent(api_key='test-key', base_url='https://example.com/v1', model='test-model')
+        with patch('s1lf1.agent.Memory'), patch('s1lf1.agent.set_memory'):
+            ag = S1LF1Agent(api_key='test-key', base_url='https://example.com/v1', model='test-model')
             ag._provider = MagicMock()
             ag.configured = True
             return ag
@@ -100,20 +100,20 @@ class StreamingTests(unittest.TestCase):
         self.assertEqual(resp.tool_calls, ())
 
     def test_webview_dispatch_emits_progressive_message_deltas_without_duplication(self):
-        from jarvis.ui.webview_app import JarvisWebviewApp
+        from s1lf1.ui.webview_app import S1LF1WebviewApp
 
-        with patch('jarvis.ui.webview_app.JarvisAgent'), \
-             patch('jarvis.ui.webview_app.ChatHistoryStore') as mock_hist_cls, \
-             patch('jarvis.ui.webview_app.load_config', return_value={'provider': 'openai', 'model': 'gpt-4o'}):
+        with patch('s1lf1.ui.webview_app.S1LF1Agent'), \
+             patch('s1lf1.ui.webview_app.ChatHistoryStore') as mock_hist_cls, \
+             patch('s1lf1.ui.webview_app.load_config', return_value={'provider': 'openai', 'model': 'gpt-4o'}):
             mock_hist = mock_hist_cls.return_value
             mock_hist.list_conversations.return_value = []
             mock_hist.create_conversation.return_value = {'id': 1, 'title': 'New chat'}
             mock_hist.append_message.side_effect = [
                 {'id': 10, 'role': 'master', 'text': 'hi'},
-                {'id': 11, 'role': 'jarvis', 'text': ''},
+                {'id': 11, 'role': 's1lf1', 'text': ''},
             ]
 
-            app = JarvisWebviewApp()
+            app = S1LF1WebviewApp()
             emitted = []
             app._emit = emitted.append
 
@@ -145,8 +145,8 @@ class StreamingTests(unittest.TestCase):
             self.assertTrue(any(e.get('type') == 'message_done' for e in emitted))
 
     def test_openai_compat_stream_complete_raises_on_in_body_error_chunk(self):
-        from jarvis.llm.base import ProviderError
-        from jarvis.llm.providers.openrouter import OpenRouterProvider
+        from s1lf1.llm.base import ProviderError
+        from s1lf1.llm.providers.openrouter import OpenRouterProvider
 
         fake_client = MagicMock()
         err_chunk = SimpleNamespace(

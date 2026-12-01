@@ -1,4 +1,4 @@
-"""Tests for the JARVIS_DEV_URL dev-server mode in `run_webview_app`.
+"""Tests for the S1LF1_DEV_URL dev-server mode in `run_webview_app`.
 
 PyWebView, the app object, and the reachability probe are mocked, so no window
 is opened and no network connection is made.
@@ -11,7 +11,7 @@ import unittest
 import urllib.error
 from unittest.mock import MagicMock, patch
 
-from jarvis.ui import webview_app
+from s1lf1.ui import webview_app
 
 DEV_URL = 'http://localhost:5173'
 
@@ -21,7 +21,7 @@ class DevModeTests(unittest.TestCase):
         env = patch.dict(os.environ, {}, clear=False)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop('JARVIS_DEV_URL', None)
+        os.environ.pop('S1LF1_DEV_URL', None)
 
         tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(tmpdir.cleanup)
@@ -31,7 +31,7 @@ class DevModeTests(unittest.TestCase):
         self.dist = dist.start()
         self.addCleanup(dist.stop)
 
-        app = patch.object(webview_app, 'JarvisWebviewApp')
+        app = patch.object(webview_app, 'S1LF1WebviewApp')
         app.start()
         self.addCleanup(app.stop)
 
@@ -70,7 +70,7 @@ class DevModeTests(unittest.TestCase):
         self.assertFalse(self.webview.start.call_args.kwargs.get('debug', False))
 
     def test_reachable_dev_server_skips_dist_check(self):
-        os.environ['JARVIS_DEV_URL'] = DEV_URL
+        os.environ['S1LF1_DEV_URL'] = DEV_URL
         probe = self._urlopen()
 
         webview_app.run_webview_app(start_voice=False)
@@ -82,7 +82,7 @@ class DevModeTests(unittest.TestCase):
         self.assertTrue(self.webview.start.call_args.kwargs.get('debug'))
 
     def test_unreachable_dev_server_raises_clear_error(self):
-        os.environ['JARVIS_DEV_URL'] = DEV_URL
+        os.environ['S1LF1_DEV_URL'] = DEV_URL
         self._urlopen().side_effect = urllib.error.URLError('connection refused')
 
         with self.assertRaises(RuntimeError) as caught:
@@ -94,7 +94,7 @@ class DevModeTests(unittest.TestCase):
         self.webview.create_window.assert_not_called()
 
     def test_non_http_scheme_is_rejected(self):
-        os.environ['JARVIS_DEV_URL'] = 'file:///c:/windows/win.ini'
+        os.environ['S1LF1_DEV_URL'] = 'file:///c:/windows/win.ini'
         probe = self._urlopen()
 
         with self.assertRaises(ValueError):
@@ -104,7 +104,7 @@ class DevModeTests(unittest.TestCase):
         self.webview.create_window.assert_not_called()
 
     def test_frozen_build_ignores_env(self):
-        os.environ['JARVIS_DEV_URL'] = DEV_URL
+        os.environ['S1LF1_DEV_URL'] = DEV_URL
         index_html = self._write_index()
         probe = self._urlopen()
 

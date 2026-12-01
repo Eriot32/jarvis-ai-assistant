@@ -5,8 +5,8 @@ import threading
 import time
 import unittest
 
-from jarvis import tts
-from jarvis.tts import (
+from s1lf1 import tts
+from s1lf1.tts import (
     CODE_IN_CHAT,
     EDGE_FALLBACK_NOTICE,
     EdgeTTSEngine,
@@ -15,7 +15,7 @@ from jarvis.tts import (
     clean_for_speech,
     split_sentences,
 )
-from jarvis.voice import ButlerSpeaker
+from s1lf1.voice import ButlerSpeaker
 
 
 def _wait_for_empty(directory, timeout=1.0, settle=0.15):
@@ -151,7 +151,7 @@ class EdgeTTSEngineTests(unittest.TestCase):
         self.assertEqual(engine.voice_for('fr'), 'en-US-JennyNeural')
 
     def test_sentences_play_in_order_and_temp_files_are_removed(self):
-        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        directory = tempfile.mkdtemp(prefix='s1lf1-tts-test-')
         seen = []
 
         def synthesizer(text, voice, timeout):
@@ -169,7 +169,7 @@ class EdgeTTSEngineTests(unittest.TestCase):
         os.rmdir(directory)
 
     def test_pcm_tap_receives_each_sentence_before_its_playback(self):
-        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        directory = tempfile.mkdtemp(prefix='s1lf1-tts-test-')
         seen = []
         taps = []
 
@@ -196,7 +196,7 @@ class EdgeTTSEngineTests(unittest.TestCase):
         os.rmdir(directory)
 
     def test_pcm_tap_is_skipped_without_a_callback(self):
-        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        directory = tempfile.mkdtemp(prefix='s1lf1-tts-test-')
         decoded = []
 
         def synthesizer(text, voice, timeout):
@@ -211,7 +211,7 @@ class EdgeTTSEngineTests(unittest.TestCase):
         os.rmdir(directory)
 
     def test_pcm_tap_failure_does_not_interrupt_speech(self):
-        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        directory = tempfile.mkdtemp(prefix='s1lf1-tts-test-')
 
         def synthesizer(text, voice, timeout):
             return _write_temp_file(directory, 'only.mp3')
@@ -229,7 +229,7 @@ class EdgeTTSEngineTests(unittest.TestCase):
         self.assertEqual(os.listdir(directory), [])
         os.rmdir(directory)
 
-        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        directory = tempfile.mkdtemp(prefix='s1lf1-tts-test-')
         player = FakePlayer(block_first=True)
         second_synth_done = threading.Event()
         synth_saw_playback = []
@@ -255,7 +255,7 @@ class EdgeTTSEngineTests(unittest.TestCase):
         os.rmdir(directory)
 
     def test_synthesis_error_exposes_unspoken_remainder(self):
-        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        directory = tempfile.mkdtemp(prefix='s1lf1-tts-test-')
 
         def synthesizer(text, voice, timeout):
             if text.startswith('Two'):
@@ -272,7 +272,7 @@ class EdgeTTSEngineTests(unittest.TestCase):
         os.rmdir(directory)
 
     def test_stop_cancels_current_and_unblocks_playback(self):
-        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        directory = tempfile.mkdtemp(prefix='s1lf1-tts-test-')
         synth_started = threading.Event()
 
         def synthesizer(text, voice, timeout):
@@ -291,7 +291,7 @@ class EdgeTTSEngineTests(unittest.TestCase):
         os.rmdir(directory)
 
     def test_new_reply_cancels_previous_one(self):
-        directory = tempfile.mkdtemp(prefix='jarvis-tts-test-')
+        directory = tempfile.mkdtemp(prefix='s1lf1-tts-test-')
         first_synth_started = threading.Event()
         release_first_synth = threading.Event()
 
@@ -338,8 +338,8 @@ class MciMp3PlayerTests(unittest.TestCase):
         player = MciMp3Player(winmm=winmm)
         player.play(r'C:\temp\speech.mp3')
         self.assertTrue(winmm.commands[0].startswith('open "C:\\temp\\speech.mp3" type mpegvideo alias '))
-        self.assertTrue(any(command.startswith('play jarvisTts') for command in winmm.commands))
-        self.assertTrue(any(command.startswith('close jarvisTts') for command in winmm.commands))
+        self.assertTrue(any(command.startswith('play s1lf1Tts') for command in winmm.commands))
+        self.assertTrue(any(command.startswith('close s1lf1Tts') for command in winmm.commands))
 
     def test_open_failure_raises(self):
         player = MciMp3Player(winmm=FakeWinmm(open_code=1))

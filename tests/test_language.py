@@ -12,18 +12,18 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
-import jarvis.agent as agent_module
-import jarvis.agent_controller as agent_controller_module
-from jarvis.agent import build_system_prompt, math_directive
-from jarvis.agent_controller import AgentController
-from jarvis.translation import (
+import s1lf1.agent as agent_module
+import s1lf1.agent_controller as agent_controller_module
+from s1lf1.agent import build_system_prompt, math_directive
+from s1lf1.agent_controller import AgentController
+from s1lf1.translation import (
     VOICE_FALLBACK_NOTICE,
     detect_language,
     pick_voice,
     reply_directive,
     resolve_language,
 )
-from jarvis.voice import ButlerSpeaker
+from s1lf1.voice import ButlerSpeaker
 from tests.test_agent_controller import (
     FakeAgent,
     RecordingTools,

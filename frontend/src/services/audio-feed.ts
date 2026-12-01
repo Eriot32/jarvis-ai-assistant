@@ -1,4 +1,4 @@
-import type { AudioFrame, VisualState } from '../types';
+﻿import type { AudioFrame, VisualState } from '../types';
 
 /**
  * Audio visualisation feed. Deliberately separate from the voice engine:
@@ -6,7 +6,7 @@ import type { AudioFrame, VisualState } from '../types';
  * Frames are transient analysis values only; nothing is recorded or stored.
  *
  * Phase 1: MockAudioProducer.
- * Phase 3: Python pushes real RMS/FFT bands via window.__jarvisAudio(frame).
+ * Phase 3: Python pushes real RMS/FFT bands via window.__S1LF1Audio(frame).
  */
 export class AudioFeed {
   static readonly STALE_MS = 250;
@@ -90,3 +90,4 @@ export class MockAudioProducer implements AudioProducer {
     this.feed.push({ source, bands });
   }
 }
+

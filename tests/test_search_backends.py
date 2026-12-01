@@ -6,7 +6,7 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from jarvis.tools import search_backends, web
+from s1lf1.tools import search_backends, web
 
 
 class _FakeResponse:
@@ -219,7 +219,7 @@ class TavilyChainTests(_ApiTest):
             tavily_cls.return_value.search.side_effect = web._WebError(
                 'HTTP 429 from api.tavily.com'
             )
-            with self.assertLogs('jarvis.tools.search', level='INFO') as logs:
+            with self.assertLogs('s1lf1.tools.search', level='INFO') as logs:
                 results, backend, _ = search_backends.search_api(
                     'key leak check', use_cache=False
                 )

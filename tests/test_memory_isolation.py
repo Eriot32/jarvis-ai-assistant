@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import jarvis.memory as mem_mod
-from jarvis.memory import Memory, build_memory_context
-from jarvis.tools.notes import _recall, _remember, set_memory
+import s1lf1.memory as mem_mod
+from s1lf1.memory import Memory, build_memory_context
+from s1lf1.tools.notes import _recall, _remember, set_memory
 
 
 class PersistentMemoryTests(unittest.TestCase):

@@ -7,12 +7,12 @@ from unittest.mock import patch
 from tests._platform import ensure_winreg_stub
 ensure_winreg_stub()
 
-from jarvis.security.approval import ApprovalManager
-from jarvis.security.audit import AuditLogger
-from jarvis.security.paths import PathPolicy
-from jarvis.security.policy import PermissionTier, PolicyEngine, TOOL_BASE_TIERS
-from jarvis.tools import registry
-from jarvis.tools.registry import Tool, execute_tool
+from s1lf1.security.approval import ApprovalManager
+from s1lf1.security.audit import AuditLogger
+from s1lf1.security.paths import PathPolicy
+from s1lf1.security.policy import PermissionTier, PolicyEngine, TOOL_BASE_TIERS
+from s1lf1.tools import registry
+from s1lf1.tools.registry import Tool, execute_tool
 
 
 def _tool(name, calls):

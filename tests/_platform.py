@@ -5,7 +5,7 @@ import types
 
 
 def ensure_winreg_stub():
-    """Allow importing Jarvis app discovery code on non-Windows hosts."""
+    """Allow importing S1LF1 app discovery code on non-Windows hosts."""
     if sys.platform == "win32" or "winreg" in sys.modules:
         return
 

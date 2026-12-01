@@ -4,7 +4,7 @@ Opt-in on purpose: the API backends cost credits and need the network. They
 exist because mocked HTTP cannot prove Tavily or Serper actually answer, nor
 that the official school page lands in the top three.
 
-    PowerShell:  $env:JARVIS_LIVE_TESTS = '1'
+    PowerShell:  $env:S1LF1_LIVE_TESTS = '1'
     python -m unittest tests.test_live_search -v
 
 Keys come from ``TAVILY_API_KEY`` / ``SERPER_API_KEY`` or Windows Credential
@@ -14,14 +14,14 @@ Manager, never from the repo. Without a key the API tests skip; the
 import os
 import unittest
 
-from jarvis.tools import search_backends, web
+from s1lf1.tools import search_backends, web
 
 SCHOOL_QUERY = 'SMK Negeri 1 Surabaya'
 
 
 def live_enabled():
-    if os.environ.get('JARVIS_LIVE_TESTS') != '1':
-        raise unittest.SkipTest('set JARVIS_LIVE_TESTS=1 to run live search tests')
+    if os.environ.get('S1LF1_LIVE_TESTS') != '1':
+        raise unittest.SkipTest('set S1LF1_LIVE_TESTS=1 to run live search tests')
 
 
 def api_enabled():

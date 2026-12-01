@@ -1,9 +1,9 @@
-import { h, icon } from '../dom';
+﻿import { h, icon } from '../dom';
 import type { Backend } from '../types';
 import type { Store } from '../state/store';
 import { toast, withBusy } from './toast';
 
-const PLACEHOLDER = 'Ask J.A.R.V.I.S. anything…';
+const PLACEHOLDER = 'Ask S1LF1 anythingâ€¦';
 
 /**
  * Floating rounded glass composer card.
@@ -16,7 +16,7 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
     class: 'composer-input',
     rows: 1,
     placeholder: PLACEHOLDER,
-    'aria-label': 'Instruction for Jarvis',
+    'aria-label': 'Instruction for s1lf1',
   });
   const grow = () => {
     input.style.height = 'auto';
@@ -119,7 +119,7 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
       'div',
       { class: 'composer-left-tools' },
       btnMic,
-      h('span', { class: 'composer-hint hide-md' }, 'Enter to send · Shift+Enter for new line'),
+      h('span', { class: 'composer-hint hide-md' }, 'Enter to send Â· Shift+Enter for new line'),
     ),
     h('div', { class: 'composer-right-tools' }, btnAction),
   );
@@ -127,3 +127,4 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   const card = h('div', { class: 'composer-card composer-field' }, topRow, bottomRow);
   return h('footer', { class: 'composer' }, card);
 }
+

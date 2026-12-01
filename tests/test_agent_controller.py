@@ -12,12 +12,12 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-import jarvis.agent_controller as agent_controller_module
-from jarvis.llm.base import LLMResponse, ProviderError, ToolCall
-from jarvis.agent_controller import (
+import s1lf1.agent_controller as agent_controller_module
+from s1lf1.llm.base import LLMResponse, ProviderError, ToolCall
+from s1lf1.agent_controller import (
     FINAL_ANSWER_INSTRUCTION, WRAP_UP_INSTRUCTION, AgentController, TaskSequence)
-from jarvis.tools import TOOL_BUDGET_REFUSAL, TOOL_TURN_LIMITS, begin_turn
-from jarvis.tools import registry as tool_registry
+from s1lf1.tools import TOOL_BUDGET_REFUSAL, TOOL_TURN_LIMITS, begin_turn
+from s1lf1.tools import registry as tool_registry
 
 
 class FakeMessage:
@@ -57,7 +57,7 @@ def fake_llm_response(item):
 
 
 class FakeAgent:
-    """Duck-typed stand-in for JarvisAgent with a scripted LLM."""
+    """Duck-typed stand-in for S1LF1Agent with a scripted LLM."""
 
     def __init__(self, script=None, default_response=None):
         self.configured = True
@@ -802,7 +802,7 @@ class LiveGateNoticeTests(AgentControllerTestBase):
 
     def test_notice_is_sent_immediately_before_the_user_turn(self):
         agent = FakeAgent(script=[plain_msg('On it, Master.')])
-        with mock.patch('jarvis.config.load_config',
+        with mock.patch('s1lf1.config.load_config',
                         return_value={'approval_mode': 'allow'}):
             self.run_agent(agent, 'run ipconfig')
 
@@ -815,10 +815,10 @@ class LiveGateNoticeTests(AgentControllerTestBase):
     def test_notice_is_rebuilt_for_each_turn(self):
         agent = FakeAgent(script=[plain_msg('First, Master.'),
                                   plain_msg('Second, Master.')])
-        with mock.patch('jarvis.config.load_config',
+        with mock.patch('s1lf1.config.load_config',
                         return_value={'approval_mode': 'deny'}):
             self.run_agent(agent, 'kill notepad')
-        with mock.patch('jarvis.config.load_config',
+        with mock.patch('s1lf1.config.load_config',
                         return_value={'approval_mode': 'ask'}):
             self.run_agent(agent, 'kill notepad')
 

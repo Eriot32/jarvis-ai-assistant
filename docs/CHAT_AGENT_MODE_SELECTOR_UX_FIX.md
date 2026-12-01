@@ -1,4 +1,4 @@
-# Chat / Agent Mode Selector UX Fix
+﻿# Chat / Agent Mode Selector UX Fix
 
 ## Root Cause
 
@@ -9,7 +9,7 @@
 ## Existing Implementation Findings
 
 - `frontend/src/main.ts` mounts a single shared `composer` inside `.center-stack`, used by both Home (`data-view="home"`) and Conversation (`data-view="chat"`).
-- `PywebviewBackend.sendMessage(text, mode)` and `jarvis/ui/webview_app.py::send_message(text, mode='agent')` already accept, validate (`'chat'` | `'agent'`), and forward `mode` to `AgentController` / `JarvisAgent.process()`.
+- `PywebviewBackend.sendMessage(text, mode)` and `s1lf1/ui/webview_app.py::send_message(text, mode='agent')` already accept, validate (`'chat'` | `'agent'`), and forward `mode` to `AgentController` / `S1LF1Agent.process()`.
 - Clicking **New Chat** (`createConversation`) emits `conversation_loaded` with `view: 'home'`, which does not alter `mode` in the store.
 - `frontend/src/styles.css` already provided `.seg` and `.seg-btn` segmented control styles.
 
@@ -31,7 +31,7 @@
 ## Backend Integration
 
 - `composer.ts` passes `store.get().mode` directly to `backend.sendMessage(text, mode)`.
-- `jarvis/ui/webview_app.py::send_message()` validates `eff_mode in ('chat', 'agent')` and rejects invalid modes before dispatching to `JarvisAgent.process(..., mode=eff_mode)`.
+- `s1lf1/ui/webview_app.py::send_message()` validates `eff_mode in ('chat', 'agent')` and rejects invalid modes before dispatching to `S1LF1Agent.process(..., mode=eff_mode)`.
 
 ## Accessibility
 
@@ -59,3 +59,5 @@ Launch `python3 main.py --no-voice`:
 3. Click **New Chat** and confirm selector remains visible.
 4. Switch back to `Chat`, send an ordinary question, and confirm desktop/tool actions are blocked.
 5. Switch to `Agent`, send a tool request, and confirm permitted tools work and Tier 2 approval modal still triggers.
+
+

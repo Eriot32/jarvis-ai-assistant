@@ -9,10 +9,10 @@ import tempfile
 import types
 import unittest
 
-import jarvis.config as config_module
-from jarvis.config import save_config
-from jarvis.llm import credentials as creds
-from jarvis.llm.credentials import (
+import s1lf1.config as config_module
+from s1lf1.config import save_config
+from s1lf1.llm import credentials as creds
+from s1lf1.llm.credentials import (
     CredentialStore,
     CredentialStoreError,
     OFFICIAL_ENDPOINTS,

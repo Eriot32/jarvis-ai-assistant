@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   AppearanceResult,
   AppearanceSettings,
   ApprovalMode,
@@ -19,9 +19,9 @@ import type {
 } from '../types';
 import { DEFAULT_APPEARANCE, normalizeAppearance } from '../state/appearance';
 
-const APPEARANCE_STORAGE_KEY = 'jarvis.mock.appearance.v1';
-const VOICE_STORAGE_KEY = 'jarvis.mock.voice_enabled.v1';
-const HISTORY_STORAGE_KEY = 'jarvis.mock.history.v1';
+const APPEARANCE_STORAGE_KEY = 's1lf1.mock.appearance.v1';
+const VOICE_STORAGE_KEY = 's1lf1.mock.voice_enabled.v1';
+const HISTORY_STORAGE_KEY = 's1lf1.mock.history.v1';
 
 const PROVIDERS = [
   { id: 'openai', label: 'OpenAI' },
@@ -43,7 +43,7 @@ const nextId = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
 function deriveTitle(text: string): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return 'New conversation';
-  return clean.length <= 48 ? clean : `${clean.slice(0, 47).trimEnd()}…`;
+  return clean.length <= 48 ? clean : `${clean.slice(0, 47).trimEnd()}â€¦`;
 }
 
 /**
@@ -69,7 +69,7 @@ export class MockBackend implements Backend {
     languages: LANGUAGES,
     hasApiKey: true,
     providers: PROVIDERS,
-    dataDir: 'C:\\Users\\Master\\AppData\\Local\\Jarvis\\data',
+    dataDir: 'C:\\Users\\Master\\AppData\\Local\\s1lf1\\data',
     searchKeys: {
       tavily: { set: false, source: '' },
       serper: { set: false, source: '' },
@@ -106,7 +106,7 @@ export class MockBackend implements Backend {
   }
 
   private defaultGreeting(): ChatMessage[] {
-    return [{ id: nextId(), role: 'jarvis', text: "Hi, Master. I'm here and ready whenever you are." }];
+    return [{ id: nextId(), role: 's1lf1', text: "Hi, Master. I'm here and ready whenever you are." }];
   }
 
   private loadHistory(): ConversationDetail[] {
@@ -220,7 +220,7 @@ export class MockBackend implements Backend {
     this.status('AGENT_THINKING');
 
     const id = nextId();
-    const pending: ChatMessage = { id, role: 'jarvis', text: '', pending: true, status: 'streaming', createdAt: now };
+    const pending: ChatMessage = { id, role: 's1lf1', text: '', pending: true, status: 'streaming', createdAt: now };
     conv.messages.push(pending);
     this.saveHistory();
     this.emit({ type: 'message', message: pending });
@@ -290,7 +290,7 @@ export class MockBackend implements Backend {
           this.emit({ type: 'message_done', id: m.id });
         }
       }
-      const stopMsg: ChatMessage = { id: nextId(), role: 'jarvis', text: 'Task stopped, Master.', status: 'interrupted' };
+      const stopMsg: ChatMessage = { id: nextId(), role: 's1lf1', text: 'Task stopped, Master.', status: 'interrupted' };
       conv.messages.push(stopMsg);
       this.saveHistory();
       this.emit({ type: 'message', message: stopMsg });
@@ -443,7 +443,7 @@ export class MockBackend implements Backend {
     this.status('LISTENING_COMMAND');
     await wait(1000);
     this.status(this.restingStatus());
-    return { ok: true, message: 'Microphone OK — peak level 62% (mock).' };
+    return { ok: true, message: 'Microphone OK â€” peak level 62% (mock).' };
   }
 
   async setSpeaker(name: string): Promise<OpResult> {
@@ -609,3 +609,4 @@ export class MockBackend implements Backend {
     return { ok: true, message: approved === true ? 'Operation approved (mock).' : 'Operation denied (mock).' };
   }
 }
+

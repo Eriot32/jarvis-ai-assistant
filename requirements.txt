@@ -1,10 +1,10 @@
-# J.A.R.V.I.S. Desktop Assistant - pinned active dependencies.
+﻿# S1LF1 Desktop Assistant - pinned active dependencies.
 #
 # Versions are caps-frozen from the environment the release build was made
 # with (Python 3.14, see README). Ranges were replaced with exact pins so a
 # fresh install reproduces the tested environment. Run from source:
 #   python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
-# The compiled app (Setup.exe) needs none of these: PyInstaller bundles them.
+# The compiled app (s1lf1.exe) needs none of these: PyInstaller bundles them.
 #
 # NOTE: speech_recognition's built-in recognize_* endpoints are unused; the
 # app talks to the Google Web Speech endpoint over urllib directly.
@@ -28,6 +28,7 @@ pywebview==6.2.1
 pythonnet==3.2.1
 # Readable page text for search_web result enrichment and fetch_page.
 trafilatura==2.3.1
-# Browser automation runtime (jarvis/tools/browser.py, imported lazily).
+# Browser automation runtime (s1lf1/tools/browser.py, imported lazily).
 playwright==1.65.2
 greenlet==3.5.6
+

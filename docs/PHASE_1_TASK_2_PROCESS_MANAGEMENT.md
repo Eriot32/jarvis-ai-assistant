@@ -1,4 +1,4 @@
-# Phase 1 / Task 2 — Windows Process Management Reliability
+﻿# Phase 1 / Task 2 â€” Windows Process Management Reliability
 
 ## 1. Root Cause
 - `manage_process(action="list")` did not support filtering by `target`, pagination (`limit`/`offset`), RSS memory in MB, or executable path (`exe`).
@@ -15,7 +15,8 @@
   - `_manage_process('kill', target='26400')` returned `SUCCESS: Process python.exe (PID 26400) terminated.`
 
 ## 4. Modified Files
-- `jarvis/tools/system.py`
-- `jarvis/security/policy.py`
+- `s1lf1/tools/system.py`
+- `s1lf1/security/policy.py`
 - `tests/test_system.py`
 - `docs/PHASE_1_TASK_2_PROCESS_MANAGEMENT.md` (new)
+

@@ -1,4 +1,4 @@
-import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+﻿import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -20,7 +20,7 @@ const AVATAR_CLIPS = [
  */
 function avatarMedia(): Plugin {
   return {
-    name: 'jarvis-avatar-media',
+    name: 's1lf1-avatar-media',
     configureServer(server) {
       server.middlewares.use('/media', (req, res, next) => {
         const name = (req.url ?? '').replace(/^\//, '').split('?')[0];
@@ -75,3 +75,4 @@ export default defineConfig({
     },
   },
 });
+

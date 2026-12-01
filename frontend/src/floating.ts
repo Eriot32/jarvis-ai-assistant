@@ -1,4 +1,4 @@
-import './styles.css';
+﻿import './styles.css';
 import { h, icon } from './dom';
 import { bindCopy, renderMarkdown } from './markdown';
 import { statusInfo } from './status';
@@ -21,7 +21,7 @@ const CLIPS = {
  * - Displays only the transparent VP9-alpha elf character on the desktop.
  * - Initial state: dock and chat popover are hidden; only the character is visible.
  * - Clicking the character toggles a minimal horizontal 3-icon glass control dock
- *   (144 × 48px, 40 × 40px buttons: Chat, Mic On/Off, Dashboard).
+ *   (144 Ã— 48px, 40 Ã— 40px buttons: Chat, Mic On/Off, Dashboard).
  * - Clicking Chat opens a separate compact glass chat popover wired to the
  *   existing Python agent via the PyWebView bridge.
  */
@@ -31,7 +31,7 @@ async function boot(): Promise<void> {
   const backend = await createBackend();
   const feed = new AudioFeed();
   const producer = backend.kind === 'mock' ? new MockAudioProducer(feed, 24) : null;
-  (window as unknown as { __jarvisAudio: (f: unknown) => void }).__jarvisAudio = (f) =>
+  (window as unknown as { __S1LF1Audio: (f: unknown) => void }).__S1LF1Audio = (f) =>
     feed.push(f as Parameters<AudioFeed['push']>[0]);
   bindBackend(store, backend);
 
@@ -68,7 +68,7 @@ async function boot(): Promise<void> {
     {
       class: 'companion-character pywebview-drag-region',
       type: 'button',
-      'aria-label': 'J.A.R.V.I.S. floating companion — click to toggle control dock',
+      'aria-label': 'S1LF1 floating companion â€” click to toggle control dock',
       'aria-expanded': 'false',
     },
     vIdle,
@@ -132,14 +132,14 @@ async function boot(): Promise<void> {
   const popHead = h(
     'div',
     { class: 'companion-chat-head' },
-    h('span', { class: 'companion-chat-title' }, icon('spark', 'size-3.5'), 'J.A.R.V.I.S.'),
+    h('span', { class: 'companion-chat-title' }, icon('spark', 'size-3.5'), 'S1LF1'),
     popClose,
   );
   const popInput = h('input', {
     class: 'companion-chat-input',
     type: 'text',
-    placeholder: 'Ask J.A.R.V.I.S.…',
-    'aria-label': 'Message J.A.R.V.I.S.',
+    placeholder: 'Ask S1LF1â€¦',
+    'aria-label': 'Message S1LF1',
     autocomplete: 'off',
   });
   const popSend = h(
@@ -153,7 +153,7 @@ async function boot(): Promise<void> {
     {
       class: 'companion-chat-popover',
       role: 'dialog',
-      'aria-label': 'Quick chat with J.A.R.V.I.S.',
+      'aria-label': 'Quick chat with S1LF1',
       'aria-hidden': 'true',
     },
     popHead,
@@ -224,7 +224,7 @@ async function boot(): Promise<void> {
     const text = popInput.value.trim();
     if (!text) return;
     popInput.value = '';
-    popReply.textContent = 'Thinking, Master…';
+    popReply.textContent = 'Thinking, Masterâ€¦';
     popReply.classList.add('is-pending');
     const res = await backend.sendMessage(text).catch(() => null);
     if (!res?.ok) {
@@ -303,15 +303,15 @@ async function boot(): Promise<void> {
     micCtl.btn.classList.toggle('is-muted', !voiceOn || s.micMuted);
     micDot.classList.toggle('is-muted', !voiceOn || s.micMuted);
 
-    // Update latest J.A.R.V.I.S. reply in the compact chat popover (with sanitized Markdown)
-    const lastJarvis = [...s.messages].reverse().find((m) => m.role === 'jarvis');
-    if (lastJarvis) {
-      if (lastJarvis.pending && !lastJarvis.text) {
-        popReply.textContent = 'Preparing response…';
+    // Update latest S1LF1 reply in the compact chat popover (with sanitized Markdown)
+    const lastS1LF1 = [...s.messages].reverse().find((m) => m.role === 's1lf1');
+    if (lastS1LF1) {
+      if (lastS1LF1.pending && !lastS1LF1.text) {
+        popReply.textContent = 'Preparing responseâ€¦';
         popReply.classList.add('is-pending');
       } else {
-        popReply.innerHTML = renderMarkdown(lastJarvis.text);
-        popReply.classList.toggle('is-pending', !!lastJarvis.pending);
+        popReply.innerHTML = renderMarkdown(lastS1LF1.text);
+        popReply.classList.toggle('is-pending', !!lastS1LF1.pending);
       }
     }
 
@@ -337,3 +337,5 @@ async function boot(): Promise<void> {
 }
 
 void boot();
+
+

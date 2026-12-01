@@ -6,7 +6,7 @@ from unittest.mock import patch
 from tests._platform import ensure_winreg_stub
 ensure_winreg_stub()
 
-from jarvis.tools import apps, get_tool
+from s1lf1.tools import apps, get_tool
 
 
 class AppCatalogResolverTests(unittest.TestCase):

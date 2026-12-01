@@ -1,44 +1,50 @@
-# J.A.R.V.I.S.
+﻿# S1LF1
 
-Just A Rather Very Intelligent System: a voice-activated personal AI assistant for Windows. Jarvis opens and closes applications, scans and indexes every app you have installed, manages files, controls system volume, sets reminders, takes screenshots, runs PowerShell commands, and answers questions, through spoken commands or the desktop interface.
+Just A Rather Very Intelligent System: a voice-activated personal AI assistant for Windows. s1lf1 opens and closes applications, scans and indexes every app you have installed, manages files, controls system volume, sets reminders, takes screenshots, runs PowerShell commands, and answers questions, through spoken commands or the desktop interface.
 
 | | |
 |---|---|
-| Platform | Windows 10 / 11 (Win32 API, SAPI COM, Windows Registry, PowerShell) |
-| Runtime | Bundled Python 3.14 (PyInstaller) — no Python install needed |
+| Platform | Windows 10 / 11, 64-bit (Win32 API, SAPI COM, Windows Registry, PowerShell) |
+| Runtime | Bundled Python 3.14 (PyInstaller one-folder) â€” no Python install needed; requires the Microsoft Edge WebView2 runtime, present on Windows 11 and current Windows 10 |
+| Distribution | `release\S1LF1_<version>.zip` (portable); `release\Setup_S1LF1_<version>.exe` (per-user installer) when Inno Setup 6 is available at build time |
 | LLM | Any OpenAI-compatible endpoint (function calling) |
 | Credentials | Never shipped; you enter your own in the Settings dialog. API keys live in the Windows Credential Manager, never in plaintext files |
 
 ## Install
 
-Run `Setup_Jarvis_<version>.exe` (built by `build_release.ps1`, see [Releasing](#releasing)). Everything installs per-user into `%LOCALAPPDATA%\Programs\Jarvis`: no admin rights, desktop and Start-menu shortcuts, and a real uninstaller. Upgrades keep your settings — the app's `data\` folder survives both upgrades and uninstall.
+s1lf1 ships two ways from one release folder:
+
+- **Portable zip** â€” `release\S1LF1_<version>.zip` holds the whole PyInstaller folder. Extract it to any writable location (for example `%LOCALAPPDATA%\Programs\s1lf1`) and run `s1lf1.exe`. No install, no admin rights, no Python. To remove it, delete the folder.
+- **Installer** â€” `release\Setup_S1LF1_<version>.exe` installs per-user into `%LOCALAPPDATA%\Programs\s1lf1`, adds Start-menu and optional desktop shortcuts, and registers a real uninstaller. Still no admin rights. It is built only when Inno Setup 6 is installed on the build machine (see [Releasing](#releasing)).
+
+The exe is unsigned, so SmartScreen may show "Windows protected your PC" on first run: **More info â†’ Run anyway**. Upgrades and uninstall always keep your `data\` folder.
 
 ### First run
 
 The settings dialog opens automatically. Fill in:
 
-1. **Endpoint** — any OpenAI-compatible URL, e.g. `https://api.openai.com/v1` or a local server like `http://127.0.0.1:1234/v1`
-2. **API key** — yours; stored in the Windows Credential Manager (service `J.A.R.V.I.S.`)
-3. **Model** — e.g. `openai/gpt-4o-mini` (model names depend on your provider)
+1. **Endpoint** â€” any OpenAI-compatible URL, e.g. `https://api.openai.com/v1` or a local server like `http://127.0.0.1:1234/v1`
+2. **API key** â€” yours; stored in the Windows Credential Manager (service `S1LF1`)
+3. **Model** â€” e.g. `openai/gpt-4o-mini` (model names depend on your provider)
 
-Press **Test connection** to verify, then **Save & Start**. Until this is done Jarvis stays in a friendly "not connected" state instead of erroring. When you save for the first time it will also offer to index your installed apps — press **Scan my apps** so `open <name>` can reach everything on your machine.
+Press **Test connection** to verify, then **Save & Start**. Until this is done s1lf1 stays in a friendly "not connected" state instead of erroring. When you save for the first time it will also offer to index your installed apps â€” press **Scan my apps** so `open <name>` can reach everything on your machine.
 
 ## The data folder
 
-All mutable state lives in one place next to the executable — copy the app folder anywhere and nothing else on the system stores anything:
+All mutable state lives in one place next to the executable â€” copy the app folder anywhere and nothing else on the system stores anything:
 
 ```
 <app dir>/data/
-├── config.json          Settings (provider/model/endpoint, voice, mic, wake words)
-├── jarvis_memory.db     SQLite conversation history and notes
-├── logs/jarvis.log      Rotating error log (the triage file to attach to bug reports)
-├── app_catalog.json     Built by "Scan my apps"; name → exe/.lnk path, hand-editable
-├── full_disk_apps.json  Deep disk index (optional deep scan)
-├── system_apps.json     Editable override of built-in Windows apps
-└── README-CONFIG.txt    Explanation of the above, written on first run
+â”œâ”€â”€ config.json          Settings (provider/model/endpoint, voice, mic, wake words)
+â”œâ”€â”€ S1LF1_memory.db     SQLite conversation history and notes
+â”œâ”€â”€ logs/s1lf1.log      Rotating error log (the triage file to attach to bug reports)
+â”œâ”€â”€ app_catalog.json     Built by "Scan my apps"; name â†’ exe/.lnk path, hand-editable
+â”œâ”€â”€ full_disk_apps.json  Deep disk index (optional deep scan)
+â”œâ”€â”€ system_apps.json     Editable override of built-in Windows apps
+â””â”€â”€ README-CONFIG.txt    Explanation of the above, written on first run
 ```
 
-Keep `data\` private. Your API key is not here — it lives in the Windows Credential Manager and is never written to `config.json`.
+Keep `data\` private. Your API key is not here â€” it lives in the Windows Credential Manager and is never written to `config.json`.
 
 ## Running from source
 
@@ -53,13 +59,13 @@ python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
 | `main.py --cli` | Terminal-only interactive console |
 | `main.py --no-voice` | GUI without the microphone loop |
 
-Dependencies are pinned exactly (see `requirements.txt`); PyAudio was removed from the stack (it was never imported and has no Python 3.14 wheel). GUI mode still terminates any running `Jarvis.exe` first (`_ensure_single_instance`) so two voice daemons never overlap.
+Dependencies are pinned exactly (see `requirements.txt`); PyAudio was removed from the stack (it was never imported and has no Python 3.14 wheel). GUI mode still terminates any running `s1lf1.exe` first (`_ensure_single_instance`) so two voice daemons never overlap.
 
 ### Dev mode: hot reload in two terminals
 
 ```powershell
 cd frontend; npm run dev                                    # terminal 1
-$env:JARVIS_DEV_URL="http://localhost:5173"; python main.py # terminal 2
+$env:S1LF1_DEV_URL="http://localhost:5173"; python main.py # terminal 2
 ```
 
 Needs a reachable `http://`/`https://` URL, otherwise startup errors out instead of opening a blank window. Unset it for `frontend/dist`; PyInstaller builds ignore it.
@@ -68,30 +74,30 @@ Needs a reachable `http://`/`https://` URL, otherwise startup errors out instead
 
 ```
 Voice input / typed command
-        │
-        ▼
-┌──────────────────────────────┐  PyWebView shell, chat viewport, audio
-│ ui/webview_app.py            │  visualizer, PTT, quick actions, settings
-└──────────┬───────────────────┘
-           ▼
-┌──────────────────────────────┐      ┌──────────────────────────────┐
-│ agent.py  (JarvisAgent)      │◄─────┤ voice.py                     │
-│ LLM loop, tool chaining,     │      │ Mic capture, wake words from │
-│ honest safety nets           │      │ config, Google STT, SAPI TTS │
-└──────────┬───────────────────┘      └──────────────────────────────┘
-           ▼
-┌──────────────────────────────┐   ┌───────────────────┐   ┌────────────────────┐
-│ jarvis/tools/ (55 tools)     │   │ memory.py         │   │ translation.py     │
-│ app, file, system, web tools │◄──┤ data/jarvis_      │   │ ID ↔ EN bridge     │
-│ + registry                   │   │ memory.db         │   └────────────────────┘
-└──────────────────────────────┘   └───────────────────┘
+        â”‚
+        â–¼
+â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”  PyWebView shell, chat viewport, audio
+â”‚ ui/webview_app.py            â”‚  visualizer, PTT, quick actions, settings
+â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+           â–¼
+â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+â”‚ agent.py  (S1LF1Agent)      â”‚â—„â”€â”€â”€â”€â”€â”¤ voice.py                     â”‚
+â”‚ LLM loop, tool chaining,     â”‚      â”‚ Mic capture, wake words from â”‚
+â”‚ honest safety nets           â”‚      â”‚ config, Google STT, SAPI TTS â”‚
+â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+           â–¼
+â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”   â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”   â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+â”‚ s1lf1/tools/ (55 tools)     â”‚   â”‚ memory.py         â”‚   â”‚ translation.py     â”‚
+â”‚ app, file, system, web tools â”‚â—„â”€â”€â”¤ data/S1LF1_      â”‚   â”‚ ID â†” EN bridge     â”‚
+â”‚ + registry                   â”‚   â”‚ memory.db         â”‚   â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜   â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
 ```
 
-The controller (`jarvis/agent_controller.py`) is the single execution path: it sends the request plus history to your OpenAI-compatible endpoint with 55 function definitions, tool-call results feed back into the loop, and the model itself decides whether tools are needed. A greeting or plain question is answered in one LLM call; an action runs as a bounded multi-step task — plan → execute → observe → evaluate → continue — with up to `agent_max_iterations` LLM rounds (default 10, configurable in `config.json`). When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly — and speak the tool's **real** result, never a fabricated success.
+The controller (`s1lf1/agent_controller.py`) is the single execution path: it sends the request plus history to your OpenAI-compatible endpoint with 55 function definitions, tool-call results feed back into the loop, and the model itself decides whether tools are needed. A greeting or plain question is answered in one LLM call; an action runs as a bounded multi-step task â€” plan â†’ execute â†’ observe â†’ evaluate â†’ continue â€” with up to `agent_max_iterations` LLM rounds (default 10, configurable in `config.json`). When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly â€” and speak the tool's **real** result, never a fabricated success.
 
 While a request runs, the status badge shows what is happening (Thinking, Waiting for model, Executing: tool, Task completed/failed/stopped, Iteration limit), a **Stop** button appears in the command bar, and execution stays off the GUI thread. Stop is cooperative: it prevents any new model request or tool execution, but one already-running call (e.g. a 45 s `run_command`) finishes on its own and its late result is discarded. The controller also skips repeated identical tool calls and ends the request with an explanation if the model stops making progress; stopped requests are never reported as completed.
 
-Speech runs through the Google Web Speech endpoint with configurable language preference (`stt_languages`, Indonesian first by default, best confidence wins). Replies speak through **edge-tts** neural voices by default — Indonesian `id-ID-GadisNeural`, English `en-US-JennyNeural`, both configurable in `config.json` — with the offline Windows SAPI5 voice as automatic fallback. edge-tts is an **unofficial client of Microsoft's online speech service**: it needs internet, the spoken text goes to Microsoft, and it can stop working if that service changes. The mic pauses while Jarvis talks so she never hears herself.
+Speech runs through the Google Web Speech endpoint with configurable language preference (`stt_languages`, Indonesian first by default, best confidence wins). Replies speak through **edge-tts** neural voices by default â€” Indonesian `id-ID-GadisNeural`, English `en-US-JennyNeural`, both configurable in `config.json` â€” with the offline Windows SAPI5 voice as automatic fallback. edge-tts is an **unofficial client of Microsoft's online speech service**: it needs internet, the spoken text goes to Microsoft, and it can stop working if that service changes. The mic pauses while s1lf1 talks so she never hears herself.
 
 STT and connection failures degrade gracefully: the voice loop tells you aloud (max once per 60 s) when the speech service is unreachable, and typed commands keep working.
 
@@ -106,11 +112,11 @@ STT and connection failures degrade gracefully: the voice loop tells you aloud (
 | 3 | Start Menu | Walks Program Data and AppData program folders for `.lnk` |
 | 4 | Registry | `HKCU`/`HKLM` `App Paths` |
 | 5 | `data/system_apps.json` | Built-ins and protocols (`ms-settings:`, `steam:`, ...), editable |
-| 6 | Shell | `os.startfile()` last resort — and if a matching window really comes to the front, its exe path is **auto-learned** into Tier 1 |
+| 6 | Shell | `os.startfile()` last resort â€” and if a matching window really comes to the front, its exe path is **auto-learned** into Tier 1 |
 
-Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corrected ("brick browser" → brave), and a foreground check returns an already-open window instead of launching a duplicate. After any tier succeeds a background thread brings the window forward one second later, because `os.startfile` alone leaves apps in the tray.
+Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corrected ("brick browser" â†’ brave), and a foreground check returns an already-open window instead of launching a duplicate. After any tier succeeds a background thread brings the window forward one second later, because `os.startfile` alone leaves apps in the tray.
 
-**Scanning:** *Scan my apps* (Settings, or the `update_app_catalog` tool) is fast by default — Start Menu shortcuts plus the registry plus common install roots, a few seconds. The optional *deep* pass walks Program Files recursively with a hard 90-second/25k-exe budget and can be cancelled. Scans never write outside `data\`, never uninstall anything, and re-runs merge idempotently.
+**Scanning:** *Scan my apps* (Settings, or the `update_app_catalog` tool) is fast by default â€” Start Menu shortcuts plus the registry plus common install roots, a few seconds. The optional *deep* pass walks Program Files recursively with a hard 90-second/25k-exe budget and can be cancelled. Scans never write outside `data\`, never uninstall anything, and re-runs merge idempotently.
 
 ## Tool catalog
 
@@ -170,7 +176,7 @@ Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corr
 | `remember` / `recall` | Persistent SQLite key-value notes |
 | `run_cross_app_workflow` | Bounded multi-step workflow across browser, desktop apps, and files |
 
-**Execution model:** J.A.R.V.I.S. executes registered tools at the centralized execution boundary (`execute_tool` in `jarvis/tools/registry.py`). Read-only and everyday tools run directly; privileged or destructive tools (tier 2) follow the `approval_mode` setting: `ask` shows a confirmation dialog for each call, `allow` (Allow All) runs them without asking, and `deny` (Deny All) blocks them. Safeguards in place: argument validation, exception handling, logging of failures, registration validation, and the tools' own path/argument checks. The offline safety net goes through the same boundary.
+**Execution model:** S1LF1 executes registered tools at the centralized execution boundary (`execute_tool` in `s1lf1/tools/registry.py`). Read-only and everyday tools run directly; privileged or destructive tools (tier 2) follow the `approval_mode` setting: `ask` shows a confirmation dialog for each call, `allow` (Allow All) runs them without asking, and `deny` (Deny All) blocks them. Safeguards in place: argument validation, exception handling, logging of failures, registration validation, and the tools' own path/argument checks. The offline safety net goes through the same boundary.
 
 ## Configuration
 
@@ -183,7 +189,7 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
   "base_url": "",
   "model": "",
   "tools_supported": null,
-  "wake_words": ["jarvis", "hey jarvis", "hi jarvis"],
+  "wake_words": ["s1lf1", "hey s1lf1", "hi s1lf1"],
   "voice_rate": -2,
   "voice_volume": 100,
   "mic_muted": false,
@@ -200,7 +206,7 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 }
 ```
 
-`provider`, `model`, and `tools_supported` start empty on purpose: nothing is preselected, and the app shows an explicit setup state until you pick a provider, model, and key in Settings. The API key itself is stored in the **Windows Credential Manager** (service `J.A.R.V.I.S.`, one entry per provider) — never in `config.json` and never in plaintext. A legacy plaintext `api_key` from an older version is migrated automatically on launch (verified read-back before the plaintext copy is removed); endpoints that don't exactly match a known official provider URL need your confirmation in Settings.
+`provider`, `model`, and `tools_supported` start empty on purpose: nothing is preselected, and the app shows an explicit setup state until you pick a provider, model, and key in Settings. The API key itself is stored in the **Windows Credential Manager** (service `S1LF1`, one entry per provider) â€” never in `config.json` and never in plaintext. A legacy plaintext `api_key` from an older version is migrated automatically on launch (verified read-back before the plaintext copy is removed); endpoints that don't exactly match a known official provider URL need your confirmation in Settings.
 
 | Key | Purpose |
 |---|---|
@@ -217,34 +223,35 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 | `tts_voice_id`, `tts_voice_en` | edge-tts voice for Indonesian and English replies |
 | `max_history` | Conversation messages retained in memory/history |
 | `agent_max_iterations` | Max autonomous LLM rounds per request (default 10) |
-| `whatsapp_contacts` / `discord_channels` | Name → number / channel-URL maps for the voice shortcuts |
+| `whatsapp_contacts` / `discord_channels` | Name â†’ number / channel-URL maps for the voice shortcuts |
 
 Two runtime conveniences: `localhost` in `base_url` is rewritten to `127.0.0.1` to avoid DNS stalls, and config writes land via a temp file + `os.replace` so a crash never truncates `config.json`.
 
 ## Releasing
 
-One command builds the full release:
+One command builds the release:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build_release.ps1
 ```
 
-1. PyInstaller rebuilds `dist/Jarvis` from `Jarvis.spec` (exe version metadata comes from `version.py`, UPX deliberately off to dodge antivirus false positives)
+1. PyInstaller rebuilds `dist/s1lf1` from `s1lf1.spec` (exe version metadata comes from `version.py`, UPX deliberately off to dodge antivirus false positives)
 2. `build_stage\` receives the deployable copy, stripped of any `data\`, logs, and caches
-3. Inno Setup 6 compiles `installer.iss` → `release/Setup_Jarvis_<version>.exe` (per-user, `%LOCALAPPDATA%\Programs\Jarvis`, data survives uninstall)
-4. `release/SHA256SUMS.txt` and `release/README-FIRST.txt` are written
+3. `release\S1LF1_<version>.zip` is always written: that folder is the complete portable app
+4. If Inno Setup 6's `ISCC.exe` is found, `installer.iss` compiles `release\Setup_S1LF1_<version>.exe` (per-user install, `%LOCALAPPDATA%\Programs\s1lf1`, data survives uninstall)
+5. `release\SHA256SUMS.txt` and `release\README-FIRST.txt` are written for the download page
 
-If Inno Setup 6 is not installed the script stops after step 2 (exit code 2) and tells you to install it from <https://jrsoftware.org/isdl.php> and rerun with `-SkipBuild`.
+Without Inno Setup 6 the script still succeeds and leaves the portable zip (install ISCC from <https://jrsoftware.org/isdl.php>, then rerun with `-SkipBuild`). `-SkipInstaller` forces a portable-only release. Exit codes: `0` success, `3` build/staging failed, `4` packaging or ISCC failed.
 
-`version.py` is the single version source: it feeds the exe's Properties metadata, the installer's `AppVersion`, and the startup log line. convention for this branch: one patch bump per phase commit.
+`version.py` is the single version source: it feeds the exe's Properties metadata, the installer's `AppVersion`, and the startup log line.
 
 ## Building the exe only
 
 ```powershell
-python -m PyInstaller --noconfirm Jarvis.spec
+python -m PyInstaller --noconfirm s1lf1.spec
 ```
 
-Output: `dist/Jarvis/Jarvis.exe` (one-folder bundle). Spec highlights: hidden imports for pywin32/pyttsx3 drivers, `collect_all` for imageio-ffmpeg and edge-tts plus pywebview/pythonnet platform imports, Pocketsphinx models and non-Windows FLAC binaries stripped. The FLAC `get_flac_data` monkey-patch in `voice.py` is required for packaged builds (`[WinError 50]`) — do not remove it. Add `app_index.py` (and any new native-importing module) to both the `datas` list and `hiddenimports` when extending.
+Output: `dist/s1lf1/s1lf1.exe` (one-folder bundle). The whole folder is the app â€” run it in place, and ship the folder, never the exe alone. Spec highlights: hidden imports for pywin32/pyttsx3 drivers, `collect_all` for imageio-ffmpeg and edge-tts plus pywebview/pythonnet platform imports, Pocketsphinx models and non-Windows FLAC binaries stripped. The FLAC `get_flac_data` monkey-patch in `voice.py` is required for packaged builds (`[WinError 50]`) â€” do not remove it. Add `app_index.py` (and any new native-importing module) to both the `datas` list and `hiddenimports` when extending.
 
 ## Troubleshooting
 
@@ -253,49 +260,46 @@ Output: `dist/Jarvis/Jarvis.exe` (one-folder bundle). Spec highlights: hidden im
 | "not connected" replies | Open Settings (gear button) and enter endpoint + key; check the connection with the Test button |
 | No sound | Check the Windows Volume Mixer (`Win + Ctrl + V`); Windows remembers per-executable mute state |
 | Flat or male voice | Set `tts_voice_en` / `tts_voice_id` to another edge-tts neural voice; the offline fallback depends on installed Windows SAPI5 voices |
-| Jarvis goes offline mid-sentence | edge-tts needs internet. Jarvis switches that utterance to the offline Windows voice and says so once per session; set `tts_engine` to `pyttsx3` to stay fully offline |
-| Jarvis hears herself | Handled automatically: mic capture pauses during speech, and identical transcripts within 12 s are ignored |
+| s1lf1 goes offline mid-sentence | edge-tts needs internet. s1lf1 switches that utterance to the offline Windows voice and says so once per session; set `tts_engine` to `pyttsx3` to stay fully offline |
+| s1lf1 hears herself | Handled automatically: mic capture pauses during speech, and identical transcripts within 12 s are ignored |
 | App "opened" but nothing appeared | The launcher brings windows forward before and after launching; some tray-starting apps may still need one click |
 | "open my app" fails for a niche app | Run a deep scan from Settings; or hand-add it to `data/app_catalog.json` |
-| Voice dead, no errors | Check `data/logs/jarvis.log`; the app also says aloud when the speech service is unreachable |
+| Voice dead, no errors | Check `data/logs/s1lf1.log`; the app also says aloud when the speech service is unreachable |
 
 ## Project structure
 
 ```text
-jarvis-ai-assistant/
-├── main.py                 Entry point (GUI / --cli / --no-voice)
-├── Jarvis.spec             PyInstaller build specification
-├── installer.iss           Inno Setup installer script
-├── build_release.ps1       Release pipeline
-├── requirements.txt        Exact runtime dependency pins
-├── requirements-build.txt  Build tooling
-├── tests/
-│   └── test_step2b.py      Cross-platform tests with mocked Windows boundaries
-├── jarvis/
-│   ├── agent.py            LLM orchestration and tool calls
-│   ├── agent_controller.py Single conversation flow: tool loop, limits, cancel, status
-│   ├── llm/                Multi-provider LLM adapters (M2.1)
-│   │   ├── base.py         Canonical LLMResponse/ToolCall/Usage + ProviderError
-│   │   ├── manager.py      Provider factory, settings persistence (no defaults)
-│   │   ├── credentials.py  Windows Credential Manager storage + migration
-│   │   ├── capabilities.py Per-provider/model capability metadata
-│   │   └── providers/      openai, gemini, groq, openrouter
-│   ├── app_index.py        App catalog scanner and system map
-│   ├── config.py           Config loader/writer
-│   ├── ui/                 PyWebView host + JavaScript bridge
-│   │   └── webview_app.py  Window glue, bridge API, event dispatch
-│   ├── memory.py           SQLite conversation and note storage
-│   ├── translation.py      Language detection and reply-language policy
-│   ├── tts.py              Neural TTS (edge-tts), speech cleanup, MCI playback
-│   ├── voice.py            Mic capture, STT, speech output, voice daemon
-│   └── tools/              Tool registry and implementations (55 tools)
-│       ├── registry.py
-│       ├── apps.py
-│       ├── files.py
-│       ├── notes.py
-│       ├── system.py
-│       └── web.py
-└── vtuber-assets/          Idle and speaking character video loops
+s1lf1-ai-assistant/
+â”œâ”€â”€ main.py                 Entry point (GUI / --cli / --no-voice)
+â”œâ”€â”€ version.py              Single version source (exe and installer metadata)
+â”œâ”€â”€ s1lf1.spec             PyInstaller build specification
+â”œâ”€â”€ installer.iss           Inno Setup 6 installer script
+â”œâ”€â”€ build_release.ps1       Release pipeline (portable zip + optional installer)
+â”œâ”€â”€ requirements.txt        Exact runtime dependency pins
+â”œâ”€â”€ requirements-build.txt  Build tooling
+â”œâ”€â”€ frontend/               Vite + TypeScript UI (build output in frontend/dist)
+â”œâ”€â”€ scripts/                Eval and benchmark helpers
+â”œâ”€â”€ tests/                  unittest suite; Windows boundaries are mocked
+â”œâ”€â”€ s1lf1/
+â”‚   â”œâ”€â”€ agent.py            LLM orchestration and tool calls
+â”‚   â”œâ”€â”€ agent_controller.py Single conversation flow: tool loop, limits, cancel, status
+â”‚   â”œâ”€â”€ llm/                Multi-provider LLM adapters
+â”‚   â”‚   â”œâ”€â”€ base.py         Canonical LLMResponse/ToolCall/Usage + ProviderError
+â”‚   â”‚   â”œâ”€â”€ manager.py      Provider factory and settings persistence
+â”‚   â”‚   â”œâ”€â”€ credentials.py  Windows Credential Manager storage + migration
+â”‚   â”‚   â”œâ”€â”€ capabilities.py Per-provider/model capability metadata
+â”‚   â”‚   â””â”€â”€ providers/      openai, openai_compat, gemini, groq, openrouter
+â”‚   â”œâ”€â”€ app_index.py        App catalog scanner and system map
+â”‚   â”œâ”€â”€ config.py           Config loader/writer
+â”‚   â”œâ”€â”€ ui/                 PyWebView host + JavaScript bridge
+â”‚   â”‚   â””â”€â”€ webview_app.py  Window glue, bridge API, event dispatch
+â”‚   â”œâ”€â”€ memory.py           SQLite conversation and note storage
+â”‚   â”œâ”€â”€ translation.py      Language detection and reply-language policy
+â”‚   â”œâ”€â”€ tts.py              Neural TTS (edge-tts), speech cleanup, MCI playback
+â”‚   â”œâ”€â”€ voice.py            Mic capture, STT, speech output, voice daemon
+â”‚   â””â”€â”€ tools/              Tool registry + 55 tools (apps, files, notes, system,
+â”‚                           web, browser, audio, reminders, UI automation, workflow)
+â””â”€â”€ vtuber-assets/          Idle and speaking character video loops
 ```
 
 ## Notes and limitations
@@ -304,9 +308,12 @@ jarvis-ai-assistant/
 - STT calls the Google Web Speech endpoint and replies use Microsoft's online neural TTS by default; offline, transcription degrades and speech falls back to the installed Windows voice, while non-network tools still run.
 - The STT endpoint uses SpeechRecognition's shared demo key (rate-limited at busy times; a personal Google Cloud Speech key is the formal fix).
 - Startup task registration is intentionally left disabled.
-- Unit tests use the standard library: `python -m unittest discover -s tests -v`. `tests/test_step2b.py` mocks Windows-only boundaries, so passing on Linux is not Windows verification.
-- Windows verification still requires the project's `smoke_ui.py`, a real `os.startfile` test, registry/app resolver checks, and a real desktop screenshot.
+- Unit tests use the standard library: `python -m unittest discover -s tests -v`. Windows-only boundaries (registry, COM, pywin32, audio, network) are mocked, so a green run is not desktop verification.
+- Tests cannot prove real desktop behavior: verify the window/WebView2, microphone, speech output, tray and the tier-2 approval dialog on a real machine.
 
 ## License
 
 Personal project, provided as-is with no warranty. No formal license yet.
+
+
+

@@ -9,7 +9,7 @@ from unittest.mock import patch
 from tests._platform import ensure_winreg_stub
 ensure_winreg_stub()
 
-from jarvis.tools import files, get_tool
+from s1lf1.tools import files, get_tool
 
 
 class OpenFileTests(unittest.TestCase):
@@ -84,7 +84,7 @@ class FilesystemReliabilityTests(unittest.TestCase):
 
     def test_encodings_and_binary_rejection(self):
         import tempfile
-        from jarvis.tools.files import _read_file, _edit_file
+        from s1lf1.tools.files import _read_file, _edit_file
         with tempfile.TemporaryDirectory() as tmp:
             p_bom = os.path.join(tmp, 'bom.txt')
             with open(p_bom, 'w', encoding='utf-8-sig') as f:
@@ -108,7 +108,7 @@ class FilesystemReliabilityTests(unittest.TestCase):
 
     def test_edit_file_first_occurrence_replace_all_and_conflict(self):
         import tempfile
-        from jarvis.tools.files import _edit_file, _read_file
+        from s1lf1.tools.files import _edit_file, _read_file
         with tempfile.TemporaryDirectory() as tmp:
             p = os.path.join(tmp, 'sample.txt')
             with open(p, 'w', encoding='utf-8', newline='\n') as f:
@@ -127,7 +127,7 @@ class FilesystemReliabilityTests(unittest.TestCase):
 
     def test_scan_files_excludes_cache_directories(self):
         import tempfile
-        from jarvis.tools.files import _scan_files
+        from s1lf1.tools.files import _scan_files
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, 'node_modules', 'pkg'))
             os.makedirs(os.path.join(tmp, '.pytest_cache'))

@@ -10,11 +10,11 @@ import unittest
 import openai
 import httpx2
 
-from jarvis.llm.providers import openai_compat as oc
-from jarvis.llm.providers.groq import GroqProvider
-from jarvis.llm.providers.openai import OpenAIProvider
-from jarvis.llm.providers.openrouter import OpenRouterProvider
-from jarvis.llm.base import LLMResponse, ProviderError
+from s1lf1.llm.providers import openai_compat as oc
+from s1lf1.llm.providers.groq import GroqProvider
+from s1lf1.llm.providers.openai import OpenAIProvider
+from s1lf1.llm.providers.openrouter import OpenRouterProvider
+from s1lf1.llm.base import LLMResponse, ProviderError
 
 TOOLS_SCHEMA = [
     {'type': 'function', 'function': {
@@ -141,14 +141,14 @@ class RequestBuildingTest(FamilyTestBase):
 
         provider._client = types.SimpleNamespace(
             chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=fake_create)))
-        with self.assertLogs('jarvis.llm.request', level='INFO') as captured:
+        with self.assertLogs('s1lf1.llm.request', level='INFO') as captured:
             provider.complete([{'role': 'user', 'content': 'hi'}], TOOLS_SCHEMA)
 
         record = captured.records[0]
-        self.assertEqual(record.jarvis_event, 'llm.request')
-        self.assertEqual(record.jarvis_fields['payload'], sent)
-        self.assertEqual(record.jarvis_fields['provider'], provider.PROVIDER_ID)
-        self.assertFalse(record.jarvis_fields['stream'])
+        self.assertEqual(record.s1lf1_event, 'llm.request')
+        self.assertEqual(record.s1lf1_fields['payload'], sent)
+        self.assertEqual(record.s1lf1_fields['provider'], provider.PROVIDER_ID)
+        self.assertFalse(record.s1lf1_fields['stream'])
 
 
 class ErrorClassificationTest(FamilyTestBase):

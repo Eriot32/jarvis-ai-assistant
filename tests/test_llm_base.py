@@ -1,4 +1,4 @@
-"""Unit tests for the canonical LLM contract (jarvis/llm/base.py).
+"""Unit tests for the canonical LLM contract (s1lf1/llm/base.py).
 
 Covers the Unified LLM Contract from the approved M2.1 architecture:
 - LLMResponse / ToolCall / Usage validation and normalization
@@ -7,7 +7,7 @@ Covers the Unified LLM Contract from the approved M2.1 architecture:
 import json
 import unittest
 
-from jarvis.llm.base import (
+from s1lf1.llm.base import (
     LLMResponse,
     ProviderError,
     ToolCall,

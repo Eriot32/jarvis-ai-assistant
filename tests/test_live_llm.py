@@ -3,7 +3,7 @@
 Opt-in on purpose: these calls cost tokens and need the network. They exist
 because mocked adapters cannot tell whether a reply is actually cut short.
 
-    PowerShell:  $env:JARVIS_LIVE_TESTS = '1'
+    PowerShell:  $env:S1LF1_LIVE_TESTS = '1'
     python -m unittest tests.test_live_llm -v
 
 A truncated generation ends with ``finish_reason='length'``; a healthy one
@@ -13,8 +13,8 @@ the repo.
 import os
 import unittest
 
-from jarvis.config import load_config
-from jarvis.llm.credentials import CredentialStore, CredentialStoreError
+from s1lf1.config import load_config
+from s1lf1.llm.credentials import CredentialStore, CredentialStoreError
 
 LONG_PROMPT = (
     'Write a detailed technical explanation of TCP congestion control. '
@@ -26,8 +26,8 @@ MIN_TEXT_CHARS = 2000
 
 def live_settings():
     """Return (config, provider_id, api_key) or raise SkipTest."""
-    if os.environ.get('JARVIS_LIVE_TESTS') != '1':
-        raise unittest.SkipTest('set JARVIS_LIVE_TESTS=1 to run live provider tests')
+    if os.environ.get('S1LF1_LIVE_TESTS') != '1':
+        raise unittest.SkipTest('set S1LF1_LIVE_TESTS=1 to run live provider tests')
     config = load_config()
     provider_id = (config.get('provider') or '').strip()
     model = (config.get('model') or '').strip()
@@ -43,9 +43,9 @@ def live_settings():
 
 
 def build_agent(config, provider_id, api_key):
-    from jarvis.agent import JarvisAgent
+    from s1lf1.agent import S1LF1Agent
 
-    return JarvisAgent(
+    return S1LF1Agent(
         provider=provider_id,
         api_key=api_key,
         base_url=config.get('base_url') or None,

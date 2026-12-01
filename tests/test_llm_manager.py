@@ -1,4 +1,4 @@
-"""Tests for the provider factory (jarvis.llm.manager).
+"""Tests for the provider factory (s1lf1.llm.manager).
 
 The factory must create the right adapter from configuration and must
 NEVER invent defaults: a missing provider, model, or stored key is an
@@ -9,12 +9,12 @@ import importlib.util
 import unittest
 from unittest import mock
 
-from jarvis.llm import manager
-from jarvis.llm.credentials import CredentialStore, CredentialStoreError
-from jarvis.llm.providers.gemini import GeminiProvider
-from jarvis.llm.providers.groq import GroqProvider
-from jarvis.llm.providers.openai import OpenAIProvider
-from jarvis.llm.providers.openrouter import OpenRouterProvider
+from s1lf1.llm import manager
+from s1lf1.llm.credentials import CredentialStore, CredentialStoreError
+from s1lf1.llm.providers.gemini import GeminiProvider
+from s1lf1.llm.providers.groq import GroqProvider
+from s1lf1.llm.providers.openai import OpenAIProvider
+from s1lf1.llm.providers.openrouter import OpenRouterProvider
 
 
 class FakeStore:
@@ -51,7 +51,7 @@ class ProviderRegistryTest(unittest.TestCase):
     def test_anthropic_is_absent_and_cannot_be_constructed(self):
         self.assertNotIn("anthropic", manager.PROVIDER_REGISTRY)
         self.assertIsNone(
-            importlib.util.find_spec("jarvis.llm.providers.anthropic"))
+            importlib.util.find_spec("s1lf1.llm.providers.anthropic"))
 
     def test_legacy_anthropic_config_fails_without_fallback(self):
         sentinel = mock.Mock(side_effect=AssertionError("adapter must not be built"))

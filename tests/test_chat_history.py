@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-from jarvis.history.store import ChatHistoryStore, DEFAULT_TITLE, derive_title
+from s1lf1.history.store import ChatHistoryStore, DEFAULT_TITLE, derive_title
 
 
 class ChatHistoryStoreTest(unittest.TestCase):
@@ -27,7 +27,7 @@ class ChatHistoryStoreTest(unittest.TestCase):
         self.assertEqual(conv['title'], DEFAULT_TITLE)
 
         m1 = self.store.append_message(conv['id'], 'master', 'Build a Python backup script')
-        m2 = self.store.append_message(conv['id'], 'jarvis', 'Sure, Master.', status='complete')
+        m2 = self.store.append_message(conv['id'], 's1lf1', 'Sure, Master.', status='complete')
         self.assertEqual(m1['sequence'], 1)
         self.assertEqual(m2['sequence'], 2)
 
@@ -37,7 +37,7 @@ class ChatHistoryStoreTest(unittest.TestCase):
         self.assertIsNotNone(loaded)
         self.assertEqual(loaded['title'], 'Build a Python backup script')
         self.assertEqual([m['text'] for m in loaded['messages']], ['Build a Python backup script', 'Sure, Master.'])
-        self.assertEqual([m['role'] for m in loaded['messages']], ['master', 'jarvis'])
+        self.assertEqual([m['role'] for m in loaded['messages']], ['master', 's1lf1'])
 
     def test_rename_pin_search_and_delete_cascade(self):
         c1 = self.store.create_conversation()
@@ -69,7 +69,7 @@ class ChatHistoryStoreTest(unittest.TestCase):
     def test_streaming_update_and_crash_recovery(self):
         conv = self.store.create_conversation()
         self.store.append_message(conv['id'], 'master', 'Write a poem')
-        pending = self.store.append_message(conv['id'], 'jarvis', 'Roses are...', status='streaming')
+        pending = self.store.append_message(conv['id'], 's1lf1', 'Roses are...', status='streaming')
         self.assertTrue(pending['pending'])
 
         # Simulate restart while message was still streaming -> must recover as interrupted

@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   AppearanceResult,
   AppearanceSettings,
   ApprovalMode,
@@ -65,20 +65,20 @@ interface RawPywebviewApi {
 declare global {
   interface Window {
     pywebview?: { api?: RawPywebviewApi };
-    __jarvisDispatch?: (event: BackendEvent) => void;
+    __S1LF1Dispatch?: (event: BackendEvent) => void;
   }
 }
 
 /**
  * PyWebView bridge adapter. Calls exposed Python API methods and receives
- * asynchronous events pushed from Python via window.__jarvisDispatch(event).
+ * asynchronous events pushed from Python via window.__S1LF1Dispatch(event).
  */
 export class PywebviewBackend implements Backend {
   readonly kind = 'pywebview' as const;
   private handlers = new Set<(e: BackendEvent) => void>();
 
   constructor(private api: RawPywebviewApi) {
-    window.__jarvisDispatch = (event: BackendEvent) => {
+    window.__S1LF1Dispatch = (event: BackendEvent) => {
       for (const h of this.handlers) {
         try {
           h(event);
@@ -313,3 +313,4 @@ export function waitForPywebviewApi(timeoutMs = 4000): Promise<RawPywebviewApi |
     }, effectiveTimeout);
   });
 }
+

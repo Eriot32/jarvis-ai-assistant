@@ -12,11 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from jarvis import agent_controller as controller_module
-from jarvis.agent import JarvisAgent
-from jarvis.agent_controller import AgentController
-from jarvis.config import load_config
-from jarvis.llm.manager import PROVIDER_REGISTRY
+from s1lf1 import agent_controller as controller_module
+from s1lf1.agent import S1LF1Agent
+from s1lf1.agent_controller import AgentController
+from s1lf1.config import load_config
+from s1lf1.llm.manager import PROVIDER_REGISTRY
 from tests.test_tool_routing import CASES, calls_match
 
 
@@ -36,7 +36,7 @@ def providers(config):
     for provider_id in PROVIDER_REGISTRY:
         model = models.get(provider_id) or (
             config.get('model') if provider_id == configured else '')
-        agent = JarvisAgent(provider=provider_id, model=model,
+        agent = S1LF1Agent(provider=provider_id, model=model,
                             base_url=config.get('base_url') if provider_id == configured else '')
         if model and agent.configured:
             yield provider_id, model, agent.base_url
@@ -59,7 +59,7 @@ def run_case(agent, labeled_case):
 
 
 def evaluate(provider_id, model, base_url, fallback):
-    agent = JarvisAgent(provider=provider_id, model=model,
+    agent = S1LF1Agent(provider=provider_id, model=model,
                         base_url=base_url, tool_router_fallback=fallback)
     passed = 0
     failures = []

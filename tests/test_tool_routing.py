@@ -9,10 +9,10 @@ import json
 import unittest
 from unittest import mock
 
-from jarvis import agent_controller as controller_module
-from jarvis.agent_controller import AgentController
-from jarvis.llm.base import LLMResponse, ToolCall
-from jarvis.tools import TOOLS
+from s1lf1 import agent_controller as controller_module
+from s1lf1.agent_controller import AgentController
+from s1lf1.llm.base import LLMResponse, ToolCall
+from s1lf1.tools import TOOLS
 
 TOOL_NAMES = {tool['function']['name'] for tool in TOOLS}
 
@@ -489,7 +489,7 @@ class SourceGuardTest(unittest.TestCase):
         from pathlib import Path
 
         root = Path(__file__).resolve().parents[1]
-        for rel in ('jarvis/agent.py', 'jarvis/agent_controller.py'):
+        for rel in ('s1lf1/agent.py', 's1lf1/agent_controller.py'):
             source = (root / rel).read_text(encoding='utf-8')
             self.assertNotIn('user_lower', source, rel)
             self.assertNotIn('_try_safety_net', source, rel)

@@ -1,4 +1,4 @@
-"""Tests for JarvisAgent wiring onto the provider abstraction.
+"""Tests for S1LF1Agent wiring onto the provider abstraction.
 
 Covers the approved M2.1 contract at the agent gateway:
 - _create_chat_completion returns canonical LLMResponse via provider.complete
@@ -14,11 +14,11 @@ import threading
 import unittest
 from unittest import mock
 
-from jarvis.agent import TOOL_RESULT_HISTORY_LIMIT, JarvisAgent
-from jarvis.llm.base import LLMResponse, ProviderError, ToolCall, Usage
-from jarvis.llm.credentials import CredentialStoreError
-from jarvis.llm.manager import PROVIDER_REGISTRY, ProviderNotConfigured
-from jarvis.agent_controller import AgentController
+from s1lf1.agent import TOOL_RESULT_HISTORY_LIMIT, S1LF1Agent
+from s1lf1.llm.base import LLMResponse, ProviderError, ToolCall, Usage
+from s1lf1.llm.credentials import CredentialStoreError
+from s1lf1.llm.manager import PROVIDER_REGISTRY, ProviderNotConfigured
+from s1lf1.agent_controller import AgentController
 
 
 def llm_response(text=None, tool_calls=(), status='ok', finish='stop', provider='openai'):
@@ -68,7 +68,7 @@ class ProviderBuildTest(unittest.TestCase):
         Constructing ``provider_cls(...)`` directly would silently fall back
         to the adapter's small default cap and cut long answers short.
         """
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='sk-test', base_url='https://api.openai.com/v1',
             model='test-model', provider='openai',
             output_cap=12345,
@@ -81,7 +81,7 @@ class ProviderBuildTest(unittest.TestCase):
         )
 
     def test_reconfigure_updates_generation_settings(self):
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='sk-test', base_url='https://api.openai.com/v1',
             model='test-model', provider='openai',
         )
@@ -92,7 +92,7 @@ class ProviderBuildTest(unittest.TestCase):
         self.assertEqual(agent._provider.extra_body, {'x': 1})
 
     def test_explicit_key_builds_provider_without_store(self):
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='sk-test', base_url='https://api.openai.com/v1',
             model='test-model', provider='openai',
         )
@@ -103,7 +103,7 @@ class ProviderBuildTest(unittest.TestCase):
     def test_key_from_secure_store_when_no_explicit_key(self):
         store = mock.Mock()
         store.get_key.return_value = 'stored-key'
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='', base_url='', model='test-model',
             provider='groq', credential_store=store,
         )
@@ -113,7 +113,7 @@ class ProviderBuildTest(unittest.TestCase):
 
     def test_no_provider_id_means_unconfigured(self):
         """No default provider: legacy construction without one is a setup state."""
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='sk-test', base_url='https://api.openai.com/v1',
             model='test-model',
         )
@@ -121,13 +121,13 @@ class ProviderBuildTest(unittest.TestCase):
         self.assertIsNone(agent._provider)
 
     def test_unknown_provider_id_means_unconfigured(self):
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='sk-test', base_url='', model='m', provider='hal-9000',
         )
         self.assertFalse(agent.configured)
 
     def test_missing_model_means_unconfigured(self):
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='sk-test', base_url='', model='', provider='openai',
         )
         self.assertFalse(agent.configured)
@@ -135,7 +135,7 @@ class ProviderBuildTest(unittest.TestCase):
     def test_missing_key_everywhere_means_unconfigured(self):
         store = mock.Mock()
         store.get_key.return_value = None
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='', base_url='', model='m', provider='openai',
             credential_store=store,
         )
@@ -144,14 +144,14 @@ class ProviderBuildTest(unittest.TestCase):
     def test_broken_secure_storage_is_not_a_crash(self):
         store = mock.Mock()
         store.get_key.side_effect = CredentialStoreError('secure storage unavailable')
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='', base_url='', model='m', provider='openai',
             credential_store=store,
         )
         self.assertFalse(agent.configured)
 
     def test_reconfigure_rebuilds_provider(self):
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='', base_url='', model='m', provider='openai',
             credential_store=mock.Mock(get_key=mock.Mock(return_value=None)),
         )
@@ -167,7 +167,7 @@ class RetryClassificationTest(unittest.TestCase):
     """Only context-length errors retry; everything else propagates."""
 
     def setUp(self):
-        self.agent = JarvisAgent(
+        self.agent = S1LF1Agent(
             api_key='sk-test', base_url='', model='test-model', provider='openai'
         )
         self.messages = [
@@ -293,7 +293,7 @@ class RetryClassificationTest(unittest.TestCase):
 
 class UnconfiguredGatewayTest(unittest.TestCase):
     def test_request_without_provider_raises_setup_error(self):
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='sk-test', base_url='', model='test-model',
         )
         with self.assertRaises(ProviderNotConfigured):
@@ -302,7 +302,7 @@ class UnconfiguredGatewayTest(unittest.TestCase):
 
 class MalformedGatewayTest(unittest.TestCase):
     def test_malformed_response_raises_provider_error(self):
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='sk-test', base_url='', model='test-model', provider='openai'
         )
         agent._provider = FakeProvider(script=[llm_response(status='malformed')])
@@ -315,7 +315,7 @@ class CanonicalFlowTest(unittest.TestCase):
     """The unified run() consumes only canonical LLMResponse fields."""
 
     def setUp(self):
-        self.agent = JarvisAgent(
+        self.agent = S1LF1Agent(
             api_key='sk-test', base_url='', model='test-model', provider='openai'
         )
         self.agent._save_message = lambda *a, **k: None
@@ -338,14 +338,14 @@ class CanonicalFlowTest(unittest.TestCase):
             llm_response(None, tool_calls=[ToolCall(id='call-1', name='write_file', arguments='{"path": "missing.txt", "content": "x"}')]),
             llm_response(None),
         ])
-        with patch('jarvis.agent_controller.execute_tool', return_value='FAILED: could not write file'):
+        with patch('s1lf1.agent_controller.execute_tool', return_value='FAILED: could not write file'):
             reply = self.controller.run('save file')
         self.assertNotIn('Task complete', reply)
         self.assertIn('could not complete', reply.lower())
         self.assertIn('FAILED:', reply)
 
     def test_provider_rate_limit_error_never_reports_task_complete(self):
-        from jarvis.llm.base import ProviderError
+        from s1lf1.llm.base import ProviderError
         statuses = []
 
         class RateLimitProvider(FakeProvider):
@@ -366,7 +366,7 @@ class CanonicalFlowTest(unittest.TestCase):
         statuses = []
         self.agent._provider = FakeProvider(script=[llm_response(None)])
         reply = self.controller.run(
-            'Save it as Phase5_Regression_Report.txt in C:\\Users\\surya\\OneDrive\\Documents\\JarvisWorkspace',
+            'Save it as Phase5_Regression_Report.txt in C:\\Users\\surya\\OneDrive\\Documents\\S1LF1Workspace',
             on_status=statuses.append,
         )
         self.assertNotIn('Task complete', reply)
@@ -398,7 +398,7 @@ class CanonicalFlowTest(unittest.TestCase):
             ),
             llm_response('Here is the status, Master.'),
         ])
-        with mock.patch('jarvis.agent_controller.execute_tool', return_value='cpu 4%'):
+        with mock.patch('s1lf1.agent_controller.execute_tool', return_value='cpu 4%'):
             reply = self.controller.run('system status', on_tool_callback=on_tool)
 
         self.assertEqual(reply, 'Here is the status, Master.')
@@ -437,10 +437,10 @@ class ConnectionProbeTest(unittest.TestCase):
         self.FakeProvider.instances = []
 
     def test_gemini_probe_uses_milliseconds_and_discovery(self):
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='g-key', base_url='', model='gemini-3-pro', provider='gemini')
         with mock.patch.dict(
-                'jarvis.agent.PROVIDER_REGISTRY',
+                's1lf1.agent.PROVIDER_REGISTRY',
                 {'gemini': self.FakeProvider}):
             ok, message = agent.test_connection(
                 api_key='g-key', model='gemini-3-pro', provider='gemini')
@@ -454,10 +454,10 @@ class ConnectionProbeTest(unittest.TestCase):
         self.assertNotIn('timeout', probe.kwargs)
 
     def test_openai_family_probe_still_uses_a_short_ping(self):
-        agent = JarvisAgent(
+        agent = S1LF1Agent(
             api_key='sk-test', base_url='', model='gpt-test', provider='openai')
         with mock.patch.dict(
-                'jarvis.agent.PROVIDER_REGISTRY',
+                's1lf1.agent.PROVIDER_REGISTRY',
                 {'openai': self.FakeProvider}):
             ok, message = agent.test_connection(
                 api_key='sk-test', model='gpt-test', provider='openai')
@@ -504,12 +504,12 @@ class ModelPickerProbeTest(unittest.TestCase):
         self.FakeProvider.instances = []
 
     def _agent(self, model=''):
-        return JarvisAgent(
+        return S1LF1Agent(
             api_key='g-key', base_url='', model=model, provider='gemini')
 
     def test_gemini_fetch_models_only_discovers(self):
         with mock.patch.dict(
-                'jarvis.agent.PROVIDER_REGISTRY',
+                's1lf1.agent.PROVIDER_REGISTRY',
                 {'gemini': self.FakeProvider}):
             ok, message, models = self._agent().fetch_models(
                 api_key='g-key', provider='gemini')
@@ -542,7 +542,7 @@ class ModelPickerProbeTest(unittest.TestCase):
 
     def test_test_model_uses_the_selected_model(self):
         with mock.patch.dict(
-                'jarvis.agent.PROVIDER_REGISTRY',
+                's1lf1.agent.PROVIDER_REGISTRY',
                 {'gemini': self.FakeProvider}):
             ok, message = self._agent().test_model(
                 'gemini-3-flash', api_key='g-key', provider='gemini')
@@ -575,7 +575,7 @@ class HistoryCompactionTests(unittest.TestCase):
     """Tool results from completed turns stop being resent in full."""
 
     def setUp(self):
-        self.agent = JarvisAgent(
+        self.agent = S1LF1Agent(
             api_key='sk-test', base_url='', model='test-model', provider='openai'
         )
         self.agent.memory = mock.Mock()

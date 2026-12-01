@@ -3,9 +3,9 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
-import jarvis.agent_controller as controller_module
-from jarvis import search_answer
-from jarvis.agent_controller import AgentController
+import s1lf1.agent_controller as controller_module
+from s1lf1 import search_answer
+from s1lf1.agent_controller import AgentController
 from tests.test_agent_controller import (
     FakeAgent,
     msg_with_calls,

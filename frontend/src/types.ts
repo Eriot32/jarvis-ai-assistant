@@ -1,5 +1,5 @@
-/**
- * Shared UI contract. Mirrors existing Python behaviour (see jarvis/ui/*):
+﻿/**
+ * Shared UI contract. Mirrors existing Python behaviour (see s1lf1/ui/*):
  * - status keys match avatar.set_status() keys
  * - placement matches the "Center panel"/"Floating window" dropdown
  */
@@ -27,7 +27,7 @@ export type StatusKey =
 export type VisualState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'muted' | 'error';
 
 export type Placement = 'center' | 'floating';
-export type Role = 'jarvis' | 'master' | 'system';
+export type Role = 's1lf1' | 'master' | 'system';
 export type BackgroundMode = 'solid' | 'frosted' | 'transparent';
 export type MotionPreference = 'full' | 'reduced' | 'minimal';
 
@@ -97,7 +97,7 @@ export interface ServiceSettings {
   hasApiKey: boolean;
   providers: ProviderOption[];
   dataDir: string;
-  /** Presence and origin only — key material never leaves the backend. */
+  /** Presence and origin only â€” key material never leaves the backend. */
   searchKeys: Record<SearchProviderId, SearchKeyStatus>;
   approvalMode: ApprovalMode;
 }
@@ -238,3 +238,4 @@ export interface Backend {
   resolveToolApproval(requestId: string, approved: boolean): Promise<OpResult>;
   on(handler: (event: BackendEvent) => void): () => void;
 }
+

@@ -9,16 +9,16 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from jarvis.agent import JarvisAgent
-from jarvis.security.audit import AuditLogger
-from jarvis.security.policy import PermissionTier, PolicyEngine, classify_tool_call
-from jarvis.reminders import (
+from s1lf1.agent import S1LF1Agent
+from s1lf1.security.audit import AuditLogger
+from s1lf1.security.policy import PermissionTier, PolicyEngine, classify_tool_call
+from s1lf1.reminders import (
     MISSED_GRACE_SECONDS,
     ReminderScheduler,
     ReminderStore,
     parse_schedule_input,
 )
-from jarvis.tools.reminders import (
+from s1lf1.tools.reminders import (
     cancel_reminder,
     complete_reminder,
     create_reminder,
@@ -52,7 +52,7 @@ class AdvancedReminderTests(unittest.TestCase):
     """Covers all 25 deterministic data-model, parser, scheduler, notification, TTS, and security cases."""
 
     def setUp(self):
-        self.temp_dir = tempfile.mkdtemp(prefix='jarvis_rem_test_')
+        self.temp_dir = tempfile.mkdtemp(prefix='s1lf1_rem_test_')
         self.db_path = os.path.join(self.temp_dir, 'test_reminders.db')
         self.clock = FakeClock(BASE_NOW)
         self.notifications = []
@@ -74,8 +74,8 @@ class AdvancedReminderTests(unittest.TestCase):
             speaker_fn=fake_speak,
             voice_enabled_fn=lambda: True,
         )
-        self._store_patch = patch('jarvis.tools.reminders._get_store', return_value=self.store)
-        self._sched_patch = patch('jarvis.tools.reminders._get_scheduler', return_value=self.scheduler)
+        self._store_patch = patch('s1lf1.tools.reminders._get_store', return_value=self.store)
+        self._sched_patch = patch('s1lf1.tools.reminders._get_scheduler', return_value=self.scheduler)
         self._store_patch.start()
         self._sched_patch.start()
 
@@ -318,8 +318,8 @@ class AdvancedReminderTests(unittest.TestCase):
 
         # Tools are always available; the model decides whether to call one.
         from types import SimpleNamespace
-        with patch('jarvis.agent.Memory'), patch('jarvis.agent.set_memory'):
-            ag = JarvisAgent(api_key='k', base_url='https://example.com/v1', model='m')
+        with patch('s1lf1.agent.Memory'), patch('s1lf1.agent.set_memory'):
+            ag = S1LF1Agent(api_key='k', base_url='https://example.com/v1', model='m')
             ag._provider = object()
             ag.configured = True
         tc = SimpleNamespace(id='c1', name='create_reminder', arguments='{"title":"x","when":"in 5 minutes"}')
@@ -329,7 +329,7 @@ class AdvancedReminderTests(unittest.TestCase):
         ])
         spy = []
         with patch.object(ag, '_create_chat_completion', side_effect=lambda *a, **kw: next(responses)), \
-             patch('jarvis.agent_controller.execute_tool', side_effect=lambda n, a: spy.append(n) or 'RAN'):
+             patch('s1lf1.agent_controller.execute_tool', side_effect=lambda n, a: spy.append(n) or 'RAN'):
             reply = ag.process('Remind me in 5 minutes')
         self.assertEqual(spy, ['create_reminder'])
         self.assertIn('Reminder created.', reply)
@@ -340,9 +340,9 @@ class SingletonDeadlockRegressionTests(unittest.TestCase):
 
     def test_unpatched_singleton_lifecycle_completes_within_2_seconds(self):
         import sqlite3
-        import jarvis.reminders as rem_mod
+        import s1lf1.reminders as rem_mod
 
-        temp_dir = tempfile.mkdtemp(prefix='jarvis_rem_singleton_')
+        temp_dir = tempfile.mkdtemp(prefix='s1lf1_rem_singleton_')
         temp_db = os.path.join(temp_dir, 'singleton_test.db')
         errors = []
         results = []

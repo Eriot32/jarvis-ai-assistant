@@ -20,7 +20,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from jarvis.tools import search_backends, web  # noqa: E402
+from s1lf1.tools import search_backends, web  # noqa: E402
 
 QUERIES = (
     'SMK Negeri 1 Surabaya',
@@ -79,7 +79,7 @@ def main(argv=None):
 
     # The keyless path logs each blocked endpoint with a traceback; this
     # script reports per-backend status itself, so keep the table readable.
-    for name in ('jarvis.tools.web', 'jarvis.tools.search'):
+    for name in ('s1lf1.tools.web', 's1lf1.tools.search'):
         logging.getLogger(name).setLevel(logging.ERROR)
 
     print(f'{len(QUERIES)} queries, top {TOP}, recent={args.recent}\n')

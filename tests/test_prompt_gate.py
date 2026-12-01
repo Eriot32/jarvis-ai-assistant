@@ -11,13 +11,13 @@ No model, network, or file writes: ``load_config`` is patched.
 import unittest
 from unittest import mock
 
-from jarvis.agent import build_system_prompt
-from jarvis.agent_controller import gate_status_message
-from jarvis.config import APPROVAL_MODES
+from s1lf1.agent import build_system_prompt
+from s1lf1.agent_controller import gate_status_message
+from s1lf1.config import APPROVAL_MODES
 
 
 def status_for(mode):
-    with mock.patch('jarvis.config.load_config',
+    with mock.patch('s1lf1.config.load_config',
                     return_value={'approval_mode': mode}):
         return gate_status_message()
 
@@ -54,7 +54,7 @@ class GatePromptTests(unittest.TestCase):
     def test_unknown_or_broken_config_falls_back_to_ask(self):
         self.assertIn('approval mode is ASK.', status_for('bogus'))
 
-        with mock.patch('jarvis.config.load_config',
+        with mock.patch('s1lf1.config.load_config',
                         side_effect=RuntimeError('no config')):
             self.assertIn('approval mode is ASK.', gate_status_message())
 

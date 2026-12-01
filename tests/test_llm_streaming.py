@@ -19,9 +19,9 @@ import threading
 import unittest
 from types import SimpleNamespace
 
-from jarvis.agent import JarvisAgent
-from jarvis.llm.base import LLMResponse, ProviderError, ToolCall
-from jarvis.llm.providers.openai_compat import OpenAICompatProvider
+from s1lf1.agent import S1LF1Agent
+from s1lf1.llm.base import LLMResponse, ProviderError, ToolCall
+from s1lf1.llm.providers.openai_compat import OpenAICompatProvider
 
 
 # ---------------------------------------------------------------------------
@@ -86,8 +86,8 @@ class LegacyProvider:
 
 
 def make_agent(provider):
-    """JarvisAgent with the real provider object swapped for a fake."""
-    agent = JarvisAgent(
+    """S1LF1Agent with the real provider object swapped for a fake."""
+    agent = S1LF1Agent(
         api_key='test-key', base_url='http://localhost:9',
         model='test-model', provider='openai',
     )

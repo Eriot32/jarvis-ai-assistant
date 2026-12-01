@@ -7,7 +7,7 @@ from unittest.mock import patch
 from tests._platform import ensure_winreg_stub
 ensure_winreg_stub()
 
-from jarvis.tools import system
+from s1lf1.tools import system
 
 
 class ScreenshotTests(unittest.TestCase):
@@ -62,8 +62,8 @@ class ReminderSecurityTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from unittest.mock import MagicMock
-        from jarvis.reminders import ReminderStore
-        import jarvis.tools.reminders as rem_tools
+        from s1lf1.reminders import ReminderStore
+        import s1lf1.tools.reminders as rem_tools
 
         malicious_payloads = [
             '$(calc.exe); Remove-Item -Recurse C:\\',
@@ -144,13 +144,13 @@ class ProcessAndPowerSafetyTests(unittest.TestCase):
         self.assertIn("chrome.exe", res_chrome)
 
     def test_set_volume_reports_failure_instead_of_false_success(self):
-        from jarvis.tools.audio import AudioControlError
-        with patch('jarvis.tools.audio.set_master_volume', side_effect=AudioControlError("COM endpoint unavailable")):
+        from s1lf1.tools.audio import AudioControlError
+        with patch('s1lf1.tools.audio.set_master_volume', side_effect=AudioControlError("COM endpoint unavailable")):
             res = system._set_volume(action='set', level=50)
         self.assertIn("FAILED:", res)
         self.assertNotIn("SUCCESS", res)
 
-        with patch('jarvis.tools.audio.set_master_volume', side_effect=RuntimeError("timeout")):
+        with patch('s1lf1.tools.audio.set_master_volume', side_effect=RuntimeError("timeout")):
             res_exc = system._set_volume(action='set', level=50)
         self.assertIn("FAILED:", res_exc)
         self.assertIn("FAILED:", res_exc)
@@ -208,11 +208,11 @@ class WindowsCoreAudioVolumeTests(unittest.TestCase):
         return state, get_vol, set_vol, set_mute
 
     def test_absolute_volumes_and_clamping(self):
-        from jarvis.tools.system import _set_volume
+        from s1lf1.tools.system import _set_volume
         _, get_v, set_v, set_m = self._mock_audio(initial_level=50)
-        with unittest.mock.patch('jarvis.tools.audio.get_master_volume', side_effect=get_v), \
-             unittest.mock.patch('jarvis.tools.audio.set_master_volume', side_effect=set_v), \
-             unittest.mock.patch('jarvis.tools.audio.set_master_mute', side_effect=set_m):
+        with unittest.mock.patch('s1lf1.tools.audio.get_master_volume', side_effect=get_v), \
+             unittest.mock.patch('s1lf1.tools.audio.set_master_volume', side_effect=set_v), \
+             unittest.mock.patch('s1lf1.tools.audio.set_master_mute', side_effect=set_m):
             for target in (20, 40, 100, 0):
                 out = _set_volume(action='set', level=target)
                 self.assertIn(f'SUCCESS: Windows system master volume is now {target}%', out)
@@ -220,11 +220,11 @@ class WindowsCoreAudioVolumeTests(unittest.TestCase):
             self.assertIn('0%', _set_volume(action='set', level=-10))
 
     def test_relative_increase_and_decrease(self):
-        from jarvis.tools.system import _set_volume
+        from s1lf1.tools.system import _set_volume
         state, get_v, set_v, set_m = self._mock_audio(initial_level=40)
-        with unittest.mock.patch('jarvis.tools.audio.get_master_volume', side_effect=get_v), \
-             unittest.mock.patch('jarvis.tools.audio.set_master_volume', side_effect=set_v), \
-             unittest.mock.patch('jarvis.tools.audio.set_master_mute', side_effect=set_m):
+        with unittest.mock.patch('s1lf1.tools.audio.get_master_volume', side_effect=get_v), \
+             unittest.mock.patch('s1lf1.tools.audio.set_master_volume', side_effect=set_v), \
+             unittest.mock.patch('s1lf1.tools.audio.set_master_mute', side_effect=set_m):
             out_up = _set_volume(action='increase', delta=10)
             self.assertIn('50%', out_up)
             self.assertEqual(state['level'], 50)
@@ -233,11 +233,11 @@ class WindowsCoreAudioVolumeTests(unittest.TestCase):
             self.assertEqual(state['level'], 35)
 
     def test_mute_unmute_and_get_volume(self):
-        from jarvis.tools.system import _get_volume, _set_volume
+        from s1lf1.tools.system import _get_volume, _set_volume
         state, get_v, set_v, set_m = self._mock_audio(initial_level=44, muted=False)
-        with unittest.mock.patch('jarvis.tools.audio.get_master_volume', side_effect=get_v), \
-             unittest.mock.patch('jarvis.tools.audio.set_master_volume', side_effect=set_v), \
-             unittest.mock.patch('jarvis.tools.audio.set_master_mute', side_effect=set_m):
+        with unittest.mock.patch('s1lf1.tools.audio.get_master_volume', side_effect=get_v), \
+             unittest.mock.patch('s1lf1.tools.audio.set_master_volume', side_effect=set_v), \
+             unittest.mock.patch('s1lf1.tools.audio.set_master_mute', side_effect=set_m):
             self.assertIn('44% (unmuted)', _get_volume())
             self.assertIn('muted', _set_volume(action='mute'))
             self.assertTrue(state['muted'])
@@ -246,28 +246,28 @@ class WindowsCoreAudioVolumeTests(unittest.TestCase):
             self.assertFalse(state['muted'])
 
     def test_invalid_inputs_and_missing_device_and_readback_mismatch(self):
-        from jarvis.tools.audio import AudioControlError
-        from jarvis.tools.system import _get_volume, _set_volume
+        from s1lf1.tools.audio import AudioControlError
+        from s1lf1.tools.system import _get_volume, _set_volume
 
         self.assertIn('FAILED:', _set_volume(action='bogus'))
         self.assertIn('FAILED:', _set_volume(action='set', level=None))
         self.assertIn('FAILED:', _set_volume(action='set', level='abc'))
         self.assertIn('FAILED:', _set_volume(action='increase', delta=-5))
 
-        with unittest.mock.patch('jarvis.tools.audio.get_master_volume', side_effect=AudioControlError('No active Windows playback device found')):
+        with unittest.mock.patch('s1lf1.tools.audio.get_master_volume', side_effect=AudioControlError('No active Windows playback device found')):
             self.assertIn('FAILED:', _get_volume())
 
-        with unittest.mock.patch('jarvis.tools.audio.set_master_volume', return_value={'requested': 40, 'level': 35, 'scalar': 0.35, 'muted': False, 'device_name': 'Speakers'}):
+        with unittest.mock.patch('s1lf1.tools.audio.set_master_volume', return_value={'requested': 40, 'level': 35, 'scalar': 0.35, 'muted': False, 'device_name': 'Speakers'}):
             out = _set_volume(action='set', level=40)
             self.assertIn('VERIFICATION FAILED: Requested 40%, Windows reports 35%', out)
 
     def test_default_endpoint_switching_reads_fresh_device(self):
-        from jarvis.tools.system import _get_volume
+        from s1lf1.tools.system import _get_volume
         devices = iter([
             {'level': 30, 'scalar': 0.30, 'muted': False, 'device_name': 'Speakers (Realtek)'},
             {'level': 70, 'scalar': 0.70, 'muted': False, 'device_name': 'Headphones (USB)'},
         ])
-        with unittest.mock.patch('jarvis.tools.audio.get_master_volume', side_effect=lambda: next(devices)):
+        with unittest.mock.patch('s1lf1.tools.audio.get_master_volume', side_effect=lambda: next(devices)):
             self.assertIn('Speakers (Realtek)', _get_volume())
             self.assertIn('Headphones (USB)', _get_volume())
 
@@ -293,7 +293,7 @@ class WindowsProcessManagementTests(unittest.TestCase):
         return p
 
     def test_list_includes_zero_cpu_and_filters_and_paginates(self):
-        from jarvis.tools.system import _manage_process
+        from s1lf1.tools.system import _manage_process
         procs = [
             self._fake_proc(101, 'idle_app.exe', cpu=0.0, mem=0.5, rss_mb=20.0),
             self._fake_proc(102, 'python.exe', cpu=2.5, mem=1.5, rss_mb=80.0),
@@ -307,7 +307,7 @@ class WindowsProcessManagementTests(unittest.TestCase):
             self.assertIn('2 process(es)', out_py)
 
     def test_kill_refuses_ambiguous_multiple_matches(self):
-        from jarvis.tools.system import _manage_process
+        from s1lf1.tools.system import _manage_process
         procs = [
             self._fake_proc(201, 'python.exe'),
             self._fake_proc(202, 'python.exe'),
@@ -319,7 +319,7 @@ class WindowsProcessManagementTests(unittest.TestCase):
         procs[1].terminate.assert_not_called()
 
     def test_kill_pid_reuse_and_verification(self):
-        from jarvis.tools.system import _manage_process
+        from s1lf1.tools.system import _manage_process
         p = self._fake_proc(9999, 'notepad.exe', create_time=1000.0)
         # Simulate PID reuse: create_time changes between initial read and pre-terminate check
         p.create_time.side_effect = [1000.0, 2000.0]
@@ -347,7 +347,7 @@ class WindowsPowerManagementTests(unittest.TestCase):
     """Deterministic unit tests for lock, sleep, shutdown, restart, delay, and cancel."""
 
     def test_lock_and_sleep_success_and_failure(self):
-        from jarvis.tools.system import _shutdown_system
+        from s1lf1.tools.system import _shutdown_system
         with patch.object(system, '_lock_workstation', return_value=True):
             self.assertIn('SUCCESS: Windows accepted the lock request.', _shutdown_system('lock'))
         with patch.object(system, '_lock_workstation', return_value=False):
@@ -361,7 +361,7 @@ class WindowsPowerManagementTests(unittest.TestCase):
             self.assertIn('FAILED:', _shutdown_system('sleep'))
 
     def test_shutdown_restart_delay_and_cancel(self):
-        from jarvis.tools.system import _shutdown_system
+        from s1lf1.tools.system import _shutdown_system
         ok_proc = unittest.mock.Mock(returncode=0, stdout='', stderr='')
         fail_proc = unittest.mock.Mock(returncode=5, stdout='', stderr='Access is denied.')
 
@@ -390,7 +390,7 @@ class WindowsPowerManagementTests(unittest.TestCase):
         self.assertIn('FAILED: Unknown power action', _shutdown_system('hibernate'))
 
     def test_power_operations_require_tier2_approval(self):
-        from jarvis.security.policy import PermissionTier, classify_tool_call
+        from s1lf1.security.policy import PermissionTier, classify_tool_call
         for act in ('lock', 'sleep', 'shutdown', 'restart', 'cancel'):
             ev = classify_tool_call('shutdown_system', {'action': act})
             self.assertEqual(ev.tier, PermissionTier.PRIVILEGED_OR_DESTRUCTIVE)

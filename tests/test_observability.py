@@ -4,14 +4,14 @@ import logging
 import unittest
 from io import StringIO
 
-from jarvis.observability import JsonFormatter, log_event
-from jarvis.security.policy import TOOL_BASE_TIERS, PermissionTier
-from jarvis.tools.registry import Tool, _REGISTRY, execute_tool
+from s1lf1.observability import JsonFormatter, log_event
+from s1lf1.security.policy import TOOL_BASE_TIERS, PermissionTier
+from s1lf1.tools.registry import Tool, _REGISTRY, execute_tool
 
 
 class JsonFormatterTests(unittest.TestCase):
     def setUp(self):
-        self.logger = logging.getLogger(f'jarvis.test.json.{id(self)}')
+        self.logger = logging.getLogger(f's1lf1.test.json.{id(self)}')
         self.logger.setLevel(logging.INFO)
         self.logger.propagate = False
         self.stream = StringIO()
@@ -67,11 +67,11 @@ class ToolCallLoggingTests(unittest.TestCase):
         TOOL_BASE_TIERS['probe_tool'] = PermissionTier.READ_ONLY
         self.addCleanup(TOOL_BASE_TIERS.pop, 'probe_tool', None)
 
-        with self.assertLogs('jarvis.tools.registry', level='INFO') as captured:
+        with self.assertLogs('s1lf1.tools.registry', level='INFO') as captured:
             result = execute_tool('probe_tool', {'value': 'x' * 300})
 
         self.assertEqual(result, 'ok')
-        fields = captured.records[0].jarvis_fields
+        fields = captured.records[0].s1lf1_fields
         self.assertEqual(fields['tool'], 'probe_tool')
         self.assertTrue(fields['ok'])
         self.assertEqual(fields['chars'], 2)

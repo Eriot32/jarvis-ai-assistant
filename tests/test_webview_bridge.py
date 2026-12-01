@@ -1,4 +1,4 @@
-"""Unit tests for the PyWebView bridge and JarvisWebviewApp (Phase 2).
+"""Unit tests for the PyWebView bridge and S1LF1WebviewApp (Phase 2).
 
 Uses stubbed voice hardware, a fake credential store, and a gated agent/controller
 so tests never touch real audio devices, Windows Credential Manager, or network.
@@ -10,8 +10,8 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from jarvis.history.store import ChatHistoryStore
-from jarvis.ui.webview_app import JarvisBridgeAPI, JarvisWebviewApp, _auto_speech_text
+from s1lf1.history.store import ChatHistoryStore
+from s1lf1.ui.webview_app import S1LF1BridgeAPI, S1LF1WebviewApp, _auto_speech_text
 
 
 class FakeSpeaker:
@@ -156,7 +156,7 @@ class WebviewBridgeTest(unittest.TestCase):
     def setUp(self):
         self.saved_configs = []
         self.cfg_patch = patch(
-            'jarvis.ui.webview_app.load_config',
+            's1lf1.ui.webview_app.load_config',
             return_value={
                 'provider': 'openrouter',
                 'model': 'nvidia/nemotron-3-ultra',
@@ -167,11 +167,11 @@ class WebviewBridgeTest(unittest.TestCase):
             },
         )
         self.save_patch = patch(
-            'jarvis.ui.webview_app.save_config',
+            's1lf1.ui.webview_app.save_config',
             side_effect=lambda cfg: self.saved_configs.append(dict(cfg)),
         )
         self.apply_save_patch = patch(
-            'jarvis.llm.manager.save_config',
+            's1lf1.llm.manager.save_config',
             side_effect=lambda cfg: self.saved_configs.append(dict(cfg)),
         )
         self.cfg_patch.start()
@@ -183,7 +183,7 @@ class WebviewBridgeTest(unittest.TestCase):
             db_path=os.path.join(self._hist_tmp.name, 'chat_history.sqlite3')
         )
         self.store = FakeStore({'openrouter': 'sk-secret-never-expose'})
-        self.app = JarvisWebviewApp(
+        self.app = S1LF1WebviewApp(
             start_voice=True,
             speaker_cls=FakeSpeaker,
             mic_cls=FakeMic,
@@ -195,7 +195,7 @@ class WebviewBridgeTest(unittest.TestCase):
         self.app.agent.conversation_history = []
         self.events = []
         self.app.subscribe(self.events.append)
-        self.api: JarvisBridgeAPI = self.app.bridge
+        self.api: S1LF1BridgeAPI = self.app.bridge
 
     def tearDown(self):
         self.app.shutdown()
@@ -213,13 +213,13 @@ class WebviewBridgeTest(unittest.TestCase):
         self.assertEqual(state['placement'], 'center')
         self.assertTrue(state['configured'])
         self.assertEqual(len(state['messages']), 1)
-        self.assertEqual(state['messages'][0]['role'], 'jarvis')
+        self.assertEqual(state['messages'][0]['role'], 's1lf1')
 
     def test_chat_submission_streams_events_and_speaks_reply(self):
         done = threading.Event()
         self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)
 
-        res = self.api.send_message('hello jarvis')
+        res = self.api.send_message('hello s1lf1')
         self.assertTrue(res['ok'])
         self.assertTrue(done.wait(timeout=2.0))
 
@@ -236,15 +236,15 @@ class WebviewBridgeTest(unittest.TestCase):
         state = self.api.get_initial_state()
         self.assertEqual(len(state['messages']), 3)
         self.assertEqual(state['messages'][1]['role'], 'master')
-        self.assertEqual(state['messages'][1]['text'], 'hello jarvis')
-        self.assertIn('Certainly, Master. [hello jarvis]', state['messages'][2]['text'])
+        self.assertEqual(state['messages'][1]['text'], 'hello s1lf1')
+        self.assertIn('Certainly, Master. [hello s1lf1]', state['messages'][2]['text'])
         self.assertEqual(self.app.speaker.spoken, [])
 
     def test_voice_submission_autospeaks_reply(self):
         done = threading.Event()
         self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)
 
-        res = self.api.send_message('hello jarvis', via_voice=True)
+        res = self.api.send_message('hello s1lf1', via_voice=True)
         self.assertTrue(res['ok'])
         self.assertTrue(done.wait(timeout=2.0))
 
@@ -255,7 +255,7 @@ class WebviewBridgeTest(unittest.TestCase):
         self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)
         self.app.agent.reply = 'Done, Master. Everything else stays on screen.'
 
-        self.assertTrue(self.api.send_message('hello jarvis', via_voice=True)['ok'])
+        self.assertTrue(self.api.send_message('hello s1lf1', via_voice=True)['ok'])
         self.assertTrue(done.wait(timeout=2.0))
 
         self.assertEqual(self.app.speaker.spoken[-1], 'Done, Master. Everything else stays on screen.')
@@ -265,7 +265,7 @@ class WebviewBridgeTest(unittest.TestCase):
         self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)
         self.app.agent.reply = 'Short summary of the answer.\n\n' + ' '.join(['detail'] * 120)
 
-        self.assertTrue(self.api.send_message('hello jarvis', via_voice=True)['ok'])
+        self.assertTrue(self.api.send_message('hello s1lf1', via_voice=True)['ok'])
         self.assertTrue(done.wait(timeout=2.0))
 
         self.assertEqual(self.app.speaker.spoken[-1], 'Short summary of the answer.')
@@ -580,7 +580,7 @@ class WebviewBridgeTest(unittest.TestCase):
         # External link opener blocks unsafe schemes and allows https://
         self.assertFalse(self.api.open_external_url('javascript:alert(1)')['ok'])
         self.assertFalse(self.api.open_external_url('file:///C:/Windows/System32')['ok'])
-        with patch('jarvis.ui.webview_app.webbrowser.open', return_value=True) as mock_open:
+        with patch('s1lf1.ui.webview_app.webbrowser.open', return_value=True) as mock_open:
             ok_url = self.api.open_external_url('https://developer.mozilla.org/en-US/')
             self.assertTrue(ok_url['ok'])
             mock_open.assert_called_once_with('https://developer.mozilla.org/en-US/', new=2)
@@ -622,7 +622,7 @@ class WebviewBridgeTest(unittest.TestCase):
 
     def test_native_window_controller_win32_messages(self):
         import ctypes
-        from jarvis.ui.native_window import (
+        from s1lf1.ui.native_window import (
             HTBOTTOM,
             HTBOTTOMLEFT,
             HTBOTTOMRIGHT,
@@ -778,7 +778,7 @@ class WebviewBridgeTest(unittest.TestCase):
 
     def test_native_window_async_state_dispatch_prevents_ui_thread_deadlock(self):
         import time
-        from jarvis.ui.native_window import (
+        from s1lf1.ui.native_window import (
             HTCLIENT,
             HTMAXBUTTON,
             NativeWindowController,
@@ -901,7 +901,7 @@ class WebviewBridgeTest(unittest.TestCase):
     def test_voice_assistant_toggle_lifecycle_and_persistence(self):
         # 1. --no-voice (start_voice=False) is an explicit runtime override and must NOT
         #    mutate saved config['voice_enabled'] (which stays True by default).
-        no_voice_app = JarvisWebviewApp(
+        no_voice_app = S1LF1WebviewApp(
             start_voice=False,
             speaker_cls=FakeSpeaker,
             mic_cls=FakeMic,
@@ -988,8 +988,8 @@ class WebviewBridgeTest(unittest.TestCase):
 
         # 7. Saved preference survives restart (start_voice=True honors saved voice_enabled=False)
         persisted_cfg = dict(self.saved_configs[-1])
-        with patch('jarvis.ui.webview_app.load_config', return_value=persisted_cfg):
-            app2 = JarvisWebviewApp(
+        with patch('s1lf1.ui.webview_app.load_config', return_value=persisted_cfg):
+            app2 = S1LF1WebviewApp(
                 start_voice=True,
                 speaker_cls=FakeSpeaker,
                 mic_cls=FakeMic,
@@ -1009,7 +1009,7 @@ class WebviewBridgeTest(unittest.TestCase):
     def test_real_voice_daemon_idempotency_and_rapid_toggle(self):
         import queue as _queue
         import time
-        from jarvis.voice import JarvisVoiceDaemon
+        from s1lf1.voice import S1LF1VoiceDaemon
 
         class BlockingMic:
             def __init__(self):
@@ -1021,7 +1021,7 @@ class WebviewBridgeTest(unittest.TestCase):
                 return b'pcm' if self._running else b''
 
             def transcribe(self, _audio):
-                return 'jarvis open notepad'
+                return 's1lf1 open notepad'
 
         class StubSpeaker:
             def __init__(self):
@@ -1035,7 +1035,7 @@ class WebviewBridgeTest(unittest.TestCase):
                 pass
 
         forwarded = []
-        daemon = JarvisVoiceDaemon(
+        daemon = S1LF1VoiceDaemon(
             mic_manager=BlockingMic(),
             speaker=StubSpeaker(),
             on_command=forwarded.append,
@@ -1063,7 +1063,7 @@ class WebviewBridgeTest(unittest.TestCase):
             daemon.stop()
 
     def test_character_size_independent_clamping_persistence_and_floating_resize(self):
-        from jarvis.ui.webview_app import _floating_window_dimensions
+        from s1lf1.ui.webview_app import _floating_window_dimensions
 
         # Default sizes are locked to 140%
         init_app = self.api.get_appearance()
@@ -1103,8 +1103,8 @@ class WebviewBridgeTest(unittest.TestCase):
         persisted = dict(self.saved_configs[-1])
         self.assertEqual(persisted['appearance']['dashboard_avatar_size'], 140)
         self.assertEqual(persisted['appearance']['floating_companion_size'], 70)
-        with patch('jarvis.ui.webview_app.load_config', return_value=persisted):
-            app2 = JarvisWebviewApp(
+        with patch('s1lf1.ui.webview_app.load_config', return_value=persisted):
+            app2 = S1LF1WebviewApp(
                 start_voice=False,
                 speaker_cls=FakeSpeaker,
                 mic_cls=FakeMic,
@@ -1138,7 +1138,7 @@ class WebviewBridgeTest(unittest.TestCase):
     def test_tier2_approval_bridge_approve_deny_switch_and_shutdown(self):
         import threading
         import time
-        from jarvis.tools import execute_tool, registry
+        from s1lf1.tools import execute_tool, registry
 
         executed = []
         fake_cmd = registry.Tool(

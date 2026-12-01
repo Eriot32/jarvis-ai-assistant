@@ -14,7 +14,7 @@ from unittest.mock import patch
 from tests._platform import ensure_winreg_stub
 ensure_winreg_stub()
 
-from jarvis.tools import get_tool, web
+from s1lf1.tools import get_tool, web
 
 
 def _result_block(title, href, snippet):
@@ -37,7 +37,7 @@ class _WebTest(unittest.TestCase):
 
     def setUp(self):
         super().setUp()
-        from jarvis.tools import search_backends
+        from s1lf1.tools import search_backends
 
         search_backends.clear_cache()
         # Keep the suite offline: search_backends has its own transport, so a
@@ -295,7 +295,7 @@ class SearchFallbackTests(_WebTest):
         with patch.object(web, '_tavily_key', return_value=''), \
              patch.object(web, '_http_request',
                           side_effect=web._WebError('TLS certificate verification failed')):
-            with self.assertLogs('jarvis.tools.web', level='WARNING') as captured:
+            with self.assertLogs('s1lf1.tools.web', level='WARNING') as captured:
                 web._search_web('logging')
 
         self.assertTrue(any(record.exc_info for record in captured.records))
@@ -562,7 +562,7 @@ class SearchRecencyTests(_WebTest):
                 messages.append(record.getMessage())
 
         handler = _Capture()
-        target = logging.getLogger('jarvis.tools.web')
+        target = logging.getLogger('s1lf1.tools.web')
         target.addHandler(handler)
         try:
             with patch.object(web, '_tavily_key', return_value=_TAVILY_SECRET), \
@@ -589,7 +589,7 @@ class SearchRecencyTests(_WebTest):
         self.assertFalse(hasattr(web, gone[1]))
 
         root = Path(__file__).resolve().parent.parent
-        paths = sorted(root.glob('jarvis/**/*.py')) + sorted(
+        paths = sorted(root.glob('s1lf1/**/*.py')) + sorted(
             root.glob('tests/**/*.py')
         )
         hits = []
@@ -1105,7 +1105,7 @@ class TLSSecurityAndNetworkTests(unittest.TestCase):
         self.assertIn('DNS resolution failed', out)
 
     def test_workflow_stops_dependent_steps_after_search_failure(self):
-        from jarvis.workflow import CrossAppWorkflow, WorkflowStep
+        from s1lf1.workflow import CrossAppWorkflow, WorkflowStep
         called = []
 
         def fake_exec(name, args):

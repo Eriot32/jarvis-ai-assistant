@@ -10,8 +10,8 @@ from unittest import mock
 from google.genai import errors as genai_errors, types as genai_types
 import httpx2
 
-from jarvis.llm.base import LLMResponse, ProviderError, ToolCall, Usage
-from jarvis.llm.providers.gemini import DEFAULT_TIMEOUT_MS, GeminiProvider
+from s1lf1.llm.base import LLMResponse, ProviderError, ToolCall, Usage
+from s1lf1.llm.providers.gemini import DEFAULT_TIMEOUT_MS, GeminiProvider
 
 TOOLS_SCHEMA = [
     {"type": "function", "function": {"name": "open_application",
@@ -298,7 +298,7 @@ class TimeoutAndRetryTest:
     """HttpOptions.timeout is milliseconds and retries use SDK semantics."""
 
     def _options(self, **overrides):
-        with mock.patch('jarvis.llm.providers.gemini.genai.Client') as client_cls:
+        with mock.patch('s1lf1.llm.providers.gemini.genai.Client') as client_cls:
             make_provider(**overrides).client
         return client_cls.call_args.kwargs['http_options']
 

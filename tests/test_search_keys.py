@@ -11,16 +11,16 @@ import types
 import unittest
 from unittest import mock
 
-import jarvis.config as config_module
-from jarvis.llm import credentials as creds
-from jarvis.llm.credentials import (
+import s1lf1.config as config_module
+from s1lf1.llm import credentials as creds
+from s1lf1.llm.credentials import (
     SEARCH_PROVIDERS,
     clear_search_key,
     get_search_key,
     search_key_status,
     set_search_key,
 )
-from jarvis.tools import search_backends as backends
+from s1lf1.tools import search_backends as backends
 
 SECRET = 'tvly-SECRET-do-not-leak'
 SERPER_SECRET = 'serper-SECRET-do-not-leak'
@@ -167,7 +167,7 @@ class SearchKeyTest(unittest.TestCase):
         os.environ['TAVILY_API_KEY'] = SECRET
         captured = io.StringIO()
         stream = logging.StreamHandler(captured)
-        logger = logging.getLogger('jarvis.tools.search')
+        logger = logging.getLogger('s1lf1.tools.search')
         logger.addHandler(stream)
         self.addCleanup(logger.removeHandler, stream)
 

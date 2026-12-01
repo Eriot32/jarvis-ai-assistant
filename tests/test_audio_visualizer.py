@@ -1,4 +1,4 @@
-"""Unit tests for Phase 3 real-time audio visualization (`jarvis/audio_visualizer.py`).
+"""Unit tests for Phase 3 real-time audio visualization (`s1lf1/audio_visualizer.py`).
 
 Tests:
 - Deterministic RMS and FFT band extraction on synthetic signals (silence,
@@ -6,7 +6,7 @@ Tests:
 - Noise-gate suppression for quiet ambient room noise.
 - TTS PCM buffer pre-slicing and real-time streaming cancellation.
 - Throttling and thread safety in `AudioVisualizerTap`.
-- End-to-end integration with `JarvisWebviewApp` (mic chunks, TTS PCM, muted
+- End-to-end integration with `S1LF1WebviewApp` (mic chunks, TTS PCM, muted
   suppression, and non-interference with PTT, Stop, and voice playback).
 """
 
@@ -18,13 +18,13 @@ from unittest.mock import patch
 
 import numpy as np
 
-from jarvis.audio_visualizer import (
+from s1lf1.audio_visualizer import (
     AudioVisualizerTap,
     compute_fft_bands,
     compute_rms,
     slice_pcm_band_frames,
 )
-from jarvis.ui.webview_app import JarvisWebviewApp
+from s1lf1.ui.webview_app import S1LF1WebviewApp
 from tests.test_webview_bridge import FakeAgent, FakeDaemon, FakeMic, FakeSpeaker, FakeStore
 
 
@@ -118,14 +118,14 @@ class AudioVisualizerTapTest(unittest.TestCase):
 class WebviewAudioIntegrationTest(unittest.TestCase):
     def setUp(self):
         self.cfg_patch = patch(
-            'jarvis.ui.webview_app.load_config',
+            's1lf1.ui.webview_app.load_config',
             return_value={'provider': 'openrouter', 'model': 'm', 'mic_muted': False},
         )
-        self.save_patch = patch('jarvis.ui.webview_app.save_config')
+        self.save_patch = patch('s1lf1.ui.webview_app.save_config')
         self.cfg_patch.start()
         self.save_patch.start()
 
-        self.app = JarvisWebviewApp(
+        self.app = S1LF1WebviewApp(
             start_voice=True,
             speaker_cls=FakeSpeaker,
             mic_cls=FakeMic,

@@ -1,4 +1,4 @@
-/** Markdown renderer for bot messages: GFM, syntax highlighting (cached), LaTeX, sanitized, safe external links. */
+﻿/** Markdown renderer for bot messages: GFM, syntax highlighting (cached), LaTeX, sanitized, safe external links. */
 import { Marked } from 'marked';
 import { markedHighlight } from 'marked-highlight';
 import markedKatex from 'marked-katex-extension';
@@ -176,7 +176,7 @@ function openSafeExternalLink(href: string): void {
 
 /**
  * Delegated listener for both code-block Copy buttons AND safe external Markdown links
- * inside a chat container so links never navigate the PyWebView shell away from J.A.R.V.I.S.
+ * inside a chat container so links never navigate the PyWebView shell away from S1LF1
  */
 export function bindCopy(container: HTMLElement): void {
   if (boundContainers.has(container)) return;
@@ -221,3 +221,4 @@ export function bindCopy(container: HTMLElement): void {
     });
   });
 }
+

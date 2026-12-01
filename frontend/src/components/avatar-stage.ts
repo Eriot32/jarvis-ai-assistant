@@ -1,4 +1,4 @@
-import { h, icon } from '../dom';
+﻿import { h, icon } from '../dom';
 import { statusInfo } from '../status';
 import type { Store } from '../state/store';
 import type { AudioFeed, AudioProducer } from '../services/audio-feed';
@@ -60,7 +60,7 @@ export function createAvatarStage(
     v.addEventListener('error', () => fallback.classList.add('is-on'));
   }
   const mutedBadge = h('div', { class: 'portrait-muted', title: 'Microphone muted' }, icon('micOff', 'size-3.5'));
-  const portrait = h('div', { class: 'portrait', role: 'img', 'aria-label': 'J.A.R.V.I.S. avatar' }, vIdle, vTalk, fallback);
+  const portrait = h('div', { class: 'portrait', role: 'img', 'aria-label': 'S1LF1 avatar' }, vIdle, vTalk, fallback);
   const stage = h('div', { class: 'stage' }, canvas, portrait, mutedBadge);
 
   const root = h('section', { class: `avatar-stage${opts.compact ? ' is-compact' : ''}`, 'aria-label': 'Voice status' }, badge, stage);
@@ -97,3 +97,4 @@ export function createAvatarStage(
 
   return root;
 }
+

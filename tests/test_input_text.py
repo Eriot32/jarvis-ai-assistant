@@ -10,7 +10,7 @@ from tests._platform import ensure_winreg_stub
 
 ensure_winreg_stub()
 
-from jarvis.tools import input_text, get_tool
+from s1lf1.tools import input_text, get_tool
 
 
 WINDOW = 5150
@@ -298,7 +298,7 @@ class ToolWrapperTests(unittest.TestCase):
     def test_text_is_never_logged(self):
         result = input_text.TypeResult(True, process='notepad.exe', typed_len=15)
         with patch.object(input_text, 'focus_and_type', return_value=result):
-            with self.assertLogs('jarvis.tools.input_text', level='INFO') as logs:
+            with self.assertLogs('s1lf1.tools.input_text', level='INFO') as logs:
                 get_tool('type_text').fn(app_name='notepad', text='secret-code-123')
 
         output = '\n'.join(logs.output)

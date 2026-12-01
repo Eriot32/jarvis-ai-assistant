@@ -1,4 +1,4 @@
-import './styles.css';
+﻿import './styles.css';
 import { h, icon } from './dom';
 import { Store, initialAppState, type ViewTab } from './state/store';
 import { bindBackend } from './state/bind-backend';
@@ -24,11 +24,11 @@ async function boot(): Promise<void> {
 
   const backend = await createBackend();
   const feed = new AudioFeed();
-  // Real PyWebView backend pushes live RMS/FFT frames via window.__jarvisAudio.
+  // Real PyWebView backend pushes live RMS/FFT frames via window.__S1LF1Audio.
   // MockBackend (browser dev / ?demo=1) uses MockAudioProducer.
   const producer = backend.kind === 'mock' ? new MockAudioProducer(feed) : null;
 
-  (window as unknown as { __jarvisAudio: (f: unknown) => void }).__jarvisAudio = (f) =>
+  (window as unknown as { __S1LF1Audio: (f: unknown) => void }).__S1LF1Audio = (f) =>
     feed.push(f as Parameters<AudioFeed['push']>[0]);
 
   bindBackend(store, backend);
@@ -48,11 +48,11 @@ async function boot(): Promise<void> {
     { class: 'hero-copy' },
     h('p', { class: 'hero-eyebrow' }, 'Hi, Master'),
     h('h1', { class: 'hero-title brand-title-hero' }, 'How can I help today?'),
-    h('p', { class: 'hero-sub' }, 'Your personal AI companion — calm, capable, always here.'),
+    h('p', { class: 'hero-sub' }, 'Your personal AI companion â€” calm, capable, always here.'),
   );
 
   // Hidden visually cleanly or used by smoke probes that check `.brand-title`
-  const srBrand = h('span', { class: 'brand-title sr-only' }, 'J.A.R.V.I.S.');
+  const srBrand = h('span', { class: 'brand-title sr-only' }, 'S1LF1');
 
   const btnDock = h('button', { class: 'btn btn-tool', type: 'button' }, icon('dock'), 'Dock avatar');
   btnDock.addEventListener('click', async () => {
@@ -191,7 +191,7 @@ async function boot(): Promise<void> {
     }
   } catch {
     store.set({ ready: true, status: 'OFFLINE' });
-    toast('Could not reach the Jarvis backend.', 'error');
+    toast('Could not reach the s1lf1 backend.', 'error');
     // Even if getInitialState faulted, list_conversations may still be reachable.
     void backend.listConversations().then((conversations) => {
       if (conversations?.length) {
@@ -202,3 +202,5 @@ async function boot(): Promise<void> {
 }
 
 void boot();
+
+

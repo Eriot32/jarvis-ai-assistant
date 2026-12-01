@@ -1,9 +1,9 @@
-{
-  "name": "jarvis-frontend",
+﻿{
+  "name": "s1lf1-frontend",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "J.A.R.V.I.S. PyWebView UI. Build-time only: the packaged app ships the static dist/ output, not Node.",
+  "description": "S1LF1 PyWebView UI. Build-time only: the packaged app ships the static dist/ output, not Node.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -27,3 +27,4 @@
     "marked-katex-extension": "^5.1.13"
   }
 }
+
