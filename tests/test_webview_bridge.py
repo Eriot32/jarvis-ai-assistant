@@ -215,6 +215,46 @@ class WebviewBridgeTest(unittest.TestCase):
         self.assertEqual(len(state['messages']), 1)
         self.assertEqual(state['messages'][0]['role'], 's1lf1')
 
+    def test_emit_calls_frontend_dispatch_global_with_exact_case(self):
+        # The frontend registers window.__S1LF1Dispatch; JS property names are
+        # case-sensitive, so a lowercase call here silently never reaches the UI.
+        calls = []
+
+        class FakeWindow:
+            def evaluate_js(self, script):
+                calls.append(script)
+
+        old_main, old_floating = self.app._main_window, self.app._floating_window
+        try:
+            self.app._main_window = FakeWindow()
+            self.app._floating_window = FakeWindow()
+            self.app._emit({'type': 'status', 'status': 'IDLE_LISTENING'})
+        finally:
+            self.app._main_window, self.app._floating_window = old_main, old_floating
+
+        self.assertEqual(len(calls), 2)
+        for script in calls:
+            self.assertIn('window.__S1LF1Dispatch && window.__S1LF1Dispatch(', script)
+
+    def test_emit_audio_frame_calls_frontend_audio_global_with_exact_case(self):
+        calls = []
+
+        class FakeWindow:
+            def evaluate_js(self, script):
+                calls.append(script)
+
+        old_main, old_floating = self.app._main_window, self.app._floating_window
+        try:
+            self.app._main_window = FakeWindow()
+            self.app._floating_window = FakeWindow()
+            self.app._emit_audio_frame({'rms': 0.5, 'bands': [0.1, 0.2]})
+        finally:
+            self.app._main_window, self.app._floating_window = old_main, old_floating
+
+        self.assertEqual(len(calls), 2)
+        for script in calls:
+            self.assertIn('window.__S1LF1Audio && window.__S1LF1Audio(', script)
+
     def test_chat_submission_streams_events_and_speaks_reply(self):
         done = threading.Event()
         self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)

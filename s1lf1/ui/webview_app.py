@@ -668,7 +668,7 @@ class S1LF1WebviewApp:
             except Exception:
                 pass
         payload = json.dumps(event, ensure_ascii=False)
-        script = f'window.__s1lf1Dispatch && window.__s1lf1Dispatch({payload});'
+        script = f'window.__S1LF1Dispatch && window.__S1LF1Dispatch({payload});'
         for win in (self._main_window, self._floating_window):
             if win is None:
                 continue
@@ -1725,7 +1725,7 @@ class S1LF1WebviewApp:
             except Exception:
                 pass
         payload = json.dumps(frame, ensure_ascii=False)
-        script = f'window.__s1lf1Audio && window.__s1lf1Audio({payload});'
+        script = f'window.__S1LF1Audio && window.__S1LF1Audio({payload});'
         for win in (self._main_window, self._floating_window):
             if win is None:
                 continue
