@@ -11,7 +11,7 @@ Meng-upgrade mode **Floating Window** menjadi **Transparent Desktop Companion** 
 Fitur utama:
 - **Real Video Alpha Transparency:** Kedua video avatar (idle & talking) diproses background removal dan di-encode ke format **WebM VP9 dengan alpha channel (`yuva420p`, `alpha_mode=1`)** agar rambut, telinga, dan pakaian tetap tajam tanpa chroma-key kasar.
 - **Native Windows Per-Pixel Transparency (Clickable & Draggable):** Mengatasi bug PyWebView 6.x WinForms yang sebelumnya menampilkan kotak abu-abu `#F0F0F0` dan mengatasi bug `TransparencyKey` yang membuat karakter tidak bisa diklik/digeser.
-- **Hidden 3-Icon Control Dock:** Awalnya hanya karakter elf yang tampil. Saat karakter diklik, muncul dock horizontal kompak (`140Ã—48px`, 3 tombol bulat `40Ã—40px`):
+- **Hidden 3-Icon Control Dock:** Awalnya hanya karakter elf yang tampil. Saat karakter diklik, muncul dock horizontal kompak (`140—48px`, 3 tombol bulat `40—40px`):
   1. **Chat (`message-circle`):** Membuka compact chat popover yang terhubung langsung ke backend `S1LF1Agent` yang sama.
   2. **Mic On/Off (`mic` / `mic-off` + status dot):** Mengontrol mute/unmute mikrofon nyata di `S1LF1VoiceDaemon`.
   3. **Dashboard (`layout-dashboard`):** Membawa main dashboard S1LF1 kembali ke depan pada view Home tanpa menutup proses Python.

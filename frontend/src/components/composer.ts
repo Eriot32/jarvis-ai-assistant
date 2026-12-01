@@ -119,7 +119,7 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
       'div',
       { class: 'composer-left-tools' },
       btnMic,
-      h('span', { class: 'composer-hint hide-md' }, 'Enter to send Â· Shift+Enter for new line'),
+      h('span', { class: 'composer-hint hide-md' }, 'Enter to send · Shift+Enter for new line'),
     ),
     h('div', { class: 'composer-right-tools' }, btnAction),
   );

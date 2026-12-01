@@ -448,7 +448,7 @@ export function createSettingsDrawer(
     h(
       'div',
       { class: 'card-head' },
-      h('h3', { class: 'card-title' }, 'Appearance Â· Window Background'),
+      h('h3', { class: 'card-title' }, 'Appearance · Window Background'),
       appearanceBadge,
     ),
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'Presets'), presetGrid),

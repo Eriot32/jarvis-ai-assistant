@@ -17,7 +17,7 @@ s1lf1 ships two ways from one release folder:
 - **Portable zip** " `release\S1LF1_<version>.zip` holds the whole PyInstaller folder. Extract it to any writable location (for example `%LOCALAPPDATA%\Programs\s1lf1`) and run `s1lf1.exe`. No install, no admin rights, no Python. To remove it, delete the folder.
 - **Installer** " `release\Setup_S1LF1_<version>.exe` installs per-user into `%LOCALAPPDATA%\Programs\s1lf1`, adds Start-menu and optional desktop shortcuts, and registers a real uninstaller. Still no admin rights. It is built only when Inno Setup 6 is installed on the build machine (see [Releasing](#releasing)).
 
-The exe is unsigned, so SmartScreen may show "Windows protected your PC" on first run: **More info â†’ Run anyway**. Upgrades and uninstall always keep your `data\` folder.
+The exe is unsigned, so SmartScreen may show "Windows protected your PC" on first run: **More info → Run anyway**. Upgrades and uninstall always keep your `data\` folder.
 
 ### First run
 
@@ -35,13 +35,13 @@ All mutable state lives in one place next to the executable " copy the app folde
 
 ```
 <app dir>/data/
-â”œâ”€â”€ config.json          Settings (provider/model/endpoint, voice, mic, wake words)
-â”œâ”€â”€ S1LF1_memory.db     SQLite conversation history and notes
-â”œâ”€â”€ logs/s1lf1.log      Rotating error log (the triage file to attach to bug reports)
-â”œâ”€â”€ app_catalog.json     Built by "Scan my apps"; name â†’ exe/.lnk path, hand-editable
-â”œâ”€â”€ full_disk_apps.json  Deep disk index (optional deep scan)
-â”œâ”€â”€ system_apps.json     Editable override of built-in Windows apps
-â””â”€â”€ README-CONFIG.txt    Explanation of the above, written on first run
+”œ”€”€ config.json          Settings (provider/model/endpoint, voice, mic, wake words)
+”œ”€”€ S1LF1_memory.db     SQLite conversation history and notes
+”œ”€”€ logs/s1lf1.log      Rotating error log (the triage file to attach to bug reports)
+”œ”€”€ app_catalog.json     Built by "Scan my apps"; name → exe/.lnk path, hand-editable
+”œ”€”€ full_disk_apps.json  Deep disk index (optional deep scan)
+”œ”€”€ system_apps.json     Editable override of built-in Windows apps
+”””€”€ README-CONFIG.txt    Explanation of the above, written on first run
 ```
 
 Keep `data\` private. Your API key is not here " it lives in the Windows Credential Manager and is never written to `config.json`.
@@ -74,26 +74,26 @@ Needs a reachable `http://`/`https://` URL, otherwise startup errors out instead
 
 ```
 Voice input / typed command
-        â”‚
-        â–¼
-â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”  PyWebView shell, chat viewport, audio
-â”‚ ui/webview_app.py            â”‚  visualizer, PTT, quick actions, settings
-â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
-           â–¼
-â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-â”‚ agent.py  (S1LF1Agent)      â”‚â—„â”€â”€â”€â”€â”€â”¤ voice.py                     â”‚
-â”‚ LLM loop, tool chaining,     â”‚      â”‚ Mic capture, wake words from â”‚
-â”‚ honest safety nets           â”‚      â”‚ config, Google STT, SAPI TTS â”‚
-â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
-           â–¼
-â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”   â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”   â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-â”‚ s1lf1/tools/ (55 tools)     â”‚   â”‚ memory.py         â”‚   â”‚ translation.py     â”‚
-â”‚ app, file, system, web tools â”‚â—„â”€â”€â”¤ data/S1LF1_      â”‚   â”‚ ID â†” EN bridge     â”‚
-â”‚ + registry                   â”‚   â”‚ memory.db         â”‚   â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
-â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜   â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+        ”‚
+        –¼
+”Œ”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”  PyWebView shell, chat viewport, audio
+”‚ ui/webview_app.py            ”‚  visualizer, PTT, quick actions, settings
+”””€”€”€”€”€”€”€”€”€”€”¬”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”˜
+           –¼
+”Œ”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”      ”Œ”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”
+”‚ agent.py  (S1LF1Agent)      ”‚—„”€”€”€”€”€”¤ voice.py                     ”‚
+”‚ LLM loop, tool chaining,     ”‚      ”‚ Mic capture, wake words from ”‚
+”‚ honest safety nets           ”‚      ”‚ config, Google STT, SAPI TTS ”‚
+”””€”€”€”€”€”€”€”€”€”€”¬”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”˜      ”””€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”˜
+           –¼
+”Œ”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”   ”Œ”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”   ”Œ”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”
+”‚ s1lf1/tools/ (55 tools)     ”‚   ”‚ memory.py         ”‚   ”‚ translation.py     ”‚
+”‚ app, file, system, web tools ”‚—„”€”€”¤ data/S1LF1_      ”‚   ”‚ ID †” EN bridge     ”‚
+”‚ + registry                   ”‚   ”‚ memory.db         ”‚   ”””€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”˜
+”””€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”˜   ”””€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”€”˜
 ```
 
-The controller (`s1lf1/agent_controller.py`) is the single execution path: it sends the request plus history to your OpenAI-compatible endpoint with 55 function definitions, tool-call results feed back into the loop, and the model itself decides whether tools are needed. A greeting or plain question is answered in one LLM call; an action runs as a bounded multi-step task " plan â†’ execute â†’ observe â†’ evaluate â†’ continue " with up to `agent_max_iterations` LLM rounds (default 10, configurable in `config.json`). When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly " and speak the tool's **real** result, never a fabricated success.
+The controller (`s1lf1/agent_controller.py`) is the single execution path: it sends the request plus history to your OpenAI-compatible endpoint with 55 function definitions, tool-call results feed back into the loop, and the model itself decides whether tools are needed. A greeting or plain question is answered in one LLM call; an action runs as a bounded multi-step task " plan → execute → observe → evaluate → continue " with up to `agent_max_iterations` LLM rounds (default 10, configurable in `config.json`). When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly " and speak the tool's **real** result, never a fabricated success.
 
 While a request runs, the status badge shows what is happening (Thinking, Waiting for model, Executing: tool, Task completed/failed/stopped, Iteration limit), a **Stop** button appears in the command bar, and execution stays off the GUI thread. Stop is cooperative: it prevents any new model request or tool execution, but one already-running call (e.g. a 45 s `run_command`) finishes on its own and its late result is discarded. The controller also skips repeated identical tool calls and ends the request with an explanation if the model stops making progress; stopped requests are never reported as completed.
 
@@ -114,7 +114,7 @@ STT and connection failures degrade gracefully: the voice loop tells you aloud (
 | 5 | `data/system_apps.json` | Built-ins and protocols (`ms-settings:`, `steam:`, ...), editable |
 | 6 | Shell | `os.startfile()` last resort " and if a matching window really comes to the front, its exe path is **auto-learned** into Tier 1 |
 
-Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corrected ("brick browser" â†’ brave), and a foreground check returns an already-open window instead of launching a duplicate. After any tier succeeds a background thread brings the window forward one second later, because `os.startfile` alone leaves apps in the tray.
+Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corrected ("brick browser" → brave), and a foreground check returns an already-open window instead of launching a duplicate. After any tier succeeds a background thread brings the window forward one second later, because `os.startfile` alone leaves apps in the tray.
 
 **Scanning:** *Scan my apps* (Settings, or the `update_app_catalog` tool) is fast by default " Start Menu shortcuts plus the registry plus common install roots, a few seconds. The optional *deep* pass walks Program Files recursively with a hard 90-second/25k-exe budget and can be cancelled. Scans never write outside `data\`, never uninstall anything, and re-runs merge idempotently.
 
@@ -223,7 +223,7 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 | `tts_voice_id`, `tts_voice_en` | edge-tts voice for Indonesian and English replies |
 | `max_history` | Conversation messages retained in memory/history |
 | `agent_max_iterations` | Max autonomous LLM rounds per request (default 10) |
-| `whatsapp_contacts` / `discord_channels` | Name â†’ number / channel-URL maps for the voice shortcuts |
+| `whatsapp_contacts` / `discord_channels` | Name → number / channel-URL maps for the voice shortcuts |
 
 Two runtime conveniences: `localhost` in `base_url` is rewritten to `127.0.0.1` to avoid DNS stalls, and config writes land via a temp file + `os.replace` so a crash never truncates `config.json`.
 
@@ -270,36 +270,36 @@ Output: `dist/s1lf1/s1lf1.exe` (one-folder bundle). The whole folder is the app 
 
 ```text
 s1lf1-ai-assistant/
-â”œâ”€â”€ main.py                 Entry point (GUI / --cli / --no-voice)
-â”œâ”€â”€ version.py              Single version source (exe and installer metadata)
-â”œâ”€â”€ s1lf1.spec             PyInstaller build specification
-â”œâ”€â”€ installer.iss           Inno Setup 6 installer script
-â”œâ”€â”€ build_release.ps1       Release pipeline (portable zip + optional installer)
-â”œâ”€â”€ requirements.txt        Exact runtime dependency pins
-â”œâ”€â”€ requirements-build.txt  Build tooling
-â”œâ”€â”€ frontend/               Vite + TypeScript UI (build output in frontend/dist)
-â”œâ”€â”€ scripts/                Eval and benchmark helpers
-â”œâ”€â”€ tests/                  unittest suite; Windows boundaries are mocked
-â”œâ”€â”€ s1lf1/
-â”‚   â”œâ”€â”€ agent.py            LLM orchestration and tool calls
-â”‚   â”œâ”€â”€ agent_controller.py Single conversation flow: tool loop, limits, cancel, status
-â”‚   â”œâ”€â”€ llm/                Multi-provider LLM adapters
-â”‚   â”‚   â”œâ”€â”€ base.py         Canonical LLMResponse/ToolCall/Usage + ProviderError
-â”‚   â”‚   â”œâ”€â”€ manager.py      Provider factory and settings persistence
-â”‚   â”‚   â”œâ”€â”€ credentials.py  Windows Credential Manager storage + migration
-â”‚   â”‚   â”œâ”€â”€ capabilities.py Per-provider/model capability metadata
-â”‚   â”‚   â””â”€â”€ providers/      openai, openai_compat, gemini, groq, openrouter
-â”‚   â”œâ”€â”€ app_index.py        App catalog scanner and system map
-â”‚   â”œâ”€â”€ config.py           Config loader/writer
-â”‚   â”œâ”€â”€ ui/                 PyWebView host + JavaScript bridge
-â”‚   â”‚   â””â”€â”€ webview_app.py  Window glue, bridge API, event dispatch
-â”‚   â”œâ”€â”€ memory.py           SQLite conversation and note storage
-â”‚   â”œâ”€â”€ translation.py      Language detection and reply-language policy
-â”‚   â”œâ”€â”€ tts.py              Neural TTS (edge-tts), speech cleanup, MCI playback
-â”‚   â”œâ”€â”€ voice.py            Mic capture, STT, speech output, voice daemon
-â”‚   â””â”€â”€ tools/              Tool registry + 55 tools (apps, files, notes, system,
-â”‚                           web, browser, audio, reminders, UI automation, workflow)
-â””â”€â”€ vtuber-assets/          Idle and speaking character video loops
+”œ”€”€ main.py                 Entry point (GUI / --cli / --no-voice)
+”œ”€”€ version.py              Single version source (exe and installer metadata)
+”œ”€”€ s1lf1.spec             PyInstaller build specification
+”œ”€”€ installer.iss           Inno Setup 6 installer script
+”œ”€”€ build_release.ps1       Release pipeline (portable zip + optional installer)
+”œ”€”€ requirements.txt        Exact runtime dependency pins
+”œ”€”€ requirements-build.txt  Build tooling
+”œ”€”€ frontend/               Vite + TypeScript UI (build output in frontend/dist)
+”œ”€”€ scripts/                Eval and benchmark helpers
+”œ”€”€ tests/                  unittest suite; Windows boundaries are mocked
+”œ”€”€ s1lf1/
+”‚   ”œ”€”€ agent.py            LLM orchestration and tool calls
+”‚   ”œ”€”€ agent_controller.py Single conversation flow: tool loop, limits, cancel, status
+”‚   ”œ”€”€ llm/                Multi-provider LLM adapters
+”‚   ”‚   ”œ”€”€ base.py         Canonical LLMResponse/ToolCall/Usage + ProviderError
+”‚   ”‚   ”œ”€”€ manager.py      Provider factory and settings persistence
+”‚   ”‚   ”œ”€”€ credentials.py  Windows Credential Manager storage + migration
+”‚   ”‚   ”œ”€”€ capabilities.py Per-provider/model capability metadata
+”‚   ”‚   ”””€”€ providers/      openai, openai_compat, gemini, groq, openrouter
+”‚   ”œ”€”€ app_index.py        App catalog scanner and system map
+”‚   ”œ”€”€ config.py           Config loader/writer
+”‚   ”œ”€”€ ui/                 PyWebView host + JavaScript bridge
+”‚   ”‚   ”””€”€ webview_app.py  Window glue, bridge API, event dispatch
+”‚   ”œ”€”€ memory.py           SQLite conversation and note storage
+”‚   ”œ”€”€ translation.py      Language detection and reply-language policy
+”‚   ”œ”€”€ tts.py              Neural TTS (edge-tts), speech cleanup, MCI playback
+”‚   ”œ”€”€ voice.py            Mic capture, STT, speech output, voice daemon
+”‚   ”””€”€ tools/              Tool registry + 55 tools (apps, files, notes, system,
+”‚                           web, browser, audio, reminders, UI automation, workflow)
+”””€”€ vtuber-assets/          Idle and speaking character video loops
 ```
 
 ## Notes and limitations

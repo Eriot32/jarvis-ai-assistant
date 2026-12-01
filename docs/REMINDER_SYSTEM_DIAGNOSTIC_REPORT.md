@@ -6,10 +6,10 @@ When the user asks **"List my reminders."** (or any persistent reminder command 
 
 Specifically:
 1. `_SINGLETON_LOCK` is declared as `threading.Lock()` (non-reentrant) at `s1lf1/reminders.py:816`.
-2. At application startup, `S1LF1WebviewApp.start_background_services()` (`s1lf1/ui/webview_app.py:1549`) calls `configure_reminder_runtime()` â†’ `get_reminder_scheduler()` (`s1lf1/reminders.py:829`).
+2. At application startup, `S1LF1WebviewApp.start_background_services()` (`s1lf1/ui/webview_app.py:1549`) calls `configure_reminder_runtime()` → `get_reminder_scheduler()` (`s1lf1/reminders.py:829`).
 3. `get_reminder_scheduler()` acquires `with _SINGLETON_LOCK:` at line `831` and"while holding that non-reentrant lock"calls `get_reminder_store()` on the **same thread** at line `833`.
 4. `get_reminder_store()` attempts `with _SINGLETON_LOCK:` at line `823`, **deadlocking the startup background thread forever** while leaving `_SINGLETON_LOCK` permanently locked.
-5. Later, when the user sends **"List my reminders."** in Agent Mode, OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free`) returns `HTTP 200 OK` with a valid `list_reminders` tool call. `AgentController` dispatches `execute_tool('list_reminders', ...)` â†’ `PolicyEngine.execute()` â†’ `list_reminders()` (`s1lf1/tools/reminders.py:114`) â†’ `_get_store()` â†’ `get_reminder_store()`, which **blocks forever at `with _SINGLETON_LOCK:` (`s1lf1/reminders.py:823`)**.
+5. Later, when the user sends **"List my reminders."** in Agent Mode, OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free`) returns `HTTP 200 OK` with a valid `list_reminders` tool call. `AgentController` dispatches `execute_tool('list_reminders', ...)` → `PolicyEngine.execute()` → `list_reminders()` (`s1lf1/tools/reminders.py:114`) → `_get_store()` → `get_reminder_store()`, which **blocks forever at `with _SINGLETON_LOCK:` (`s1lf1/reminders.py:823`)**.
 6. Ordinary non-reminder questions succeed because they return plain text without invoking any function in `s1lf1/reminders.py`, bypassing the permanently locked `_SINGLETON_LOCK`.
 
 ---
@@ -37,16 +37,16 @@ Observed trace for the live request **"List my reminders."** sent at `2026-11-25
 
 1. **Frontend (`frontend/src/components/composer.ts:56`):** Calls `backend.sendMessage("List my reminders.", "agent")` once (`submitting` & `isGenerating` guards prevent duplicate submission).
 2. **Bridge (`s1lf1/ui/webview_app.py:924"931`):** Appends Master message (`83dd545c...`, `status='complete'`) and empty s1lf1 placeholder (`b3ec8e8a...`, `status='streaming'`, rendered as `"S1LF1 is thinking..."` by `chat-view.ts:12`), then starts `_worker` thread (`webview_app.py:991`).
-3. **Agent & Controller (`s1lf1/agent.py:248` â†’ `s1lf1/agent_controller.py:194`):** Calls `_create_chat_completion(..., tools=TOOLS, tool_choice='auto')`.
+3. **Agent & Controller (`s1lf1/agent.py:248` → `s1lf1/agent_controller.py:194`):** Calls `_create_chat_completion(..., tools=TOOLS, tool_choice='auto')`.
 4. **OpenRouter Provider (`s1lf1/llm/providers/openai_compat.py:116`):** Sends streaming `POST https://openrouter.ai/api/v1/chat/completions` (`model="nvidia/nemotron-3-ultra-550b-a55b:free"`).
    - Logged at `22:30:06,450`: `HTTP/1.1 200 OK`.
    - Inspection of PID `26976` active sockets (`psutil.Process(26976).net_connections()`) confirms **zero open outbound sockets** to OpenRouter " the HTTP stream completed cleanly and returned a `list_reminders` `ToolCall`.
-5. **Tool Dispatch (`s1lf1/agent_controller.py:305` â†’ `s1lf1/tools/registry.py:106` â†’ `s1lf1/security/policy.py:345`):**
+5. **Tool Dispatch (`s1lf1/agent_controller.py:305` → `s1lf1/tools/registry.py:106` → `s1lf1/security/policy.py:345`):**
    - `classify_tool_call('list_reminders', ...)` returns `PermissionTier.READ_ONLY` (`auto_allowed`).
    - Note: `PolicyEngine.execute()` writes to `security_audit.jsonl` in its `finally:` block **after** `tool_fn(**clean_args)` returns (`policy.py:345+`), which is why **even `READ_ONLY` tools normally write audit entries**, and why **no audit entry exists when `tool_fn` hangs**.
-6. **STOP POINT " Deadlock (`s1lf1/tools/reminders.py:115` â†’ `s1lf1/reminders.py:823`):**
-   - `list_reminders()` calls `_get_store()` â†’ `get_reminder_store()` â†’ `with _SINGLETON_LOCK:`.
-   - `_SINGLETON_LOCK` is already held forever by the startup daemon thread spawned at `22:22:39` (`webview_app.py:1801` â†’ `start_background_services()` â†’ `configure_reminder_runtime()` â†’ `get_reminder_scheduler()` acquiring `_SINGLETON_LOCK` at `reminders.py:831` and re-entering `get_reminder_store()` at `reminders.py:833` â†’ `823`).
+6. **STOP POINT " Deadlock (`s1lf1/tools/reminders.py:115` → `s1lf1/reminders.py:823`):**
+   - `list_reminders()` calls `_get_store()` → `get_reminder_store()` → `with _SINGLETON_LOCK:`.
+   - `_SINGLETON_LOCK` is already held forever by the startup daemon thread spawned at `22:22:39` (`webview_app.py:1801` → `start_background_services()` → `configure_reminder_runtime()` → `get_reminder_scheduler()` acquiring `_SINGLETON_LOCK` at `reminders.py:831` and re-entering `get_reminder_store()` at `reminders.py:833` → `823`).
    - Execution stops permanently at `s1lf1/reminders.py:823`. Neither the tool result, nor the audit record, nor the second LLM call, nor `_render_resolution()` ever runs.
 
 ---
@@ -118,7 +118,7 @@ From `data/logs/s1lf1.log` and `data/security_audit.jsonl` alone, an operator cu
 ## I. Minimal Verification Plan
 
 1. **Singleton regression unit test (`tests/test_reminders.py`):**
-   - Add a test that calls the **unpatched** `configure_reminder_runtime(start=True)` followed by `list_reminders()` and `shutdown_reminder_runtime()` (pointing `DEFAULT_REMINDERS_DB` at a temp file) with a 2-second timeout to prove `get_reminder_scheduler()` â†’ `get_reminder_store()` never deadlocks.
+   - Add a test that calls the **unpatched** `configure_reminder_runtime(start=True)` followed by `list_reminders()` and `shutdown_reminder_runtime()` (pointing `DEFAULT_REMINDERS_DB` at a temp file) with a 2-second timeout to prove `get_reminder_scheduler()` → `get_reminder_store()` never deadlocks.
 2. **Bridge lifecycle regression (`tests/test_webview_bridge.py`):**
    - Run `python3 -m unittest tests.test_reminders tests.test_webview_bridge -v` and confirm all tests finish in <5 seconds without hanging in `shutdown()`.
 3. **Live smoke check (`python3 main.py --no-voice`):**

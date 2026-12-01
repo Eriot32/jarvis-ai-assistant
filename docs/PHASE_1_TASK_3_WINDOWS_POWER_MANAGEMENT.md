@@ -9,11 +9,11 @@
 ## 2. Previous vs. New Implementation
 | Feature | Previous | New |
 |---|---|---|
-| Lock | `_lock_workstation()` â†’ `"Workstation locked"` | `_lock_workstation()` â†’ `SUCCESS: Windows accepted the lock request.` / `FAILED:` |
-| Sleep | `_suspend_system()` â†’ `"System entering sleep mode"` | `_suspend_system()` â†’ `SUCCESS: Windows accepted the sleep request.` / `FAILED:` |
+| Lock | `_lock_workstation()` → `"Workstation locked"` | `_lock_workstation()` → `SUCCESS: Windows accepted the lock request.` / `FAILED:` |
+| Sleep | `_suspend_system()` → `"System entering sleep mode"` | `_suspend_system()` → `SUCCESS: Windows accepted the sleep request.` / `FAILED:` |
 | Shutdown | `shutdown /s /t 5` hardcoded | `shutdown /s /t {delay_seconds}` with validated 0"86400 range |
 | Restart | `shutdown /r /t 5` hardcoded | `shutdown /r /t {delay_seconds}` with validated range |
-| Cancel | âŒ Not supported | `shutdown /a` â†’ `SUCCESS: Scheduled shutdown/restart cancelled.` / `FAILED:` |
+| Cancel | Œ Not supported | `shutdown /a` → `SUCCESS: Scheduled shutdown/restart cancelled.` / `FAILED:` |
 | Delay | Hardcoded 5s | Configurable `delay_seconds` parameter (default 5, range 0"86400) |
 
 ## 3. Windows API Approach
@@ -26,9 +26,9 @@
 All five actions (`lock`, `sleep`, `shutdown`, `restart`, `cancel`) remain `PermissionTier.PRIVILEGED_OR_DESTRUCTIVE` (Tier 2), requiring explicit user approval via the Phase 0 `ApprovalManager`.
 
 ## 5. Safe API Availability (Verified on This Machine)
-- `LockWorkStation`: âœ… Available
-- `SetSuspendState`: âœ… Available
-- `shutdown.exe`: âœ… `C:\WINDOWS\system32\shutdown.EXE`
+- `LockWorkStation`: œ… Available
+- `SetSuspendState`: œ… Available
+- `shutdown.exe`: œ… `C:\WINDOWS\system32\shutdown.EXE`
 
 ## 6. Test Results
 - `python3 -m unittest tests.test_system tests.test_tool_routing -v`: **Ran 25 tests in 0.315s OK**

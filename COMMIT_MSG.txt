@@ -1,0 +1,9 @@
+fix: remove all mojibake from source, docs, and README
+
+Removed double-encoded UTF-8 artifacts caused by PowerShell reading UTF-8
+as Windows-1252 then writing back as UTF-8. All user-facing text now
+displays cleanly in README.md, docs/*, frontend/src/* components, and
+settings drawer.
+
+Verification: compileall clean, tsc --noEmit clean, 711 tests ran
+(1 pre-existing Credential Manager error unrelated to this change).

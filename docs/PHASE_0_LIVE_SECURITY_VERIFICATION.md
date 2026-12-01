@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 | Launch actual application via `python3 main.py` | **PASSED** | Window `S1LF1 " Executive Terminal` launched (`HWND 723092` / `526544` / `985282`), rendered Home view cleanly. Screenshot: [01_launched_home.png](screenshots/phase0/01_launched_home.png) |
 | 2 | Ask S1LF1 to execute `ipconfig` | **PASSED** | Prompt `"Use the run_command tool to execute exactly this PowerShell command: ipconfig"` triggered `run_command` via `AgentController`. |
-| 3 | Tier 2 approval modal displays tool name, exact args, risk explanation, and 60s countdown | **PASSED** | UIA & screenshot verified: `TIER 2 Â· PRIVILEGED ACTION`, `Auto-denies in 59s`, `run_command`, `"Executes an arbitrary PowerShell command on Windows with your user account privileges."`, `{"command": "ipconfig"}`, `Deny (Default)`, `Approve & Run`. Screenshot: [03_approval_modal.png](screenshots/phase0/03_approval_modal.png) |
+| 3 | Tier 2 approval modal displays tool name, exact args, risk explanation, and 60s countdown | **PASSED** | UIA & screenshot verified: `TIER 2 · PRIVILEGED ACTION`, `Auto-denies in 59s`, `run_command`, `"Executes an arbitrary PowerShell command on Windows with your user account privileges."`, `{"command": "ipconfig"}`, `Deny (Default)`, `Approve & Run`. Screenshot: [03_approval_modal.png](screenshots/phase0/03_approval_modal.png) |
 | 4 | Test Deny using button and Escape | **PARTIAL (Button PASSED / Escape FAILED in UIA automation)** | **Deny button:** Modal closed immediately (`t4_modal_gone_after_deny_btn=true`), audit logged `denied`, AI reported command blocked ([04_after_deny_button.png](screenshots/phase0/04_after_deny_button.png)). **Escape:** `VK_ESCAPE` sent to HWND did not dismiss the modal (`t4_modal_gone_after_escape=false`), causing it to fall through to the 60s timeout. |
 | 5 | Confirm command does not execute after denial | **PASSED** | `data/security_audit.jsonl` recorded `approval_decision: "denied"` and `"Permission denied for run_command: Denied by user."` with zero PowerShell execution. |
 | 6 | Request command again and test Approve & Run | **PASSED** | Triggered `run_command` (`ipconfig`), clicked **Approve & Run**, and verified `approval_decision: "approved"` in `data/security_audit.jsonl`. Screenshot: [06_after_approve.png](screenshots/phase0/06_after_approve.png) |
@@ -55,21 +55,21 @@ Representative live entries captured during this verification:
 
 | Test | Result | Notes |
 |---|---|---|
-| t0_launch | âœ… PASSED | Window found HWND=0x00170870 |
-| t0_rpc | âœ… PASSED | QA RPC server responded |
-| tA_escape_closes_modal | âœ… PASSED | Modal gone after Escape |
-| tA_escape_audit_denied | âŒ FAILED | Audit=none |
-| tB_deny_btn_closes_modal | âœ… PASSED | Modal gone after Deny click |
-| tB_deny_audit | âŒ FAILED | Audit=none |
-| tC_approve_closes_modal | âœ… PASSED | Modal gone after Approve click |
-| tC_approve_audit | âŒ FAILED | Audit=none |
-| tD_cancel_switch_closes_modal | âœ… PASSED | Modal gone after Cancel & Switch |
-| tD_cancel_switch_audit | âŒ FAILED | Audit=none |
-| tE_ctrlk_closes_modal | âœ… PASSED | Modal gone after Ctrl+K |
-| tE_ctrlk_audit | âŒ FAILED | Audit=none |
-| tF_double_resolve_idempotent | âœ… PASSED | Already-resolved request not in pending list |
+| t0_launch | œ… PASSED | Window found HWND=0x00170870 |
+| t0_rpc | œ… PASSED | QA RPC server responded |
+| tA_escape_closes_modal | œ… PASSED | Modal gone after Escape |
+| tA_escape_audit_denied | Œ FAILED | Audit=none |
+| tB_deny_btn_closes_modal | œ… PASSED | Modal gone after Deny click |
+| tB_deny_audit | Œ FAILED | Audit=none |
+| tC_approve_closes_modal | œ… PASSED | Modal gone after Approve click |
+| tC_approve_audit | Œ FAILED | Audit=none |
+| tD_cancel_switch_closes_modal | œ… PASSED | Modal gone after Cancel & Switch |
+| tD_cancel_switch_audit | Œ FAILED | Audit=none |
+| tE_ctrlk_closes_modal | œ… PASSED | Modal gone after Ctrl+K |
+| tE_ctrlk_audit | Œ FAILED | Audit=none |
+| tF_double_resolve_idempotent | œ… PASSED | Already-resolved request not in pending list |
 
-**8 PASSED Â· 5 FAILED Â· 0 NOT VERIFIED**
+**8 PASSED · 5 FAILED · 0 NOT VERIFIED**
 
 ### Screenshots
 
@@ -77,21 +77,21 @@ Representative live entries captured during this verification:
 
 | Test | Result | Notes |
 |---|---|---|
-| t0_launch | âœ… PASSED | Window found HWND=0x000b093c |
-| t0_rpc | âœ… PASSED | QA RPC server responded |
-| tA_escape_closes_modal | âœ… PASSED | Modal gone after Escape |
-| tA_escape_audit_denied | âœ… PASSED | Audit=denied |
-| tB_deny_btn_closes_modal | âœ… PASSED | Modal gone after Deny click |
-| tB_deny_audit | âœ… PASSED | Audit=denied |
-| tC_approve_closes_modal | âœ… PASSED | Modal gone after Approve click |
-| tC_approve_audit | âœ… PASSED | Audit=approved |
-| tD_cancel_switch_closes_modal | âœ… PASSED | Modal gone after Cancel & Switch |
-| tD_cancel_switch_audit | âœ… PASSED | Audit=denied |
-| tE_ctrlk_closes_modal | âœ… PASSED | Modal gone after Ctrl+K |
-| tE_ctrlk_audit | âœ… PASSED | Audit=denied |
-| tF_double_resolve_idempotent | âœ… PASSED | Already-resolved request not in pending list |
+| t0_launch | œ… PASSED | Window found HWND=0x000b093c |
+| t0_rpc | œ… PASSED | QA RPC server responded |
+| tA_escape_closes_modal | œ… PASSED | Modal gone after Escape |
+| tA_escape_audit_denied | œ… PASSED | Audit=denied |
+| tB_deny_btn_closes_modal | œ… PASSED | Modal gone after Deny click |
+| tB_deny_audit | œ… PASSED | Audit=denied |
+| tC_approve_closes_modal | œ… PASSED | Modal gone after Approve click |
+| tC_approve_audit | œ… PASSED | Audit=approved |
+| tD_cancel_switch_closes_modal | œ… PASSED | Modal gone after Cancel & Switch |
+| tD_cancel_switch_audit | œ… PASSED | Audit=denied |
+| tE_ctrlk_closes_modal | œ… PASSED | Modal gone after Ctrl+K |
+| tE_ctrlk_audit | œ… PASSED | Audit=denied |
+| tF_double_resolve_idempotent | œ… PASSED | Already-resolved request not in pending list |
 
-**13 PASSED Â· 0 FAILED Â· 0 NOT VERIFIED**
+**13 PASSED · 0 FAILED · 0 NOT VERIFIED**
 
 ### Screenshots
 

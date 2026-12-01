@@ -317,7 +317,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
             {
               class: 'history-select',
               type: 'button',
-              title: `${c.title}${c.lastMessageAt ? ` Â· ${formatShortTime(c.lastMessageAt)}` : ''}`,
+              title: `${c.title}${c.lastMessageAt ? ` · ${formatShortTime(c.lastMessageAt)}` : ''}`,
             },
             h(
               'span',

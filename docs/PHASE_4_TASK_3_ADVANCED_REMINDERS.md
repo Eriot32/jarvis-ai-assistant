@@ -61,15 +61,15 @@ Stored inside `data/S1LF1_memory.db` (`WAL` journal mode, `busy_timeout=5000`, t
 - `docs/PHASE_4_TASK_3_ADVANCED_REMINDERS.md` (new)
 
 ## 8. Deadlock Root Cause, Fix & Verification Evidence
-- **Deadlock Root Cause & Fix:** `_SINGLETON_LOCK` in `s1lf1/reminders.py` was originally a non-reentrant `threading.Lock()`. When `start_background_services()` called `configure_reminder_runtime()` â†’ `get_reminder_scheduler()`, it acquired `_SINGLETON_LOCK` and called `get_reminder_store()` on the same thread, deadlocking permanently before `ReminderStore()` could initialize. Changing `_SINGLETON_LOCK` to `threading.RLock()` eliminated the deadlock completely.
+- **Deadlock Root Cause & Fix:** `_SINGLETON_LOCK` in `s1lf1/reminders.py` was originally a non-reentrant `threading.Lock()`. When `start_background_services()` called `configure_reminder_runtime()` → `get_reminder_scheduler()`, it acquired `_SINGLETON_LOCK` and called `get_reminder_store()` on the same thread, deadlocking permanently before `ReminderStore()` could initialize. Changing `_SINGLETON_LOCK` to `threading.RLock()` eliminated the deadlock completely.
 - **Automated Test Results:**
   - `python3 -m compileall -q s1lf1 tests`: **PASSED** (exit 0).
-  - `python3 -m unittest tests.test_reminders -v`: **6/6 passed** (including `SingletonDeadlockRegressionTests` verifying unpatched `configure_reminder_runtime(start=True)` â†’ `list_reminders()` â†’ `shutdown_reminder_runtime()` twice under a 2.0s timeout).
+  - `python3 -m unittest tests.test_reminders -v`: **6/6 passed** (including `SingletonDeadlockRegressionTests` verifying unpatched `configure_reminder_runtime(start=True)` → `list_reminders()` → `shutdown_reminder_runtime()` twice under a 2.0s timeout).
   - `python3 -m unittest tests.test_webview_bridge -v`: **17/17 passed** (~0.8s, zero shutdown hangs).
   - `python3 -m unittest tests.test_streaming -v`: **5/5 passed** (including OpenRouter HTTP-200 in-body stream error handling).
   - `python3 -m unittest discover -s tests`: **580/580 passed (`OK`)**.
 - **Live Windows 11 Desktop Verification (`python3 main.py --no-voice`):**
-  1. Scheduler initialized in 1ms (`Reminder scheduler initialization started.` â†’ `Reminder scheduler initialization completed.`).
+  1. Scheduler initialized in 1ms (`Reminder scheduler initialization started.` → `Reminder scheduler initialization completed.`).
   2. Confirmed `reminders` and `reminder_deliveries` tables created in `data/S1LF1_memory.db`.
   3. Sent `"List my reminders."` in Agent Mode through the live WebView2 bridge to OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free`): `list_reminders` dispatched and completed in 1ms (`audit` recorded `READ_ONLY`, `auto_allowed`), and S1LF1 replied `"You don't have any reminders set up right now.  (4.8s)"`.
   4. Created a 1-minute live reminder (`rem_faabef7e`, due `2026-11-25 23:02:13 SE Asia Standard Time`), minimized the main window, and verified live delivery: `status = 'notified'`, `deliveries = [('windows_notification', 'accepted', 'accepted_by_messagebox_timeout'), ('voice_tts', 'skipped_disabled', '')]`.

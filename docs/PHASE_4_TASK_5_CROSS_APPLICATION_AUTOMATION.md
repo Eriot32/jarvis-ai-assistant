@@ -7,27 +7,27 @@ Bounded, multi-step workflow orchestration across **Playwright browser**, **Wind
 ## Architecture
 
 ```
-User â†’ LLM â†’ run_cross_app_workflow â†’ CrossAppWorkflow
-                                           â”‚
-                               â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-                               â–¼           â–¼           â–¼
+User → LLM → run_cross_app_workflow → CrossAppWorkflow
+                                           ”‚
+                               ”Œ”€”€”€”€”€”€”€”€”€”€”€”¼”€”€”€”€”€”€”€”€”€”€”€”
+                               –¼           –¼           –¼
                           browser_*   launch_app/   read_file/
                           navigate    set_ui_text   write_file
                           inspect     click_element
-                               â”‚           â”‚           â”‚
-                               â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¼â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
-                                           â–¼
-                                  execute_tool() â†’ PolicyEngine
+                               ”‚           ”‚           ”‚
+                               ”””€”€”€”€”€”€”€”€”€”€”€”¼”€”€”€”€”€”€”€”€”€”€”€”˜
+                                           –¼
+                                  execute_tool() → PolicyEngine
 ```
 
 The **AgentController ReAct loop** already chains individual tool calls. `CrossAppWorkflow` adds:
 
 - **Structured step tracking** " ordered `WorkflowStep` list with per-step status.
 - **Variable resolution** " `$app_hwnd`, `$app_pid`, `$browser_session_id` resolved at runtime.
-- **Verification** " optional `verify_contains` per step; mismatch â†’ `not_verified`, never false success.
+- **Verification** " optional `verify_contains` per step; mismatch → `not_verified`, never false success.
 - **Independent filesystem write verification** " every `write_file` / `append_file` step is automatically verified on disk via `_verify_file_write()` (exact path exists, regular file, size > 0, readable, content matches). If verification fails, the step is marked `not_verified` and remaining steps are skipped.
 - **Failure propagation** " recognized failure prefixes stop the workflow and skip remaining steps.
-- **Timeout** " configurable deadline; exceeded â†’ `failed`.
+- **Timeout** " configurable deadline; exceeded → `failed`.
 - **Cancellation** " honors `cancel_event` from AgentController.
 - **Cleanup** " auto-closes browser sessions started within the workflow.
 
@@ -35,7 +35,7 @@ The **AgentController ReAct loop** already chains individual tool calls. `CrossA
 
 1. **Construction** " validates step count (max 12), sets unique `workflow_id`.
 2. **Run** " iterates steps sequentially:
-   - Check cancellation â†’ check timeout â†’ resolve args â†’ `execute_tool()` â†’ check failure â†’ capture bindings â†’ verify.
+   - Check cancellation → check timeout → resolve args → `execute_tool()` → check failure → capture bindings → verify.
 3. **Cleanup** " `finally` block closes browser if `cleanup_browser=True` and browser was started here.
 4. **Return** " JSON dict with `workflow_id`, `status`, `verified`, per-step results (truncated to 400 chars).
 
@@ -53,12 +53,12 @@ The **AgentController ReAct loop** already chains individual tool calls. `CrossA
 
 ### Workflow States
 
-`pending` â†’ `running` â†’ `completed` | `failed` | `not_verified` | `cancelled`
+`pending` → `running` → `completed` | `failed` | `not_verified` | `cancelled`
 
 ## Security
 
-- **Tier classification**: `run_cross_app_workflow` â†’ `REVERSIBLE_ACTION` (Tier 1).
-- **Per-step enforcement**: Each step calls `execute_tool()` â†’ `PolicyEngine.execute()`, so individual Tier 2 steps (e.g., `run_command`, `shutdown_system`) still require human approval.
+- **Tier classification**: `run_cross_app_workflow` → `REVERSIBLE_ACTION` (Tier 1).
+- **Per-step enforcement**: Each step calls `execute_tool()` → `PolicyEngine.execute()`, so individual Tier 2 steps (e.g., `run_command`, `shutdown_system`) still require human approval.
 - **Chat Mode**: Blocked entirely " workflow tool is agent-only.
 - **Nested recursion**: `run_cross_app_workflow` inside a workflow is explicitly blocked.
 - **Web content**: All page data is `untrusted_page_data` " never treated as instructions.
@@ -107,7 +107,7 @@ Unresolved variables pass through as literal strings.
 Ran 25 tests in 0.018s " OK
 
 Coverage:
-- Full browserâ†’appâ†’filesystem workflow with verification
+- Full browser→app→filesystem workflow with verification
 - Partial failure stops dependents & cleans up browser
 - Verification mismatch marks not_verified (never false success)
 - Cancellation stops remaining steps
@@ -143,9 +143,9 @@ Coverage:
    - [ ] File is saved to the specified path
    - [ ] Workflow result shows `completed` / `verified`
    - [ ] Browser session is cleaned up
-5. Test denial: deny a privileged step mid-workflow â†’ remaining steps skipped
-6. Test Chat Mode: same request in Chat Mode â†’ blocked
-7. Test cancellation: cancel during workflow execution â†’ remaining steps cancelled
+5. Test denial: deny a privileged step mid-workflow → remaining steps skipped
+6. Test Chat Mode: same request in Chat Mode → blocked
+7. Test cancellation: cancel during workflow execution → remaining steps cancelled
 
 ## Limitations
 

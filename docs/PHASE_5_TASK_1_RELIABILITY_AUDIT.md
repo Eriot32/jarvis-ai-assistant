@@ -85,7 +85,7 @@
 ## 6. Test Coverage Analysis
 
 - **Unit Tests:** 614/614 pass in `44.9s` (`python3 -m unittest discover -s tests`).
-- **Gap:** All Windows API, PyWebView, Playwright, and LLM network calls are mocked in `tests/`. Live Windows desktop behavior (WebView2 rendering, UI Automation on real HWNDs, voice mic/TTS, and real `write_file` â†’ `CrossAppWorkflow` end-to-end) cannot be proven by unit tests alone.
+- **Gap:** All Windows API, PyWebView, Playwright, and LLM network calls are mocked in `tests/`. Live Windows desktop behavior (WebView2 rendering, UI Automation on real HWNDs, voice mic/TTS, and real `write_file` → `CrossAppWorkflow` end-to-end) cannot be proven by unit tests alone.
 
 ---
 
@@ -102,7 +102,7 @@
 
 ## 8. Proposed Phase 5 Implementation Sequence
 
-1. **Phase 5 / Task 2:** Unify `set_reminder` â†’ `create_reminder` (SQLite-backed) and remove dead `$app_hwnd`/`$app_pid` bindings in `s1lf1/workflow.py`.
+1. **Phase 5 / Task 2:** Unify `set_reminder` → `create_reminder` (SQLite-backed) and remove dead `$app_hwnd`/`$app_pid` bindings in `s1lf1/workflow.py`.
 2. **Phase 5 / Task 3:** Frontend bundle optimization (lazy-load KaTeX/highlight).
 3. **Phase 5 / Task 4:** Live Windows manual QA & PyInstaller `s1lf1.exe` release build verification.
 
