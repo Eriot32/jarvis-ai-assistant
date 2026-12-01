@@ -4,8 +4,8 @@ import { prefersReducedMotion } from '../dom';
 
 type RGB = [number, number, number];
 
-function cssColor(name: string, fallback: string): RGB {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+function cssColor(name: string): RGB {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const hex = raw.replace('#', '');
   const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex.padEnd(6, '0');
   const n = parseInt(full.slice(0, 6), 16);
@@ -55,14 +55,14 @@ export class RadialVisualizer {
     this.portraitRatio = opts.portraitRatio ?? 0.34;
     this.levels = new Float32Array(this.bars);
     this.palette = {
-      idle: cssColor('--color-purple', '#9b7bf0'),
-      listening: cssColor('--color-purple', '#9b7bf0'),
-      thinking: cssColor('--color-purple', '#9b7bf0'),
-      speaking: cssColor('--color-green', '#3ddc97'),
-      muted: cssColor('--color-muted', '#9e96b0'),
-      error: cssColor('--color-danger', '#e05a70'),
+      idle: cssColor('--color-purple'),
+      listening: cssColor('--color-purple'),
+      thinking: cssColor('--color-purple'),
+      speaking: cssColor('--color-green'),
+      muted: cssColor('--color-muted'),
+      error: cssColor('--color-danger'),
     };
-    this.accent2 = cssColor('--color-cyan', '#73cde0');
+    this.accent2 = cssColor('--color-cyan');
     this.color = [...this.palette.idle];
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
