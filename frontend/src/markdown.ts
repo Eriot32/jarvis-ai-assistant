@@ -96,6 +96,13 @@ function decorateMarkdownHtml(html: string): string {
     a.classList.add('md-link');
   }
 
+  // A formula the model got wrong reads as plain code, not a red parse error.
+  for (const broken of Array.from(template.content.querySelectorAll('.katex-error'))) {
+    const fallback = document.createElement('code');
+    fallback.textContent = broken.textContent || '';
+    broken.replaceWith(fallback);
+  }
+
   for (const pre of Array.from(template.content.querySelectorAll('pre'))) {
     const codeEl = pre.querySelector('code');
     if (codeEl) codeEl.classList.add('hljs');
