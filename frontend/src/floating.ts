@@ -138,7 +138,7 @@ async function boot(): Promise<void> {
   const popInput = h('input', {
     class: 'companion-chat-input',
     type: 'text',
-    placeholder: 'Ask S1LF1â€¦',
+    placeholder: 'Ask S1LF1...',
     'aria-label': 'Message S1LF1',
     autocomplete: 'off',
   });

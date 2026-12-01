@@ -3,7 +3,7 @@ import type { Backend } from '../types';
 import type { Store } from '../state/store';
 import { toast, withBusy } from './toast';
 
-const PLACEHOLDER = 'Ask S1LF1 anythingâ€¦';
+const PLACEHOLDER = 'Ask S1LF1 anything...';
 
 /**
  * Floating rounded glass composer card.

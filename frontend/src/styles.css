@@ -158,6 +158,7 @@
     background: linear-gradient(145deg, rgba(167, 139, 250, 0.24), rgba(56, 214, 160, 0.14));
     box-shadow: inset 0 0 0 1px rgba(196, 167, 255, 0.28);
   }
+  .brand-mark img { width: 22px; height: 22px; object-fit: contain; }
   .rail-brand-text {
     font: 650 14px/1.1 var(--font-display);
     letter-spacing: 0.12em;
