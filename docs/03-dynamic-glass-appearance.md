@@ -1,6 +1,6 @@
-﻿# 03 " Dynamic Glass Appearance System & Native Windows 11 DWM Acrylic
+﻿# 03 — Dynamic Glass Appearance System & Native Windows 11 DWM Acrylic
 
-**Status:** Selesai di branch `feat/flip-transition-glass-appearance`
+**Status:** Selesai — sudah ada di `develop`
 
 ---
 
@@ -15,9 +15,9 @@ Fitur utama:
   - **Midnight Glass:** Transparent · Opacity `68%` · Blur `26 px` · Deep indigo ambient
 - **Kontrol Lengkap:**
   - Mode background: `Solid` | `Frosted Glass` | `Transparent`
-  - Slider **Background opacity** (`50%"100%`) dengan angka persentase live
-  - Slider **Glass blur** (`0"30 px`) dengan angka `px` live
-  - Slider **Ambient gradient intensity** (`0%"100%`)
+  - Slider **Background opacity** (`50%–100%`) dengan angka persentase live
+  - Slider **Glass blur** (`0–30 px`) dengan angka `px` live
+  - Slider **Ambient gradient intensity** (`0%–100%`)
   - Toggle **Purple ambient glow** (ON/OFF) dan **Subtle glass border** (ON/OFF)
   - Pilihan **Motion & transitions** (`Full` | `Reduced` | `Minimal`) yang sinkron dengan OS `prefers-reduced-motion`
   - Tombol **Restore default appearance**
@@ -29,13 +29,13 @@ Fitur utama:
 
 ## 2. File yang Dibuat / Diubah
 
-- `s1lf1/config.py` " Menambahkan `DEFAULT_APPEARANCE`, fungsi sanitasi/clamping `normalize_appearance()`, dan deep-merge `appearance` pada `load_config()`.
-- `s1lf1/ui/webview_app.py` " Menambahkan `_apply_main_window_appearance(win, appearance)`, helper konversi camelCase/snake_case, dan bridge methods (`get_appearance`, `preview_appearance`, `save_appearance`, `reset_appearance`) + pemulihan DWM saat `loaded`.
-- `frontend/src/state/appearance.ts` *(baru)* " Definisi `DEFAULT_APPEARANCE`, `APPEARANCE_PRESETS`, `normalizeAppearance()`, `resolveEffectiveMotion()`, dan `applyAppearanceToDom()`.
-- `frontend/src/components/settings-drawer.ts` " Menambahkan kartu `Appearance · Window Background` di atas kartu `AI provider` (tetap mempertahankan setting `Language` dan `Apps`).
-- `frontend/src/styles.css` " Menghubungkan background shell, sidebar, workspace, chat panel, dan border ke CSS variables dinamis + styling preset cards, slider, toggle switch, dan mode motion.
-- `frontend/src/types.ts`, `store.ts`, `pywebview-backend.ts`, `mock-backend.ts` " Kontrak tipe, state store, adapter PyWebView, dan persistensi `localStorage` untuk dev browser.
-- `tests/test_webview_bridge.py` " Menambahkan `test_appearance_preview_save_clamp_and_reset`.
+- `s1lf1/config.py` — Menambahkan `DEFAULT_APPEARANCE`, fungsi sanitasi/clamping `normalize_appearance()`, dan deep-merge `appearance` pada `load_config()`.
+- `s1lf1/ui/webview_app.py` — Menambahkan `_apply_main_window_appearance(win, appearance)`, helper konversi camelCase/snake_case, dan bridge methods (`get_appearance`, `preview_appearance`, `save_appearance`, `reset_appearance`) + pemulihan DWM saat `loaded`.
+- `frontend/src/state/appearance.ts` *(baru)* — Definisi `DEFAULT_APPEARANCE`, `APPEARANCE_PRESETS`, `normalizeAppearance()`, `resolveEffectiveMotion()`, dan `applyAppearanceToDom()`.
+- `frontend/src/components/settings-drawer.ts` — Menambahkan kartu `Appearance · Window Background` di atas kartu `AI provider` (tetap mempertahankan setting `Language` dan `Apps`).
+- `frontend/src/styles.css` — Menghubungkan background shell, sidebar, workspace, chat panel, dan border ke CSS variables dinamis + styling preset cards, slider, toggle switch, dan mode motion.
+- `frontend/src/types.ts`, `store.ts`, `pywebview-backend.ts`, `mock-backend.ts` — Kontrak tipe, state store, adapter PyWebView, dan persistensi `localStorage` untuk dev browser.
+- `tests/test_webview_bridge.py` — Menambahkan `test_appearance_preview_save_clamp_and_reset`.
 
 ---
 
@@ -52,9 +52,9 @@ Fitur utama:
 
 ## 4. Hasil Tes & Verifikasi
 
-- Unit test `test_appearance_preview_save_clamp_and_reset` di `tests/test_webview_bridge.py`: **PASS** (memverifikasi default, clamping range 50"100 / 0"30, preview tanpa tulis config, save ke config, dan reset).
-- Probe native Windows 11 DWM (`test_main_dwm.py`): semua panggilan `DwmSetWindowAttribute` & `DwmExtendFrameIntoClientArea` mengembalikan `0x0` (`S_OK`) saat berpindah Acrylic †” Solid tanpa recreate window.
-- QA browser pada `1280—800` & `800—600`: semua 3 preset, live preview, persistensi setelah reload (`transparent` / `26px`), dan Reset to Default lulus dengan 0 console error.
+- Unit test `test_appearance_preview_save_clamp_and_reset` di `tests/test_webview_bridge.py`: **PASS** (memverifikasi default, clamping range 50–100 / 0–30, preview tanpa tulis config, save ke config, dan reset).
+- Probe native Windows 11 DWM (`test_main_dwm.py`): semua panggilan `DwmSetWindowAttribute` & `DwmExtendFrameIntoClientArea` mengembalikan `0x0` (`S_OK`) saat berpindah Acrylic ↔ Solid tanpa recreate window.
+- QA browser pada `1280×800` & `800×600`: semua 3 preset, live preview, persistensi setelah reload (`transparent` / `26px`), dan Reset to Default lulus dengan 0 console error.
 
 ---
 

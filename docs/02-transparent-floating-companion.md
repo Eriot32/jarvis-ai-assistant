@@ -1,4 +1,4 @@
-﻿# 02 " Transparent Floating Elf Companion & Hidden Interactive Dock
+﻿# 02 — Transparent Floating Elf Companion & Hidden Interactive Dock
 
 **Status:** Selesai & sudah ter-merge di `develop` (baseline `0c1117a`)
 
@@ -11,7 +11,7 @@ Meng-upgrade mode **Floating Window** menjadi **Transparent Desktop Companion** 
 Fitur utama:
 - **Real Video Alpha Transparency:** Kedua video avatar (idle & talking) diproses background removal dan di-encode ke format **WebM VP9 dengan alpha channel (`yuva420p`, `alpha_mode=1`)** agar rambut, telinga, dan pakaian tetap tajam tanpa chroma-key kasar.
 - **Native Windows Per-Pixel Transparency (Clickable & Draggable):** Mengatasi bug PyWebView 6.x WinForms yang sebelumnya menampilkan kotak abu-abu `#F0F0F0` dan mengatasi bug `TransparencyKey` yang membuat karakter tidak bisa diklik/digeser.
-- **Hidden 3-Icon Control Dock:** Awalnya hanya karakter elf yang tampil. Saat karakter diklik, muncul dock horizontal kompak (`140—48px`, 3 tombol bulat `40—40px`):
+- **Hidden 3-Icon Control Dock:** Awalnya hanya karakter elf yang tampil. Saat karakter diklik, muncul dock horizontal kompak (`140×48px`, 3 tombol bulat `40×40px`):
   1. **Chat (`message-circle`):** Membuka compact chat popover yang terhubung langsung ke backend `S1LF1Agent` yang sama.
   2. **Mic On/Off (`mic` / `mic-off` + status dot):** Mengontrol mute/unmute mikrofon nyata di `S1LF1VoiceDaemon`.
   3. **Dashboard (`layout-dashboard`):** Membawa main dashboard S1LF1 kembali ke depan pada view Home tanpa menutup proses Python.
@@ -21,11 +21,11 @@ Fitur utama:
 
 ## 2. File Utama yang Terlibat
 
-- `vtuber-assets/while-silent.webm` & `vtuber-assets/while-talking-or-answering.webm` " Aset video VP9 alpha.
-- `s1lf1/ui/webview_app.py` " `_open_floating_window()` dan `_apply_transparent_window_style(win)` yang dijalankan pada `win.events.loaded`.
-- `frontend/floating.html` & `frontend/src/floating.ts` " Stage karakter transparan, hidden 3-icon dock, dan compact chat popover.
-- `frontend/src/styles.css` " Styling `.companion-stage`, `.companion-video`, `.companion-dock`, `.companion-chat-popover` (tanpa wide `drop-shadow` yang bisa menimbulkan halo).
-- `s1lf1.spec` " Memastikan aset `.webm` ikut terpaket di PyInstaller.
+- `vtuber-assets/while-silent.webm` & `vtuber-assets/while-talking-or-answering.webm` — Aset video VP9 alpha.
+- `s1lf1/ui/webview_app.py` — `_open_floating_window()` dan `_apply_transparent_window_style(win)` yang dijalankan pada `win.events.loaded`.
+- `frontend/floating.html` & `frontend/src/floating.ts` — Stage karakter transparan, hidden 3-icon dock, dan compact chat popover.
+- `frontend/src/styles.css` — Styling `.companion-stage`, `.companion-video`, `.companion-dock`, `.companion-chat-popover` (tanpa wide `drop-shadow` yang bisa menimbulkan halo).
+- `S1LF1.spec` — Memastikan aset `.webm` ikut terpaket di PyInstaller.
 
 ---
 
@@ -33,7 +33,7 @@ Fitur utama:
 
 Pada `pywebview 6.2.1` (WinForms + EdgeChromium):
 1. **Masalah awal:** `transparent=True` mengatur `WebView2.DefaultBackgroundColor = Color.Transparent`, tetapi membiarkan `Form.BackColor = SystemColors.Control` (`#F0F0F0`) dan DWM Mica backdrop aktif, sehingga muncul kotak abu-abu.
-2. **Masalah kedua (`TransparencyKey`):** Mengatur `Form.TransparencyKey = #010203` menghilangkan kotak abu-abu, tetapi hit-tester Windows `LWA_COLORKEY` membaca permukaan GDI WinForms (yang seluruhnya `#010203`), bukan permukaan DirectComposition WebView2 " akibatnya `WindowFromPoint` mengembalikan `0` dan karakter tidak bisa diklik/digeser.
+2. **Masalah kedua (`TransparencyKey`):** Mengatur `Form.TransparencyKey = #010203` menghilangkan kotak abu-abu, tetapi hit-tester Windows `LWA_COLORKEY` membaca permukaan GDI WinForms (yang seluruhnya `#010203`), bukan permukaan DirectComposition WebView2 — akibatnya `WindowFromPoint` mengembalikan `0` dan karakter tidak bisa diklik/digeser.
 3. **Solusi final (`_apply_transparent_window_style`):**
    - `form.TransparencyKey = Color.Empty` dan `form.BackColor = Color.Black`
    - `wv.DefaultBackgroundColor = Color.Transparent`

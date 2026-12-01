@@ -1,4 +1,4 @@
-﻿# 01 " Floating Island Dark Glass UI, Avatar Elf Baru & Pembersihan Controls
+﻿# 01 — Floating Island Dark Glass UI, Avatar Elf Baru & Pembersihan Controls
 
 **Status:** Selesai & sudah ter-merge di `develop` (baseline `0c1117a`)
 
@@ -19,12 +19,12 @@ Perubahan utama:
 
 ## 2. File Utama yang Terlibat
 
-- `s1lf1/ui/webview_app.py` " PyWebView shell, `S1LF1BridgeAPI`, dan wiring ke `S1LF1Agent` + `ButlerSpeaker` + `S1LF1VoiceDaemon` + `AudioVisualizerTap`.
-- `frontend/src/main.ts` " Layout utama `app-shell` → `app-island` → `sidebar` + `workspace` (`header`, `stage-col`, `chat-col`, `composer`, `quick-cards`).
-- `frontend/src/components/sidebar.ts` " Rail navigasi kiri dan satu-satunya rumah untuk section **Controls**.
-- `frontend/src/components/avatar-stage.ts` & `radial-visualizer.ts` " Circular avatar portrait + 32-band FFT spectrum real-time.
+- `s1lf1/ui/webview_app.py` — PyWebView shell, `S1LF1BridgeAPI`, dan wiring ke `S1LF1Agent` + `ButlerSpeaker` + `S1LF1VoiceDaemon` + `AudioVisualizerTap`.
+- `frontend/src/main.ts` — Layout utama `app-shell` → `app-island` → `sidebar` + `workspace` (`header`, `stage-col`, `chat-col`, `composer`, `quick-cards`).
+- `frontend/src/components/sidebar.ts` — Rail navigasi kiri dan satu-satunya rumah untuk section **Controls**.
+- `frontend/src/components/avatar-stage.ts` & `radial-visualizer.ts` — Circular avatar portrait + 32-band FFT spectrum real-time.
 - `frontend/src/components/quick-cards.ts`, `composer.ts`, `settings-drawer.ts`, `header.ts`.
-- `frontend/src/styles.css` " Design tokens dark glassmorphism dan responsive breakpoint (`1280—800` & `800—600`).
+- `frontend/src/styles.css` — Design tokens dark glassmorphism dan responsive breakpoint (`1280×800` & `800×600`).
 - `vtuber-assets/while-silent.mp4` & `while-talking-or-answering.mp4` (lalu di-upgrade ke `.webm` VP9 alpha di Fase 02).
 
 ---
@@ -41,9 +41,9 @@ Perubahan utama:
 ## 4. Hasil Tes & Verifikasi
 
 - Build frontend (`tsc --noEmit && vite build`) sukses tanpa error.
-- Pengujian visual di `1280—800` dan `800—600` (collapsed 64px icon rail) terverifikasi rapi tanpa tombol duplikat.
+- Pengujian visual di `1280×800` dan `800×600` (collapsed 64px icon rail) terverifikasi rapi tanpa tombol duplikat.
 - Unit test bridge (`tests/test_webview_bridge.py`) dan seluruh test suite Python lulus.
-- Packaged executable `dist/s1lf1/s1lf1.exe` berhasil dibuild lewat `s1lf1.spec`.
+- Packaged executable `dist/s1lf1/s1lf1.exe` berhasil dibuild lewat `S1LF1.spec`.
 
 ---
 
