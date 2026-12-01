@@ -58,6 +58,9 @@
   --workspace: rgba(20, 17, 31, var(--bg-workspace-alpha));
   --glass: rgba(34, 29, 49, var(--bg-card-alpha));
   --glass-strong: rgba(26, 22, 40, 0.92);
+  /* The AI reply bubble stays fully opaque; the window is transparent, so a
+     slider-driven bubble would let the desktop bleed through its text. */
+  --glass-msg: rgba(34, 29, 49, 1);
   --glass-hover: rgba(54, 45, 74, 0.82);
   --glass-border: rgba(226, 215, 255, var(--glass-border-alpha));
   --divider: rgba(226, 215, 255, 0.09);
@@ -918,11 +921,11 @@
   .msg-body { min-width: 0; white-space: pre-wrap; word-wrap: break-word; font-size: 14px; line-height: 1.55; }
 
   /* ---------- Markdown inside bot messages ---------- */
-  .msg-jarvis .msg-body { white-space: normal; overflow-wrap: anywhere; }
-  .msg-jarvis .msg-body > :first-child { margin-top: 0; }
-  .msg-jarvis .msg-body > :last-child { margin-bottom: 0; }
-  .msg-jarvis .msg-body p { margin: 0 0 8px; }
-  .msg-jarvis .msg-body h1 {
+  .msg-s1lf1 .msg-body { white-space: normal; overflow-wrap: anywhere; }
+  .msg-s1lf1 .msg-body > :first-child { margin-top: 0; }
+  .msg-s1lf1 .msg-body > :last-child { margin-bottom: 0; }
+  .msg-s1lf1 .msg-body p { margin: 0 0 8px; }
+  .msg-s1lf1 .msg-body h1 {
     margin: 14px 0 8px;
     padding-bottom: 4px;
     border-bottom: 1px solid var(--divider);
@@ -931,21 +934,21 @@
     line-height: 1.3;
     color: var(--color-text);
   }
-  .msg-jarvis .msg-body h2 {
+  .msg-s1lf1 .msg-body h2 {
     margin: 13px 0 6px;
     font-size: 16.5px;
     font-weight: 650;
     line-height: 1.32;
     color: var(--color-text);
   }
-  .msg-jarvis .msg-body h3 {
+  .msg-s1lf1 .msg-body h3 {
     margin: 11px 0 5px;
     font-size: 15px;
     font-weight: 650;
     line-height: 1.35;
     color: var(--color-text);
   }
-  .msg-jarvis .msg-body h4 {
+  .msg-s1lf1 .msg-body h4 {
     margin: 10px 0 4px;
     font-size: 13.5px;
     font-weight: 650;
@@ -953,12 +956,12 @@
     letter-spacing: 0.03em;
     color: var(--color-dim);
   }
-  .msg-jarvis .msg-body ul, .msg-jarvis .msg-body ol { margin: 0 0 8px; padding-left: 20px; list-style: disc; }
-  .msg-jarvis .msg-body ol { list-style: decimal; }
-  .msg-jarvis .msg-body li { margin: 2px 0; }
-  .msg-jarvis .msg-body a { color: var(--color-cyan); text-decoration: underline; text-underline-offset: 2px; }
-  .msg-jarvis .msg-body blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--color-purple); color: var(--color-dim); }
-  .msg-jarvis .msg-body hr { margin: 12px 0; border: 0; border-top: 1px solid var(--color-line); }
+  .msg-s1lf1 .msg-body ul, .msg-s1lf1 .msg-body ol { margin: 0 0 8px; padding-left: 20px; list-style: disc; }
+  .msg-s1lf1 .msg-body ol { list-style: decimal; }
+  .msg-s1lf1 .msg-body li { margin: 2px 0; }
+  .msg-s1lf1 .msg-body a { color: var(--color-cyan); text-decoration: underline; text-underline-offset: 2px; }
+  .msg-s1lf1 .msg-body blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--color-purple); color: var(--color-dim); }
+  .msg-s1lf1 .msg-body hr { margin: 12px 0; border: 0; border-top: 1px solid var(--color-line); }
 
   .msg-body :not(pre) > code {
     padding: 1px 5px;
@@ -1011,7 +1014,7 @@
     tab-size: 4;
     color: #e9e4ff;
   }
-  .msg-jarvis .msg-body table {
+  .msg-s1lf1 .msg-body table {
     display: block;
     max-width: 100%;
     margin: 8px 0;
@@ -1019,15 +1022,15 @@
     border-collapse: collapse;
     font-size: 13px;
   }
-  .msg-jarvis .msg-body th, .msg-jarvis .msg-body td { border: 1px solid var(--color-line); padding: 5px 9px; text-align: left; }
-  .msg-jarvis .msg-body th { background: var(--color-raised); font-weight: 650; }
+  .msg-s1lf1 .msg-body th, .msg-s1lf1 .msg-body td { border: 1px solid var(--color-line); padding: 5px 9px; text-align: left; }
+  .msg-s1lf1 .msg-body th { background: var(--color-raised); font-weight: 650; }
   .katex-display { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
-  .msg-jarvis {
+  .msg-s1lf1 {
     align-self: flex-start;
-    background: var(--glass);
+    background: var(--glass-msg);
     border-top-left-radius: 5px;
   }
-  .msg-jarvis .msg-who { color: var(--color-green); }
+  .msg-s1lf1 .msg-who { color: var(--color-green); }
   .msg-master {
     align-self: flex-end;
     background: linear-gradient(140deg, rgba(124, 92, 240, 0.28), rgba(45, 33, 79, 0.78));
