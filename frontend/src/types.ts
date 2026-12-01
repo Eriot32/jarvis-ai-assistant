@@ -97,7 +97,7 @@ export interface ServiceSettings {
   hasApiKey: boolean;
   providers: ProviderOption[];
   dataDir: string;
-  /** Presence and origin only " key material never leaves the backend. */
+  /** Presence and origin only — key material never leaves the backend. */
   searchKeys: Record<SearchProviderId, SearchKeyStatus>;
   approvalMode: ApprovalMode;
 }

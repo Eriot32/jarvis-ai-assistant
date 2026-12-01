@@ -443,7 +443,7 @@ export class MockBackend implements Backend {
     this.status('LISTENING_COMMAND');
     await wait(1000);
     this.status(this.restingStatus());
-    return { ok: true, message: 'Microphone OK " peak level 62% (mock).' };
+    return { ok: true, message: 'Microphone OK — peak level 62% (mock).' };
   }
 
   async setSpeaker(name: string): Promise<OpResult> {

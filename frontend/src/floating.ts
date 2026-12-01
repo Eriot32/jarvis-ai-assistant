@@ -21,7 +21,7 @@ const CLIPS = {
  * - Displays only the transparent VP9-alpha elf character on the desktop.
  * - Initial state: dock and chat popover are hidden; only the character is visible.
  * - Clicking the character toggles a minimal horizontal 3-icon glass control dock
- *   (144 — 48px, 40 — 40px buttons: Chat, Mic On/Off, Dashboard).
+ *   (144 × 48px, 40 × 40px buttons: Chat, Mic On/Off, Dashboard).
  * - Clicking Chat opens a separate compact glass chat popover wired to the
  *   existing Python agent via the PyWebView bridge.
  */
@@ -68,7 +68,7 @@ async function boot(): Promise<void> {
     {
       class: 'companion-character pywebview-drag-region',
       type: 'button',
-      'aria-label': 'S1LF1 floating companion " click to toggle control dock',
+      'aria-label': 'S1LF1 floating companion — click to toggle control dock',
       'aria-expanded': 'false',
     },
     vIdle,

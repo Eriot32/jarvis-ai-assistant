@@ -506,7 +506,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
       role: 'switch',
       'aria-checked': 'true',
       'aria-label': 'Voice Assistant',
-      title: 'Voice Assistant is ON " click to disable microphone listening and spoken TTS replies',
+      title: 'Voice Assistant is ON — click to disable microphone listening and spoken TTS replies',
     },
     h('span', { class: 'rail-icon' }, icon('wave', 'size-4')),
     h('span', { class: 'rail-label' }, 'Voice Assistant'),
@@ -612,8 +612,8 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     btnVoice.classList.toggle('is-off', !voiceOn);
     btnVoice.setAttribute('aria-checked', String(voiceOn));
     btnVoice.title = voiceOn
-      ? 'Voice Assistant is ON " click to disable microphone listening and spoken TTS replies'
-      : 'Voice Assistant is OFF " click to enable microphone listening and spoken TTS replies';
+      ? 'Voice Assistant is ON — click to disable microphone listening and spoken TTS replies'
+      : 'Voice Assistant is OFF — click to enable microphone listening and spoken TTS replies';
     voiceStatusPill.textContent = voiceOn ? 'ON' : 'OFF';
 
     const micIcon = btnMic.querySelector('.rail-icon');

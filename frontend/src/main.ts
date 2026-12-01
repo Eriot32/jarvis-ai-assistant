@@ -48,7 +48,7 @@ async function boot(): Promise<void> {
     { class: 'hero-copy' },
     h('p', { class: 'hero-eyebrow' }, 'Hi, Master'),
     h('h1', { class: 'hero-title brand-title-hero' }, 'How can I help today?'),
-    h('p', { class: 'hero-sub' }, 'Your personal AI companion " calm, capable, always here.'),
+    h('p', { class: 'hero-sub' }, 'Your personal AI companion — calm, capable, always here.'),
   );
 
   // Hidden visually cleanly or used by smoke probes that check `.brand-title`
