@@ -40,6 +40,7 @@ from jarvis.llm.manager import PROVIDER_LABELS, PROVIDER_REGISTRY, apply_setting
 from jarvis.tools.registry import get_policy_engine
 from jarvis.tools.system import cancel_all_reminders
 from jarvis.translation import LANGUAGE_LABELS
+from jarvis.tts import clean_for_speech, split_sentences
 from jarvis.ui.native_window import NativeWindowController
 from jarvis.voice import ButlerSpeaker, JarvisVoiceDaemon, MicrophoneManager
 
@@ -73,9 +74,6 @@ class JarvisBridgeAPI:
 
     def stop_generation(self):
         return self._app.stop_generation()
-
-    def regenerate_message(self, message_id=None):
-        return self._app.regenerate_message(message_id)
 
     def push_to_talk(self):
         return self._app.push_to_talk()
@@ -311,6 +309,28 @@ def _estimate_tokens(text) -> int:
     the authoritative counts stay in the logged model response.
     """
     return max(1, round(len(text or '') / 4))
+
+
+_AUTO_SPEECH_WORDS = 100
+
+
+def _auto_speech_text(text) -> str:
+    """What the automatic read-aloud says for one reply.
+
+    Short replies are read in full. Long replies are prompted to open with a
+    short summary paragraph, so only that opener is spoken; if there is no
+    summary, the first sentence stands in.
+    """
+    cleaned = clean_for_speech(text)
+    if not cleaned:
+        return ''
+    if len(cleaned.split()) <= _AUTO_SPEECH_WORDS:
+        return cleaned
+    opener = clean_for_speech(re.split(r'\n\s*\n', str(text or ''), 1)[0])
+    if opener and len(opener.split()) < len(cleaned.split()):
+        return opener
+    sentences = split_sentences(cleaned)
+    return sentences[0] if sentences else ''
 
 
 def _floating_window_dimensions(scale_pct: int) -> tuple[int, int]:
@@ -1131,65 +1151,12 @@ class JarvisWebviewApp:
         self._emit({'type': 'generating', 'active': False})
         if auto_speak and self._voice_enabled and not self.voice_daemon.is_muted:
             try:
-                self.speaker.speak_async(spoken_response or response)
+                self.speaker.speak_async(_auto_speech_text(spoken_response or response))
                 if getattr(self.speaker, 'is_speaking', False):
                     self._speech_message_id = pending_id
                     self._emit({'type': 'speech', 'id': pending_id, 'active': True})
             except Exception:
                 pass
-
-    def regenerate_message(self, message_id=None):
-        """Re-run the instruction behind one answer, dropping what followed it.
-
-        ``message_id`` targets any of my earlier replies; omitted means the
-        newest one. The turn and everything below it are removed first, so the
-        conversation rewinds before the fresh answer streams in.
-        """
-        with self._lock:
-            if self._is_busy:
-                return {'ok': False, 'message': 'Wait for this reply to finish first, Master.'}
-            conv_id = self._active_conversation_id
-            if conv_id is None:
-                return {'ok': False, 'message': 'Nothing to regenerate.'}
-            target = len(self._messages) - 1
-            if message_id is not None:
-                target = -1
-                for index in range(len(self._messages) - 1, -1, -1):
-                    if str(self._messages[index].get('id')) == str(message_id):
-                        target = index
-                        break
-                if target < 0:
-                    return {'ok': False, 'message': 'That message is no longer here.'}
-                if self._messages[target].get('role') != 'jarvis':
-                    return {'ok': False, 'message': 'Pick one of my replies to regenerate.'}
-            user_index = -1
-            for index in range(target, -1, -1):
-                if self._messages[index].get('role') == 'master':
-                    user_index = index
-                    break
-            prompt = ''
-            if user_index >= 0:
-                prompt = str(self._messages[user_index].get('text') or '').strip()
-            if not prompt:
-                return {'ok': False, 'message': 'Nothing to regenerate.'}
-            doomed = [dict(m) for m in self._messages[user_index:]]
-            self._messages = self._messages[:user_index]
-            remaining = [dict(m) for m in self._messages]
-        if not prompt:
-            return {'ok': False, 'message': 'Nothing to regenerate.'}
-        for msg in doomed:
-            try:
-                self.history.delete_message(msg['id'])
-            except Exception:
-                pass
-        self._sync_agent_context(remaining)
-        self._emit({
-            'type': 'conversation_loaded',
-            'conversationId': conv_id,
-            'messages': remaining,
-            'view': 'chat',
-        })
-        return self._dispatch_instruction(prompt)
 
     def stop_generation(self):
         try:
@@ -1267,6 +1234,11 @@ class JarvisWebviewApp:
             self.speaker.stop()
         except Exception:
             pass
+        finally:
+            # The icon must always come back, even if the engine choked.
+            if self._speech_message_id:
+                self._emit({'type': 'speech', 'id': self._speech_message_id, 'active': False})
+                self._speech_message_id = None
         return {'ok': True, 'message': 'Speech stopped.'}
 
     def push_to_talk(self):

@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from jarvis.history.store import ChatHistoryStore
-from jarvis.ui.webview_app import JarvisBridgeAPI, JarvisWebviewApp
+from jarvis.ui.webview_app import JarvisBridgeAPI, JarvisWebviewApp, _auto_speech_text
 
 
 class FakeSpeaker:
@@ -250,6 +250,71 @@ class WebviewBridgeTest(unittest.TestCase):
 
         self.assertIn('Certainly, Master.', self.app.speaker.spoken[-1])
 
+    def test_voice_submission_autospeaks_a_short_reply_in_full(self):
+        done = threading.Event()
+        self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)
+        self.app.agent.reply = 'Done, Master. Everything else stays on screen.'
+
+        self.assertTrue(self.api.send_message('hello jarvis', via_voice=True)['ok'])
+        self.assertTrue(done.wait(timeout=2.0))
+
+        self.assertEqual(self.app.speaker.spoken[-1], 'Done, Master. Everything else stays on screen.')
+
+    def test_voice_submission_autospeaks_the_summary_of_a_long_reply(self):
+        done = threading.Event()
+        self.app.subscribe(lambda e: done.set() if e.get('type') == 'generating' and not e.get('active') else None)
+        self.app.agent.reply = 'Short summary of the answer.\n\n' + ' '.join(['detail'] * 120)
+
+        self.assertTrue(self.api.send_message('hello jarvis', via_voice=True)['ok'])
+        self.assertTrue(done.wait(timeout=2.0))
+
+        self.assertEqual(self.app.speaker.spoken[-1], 'Short summary of the answer.')
+
+    def test_auto_speech_text_reads_short_replies_and_summaries(self):
+        self.assertEqual(_auto_speech_text('All good, Master.'), 'All good, Master.')
+        self.assertEqual(
+            _auto_speech_text('Summary line.\n\n' + ' '.join(['detail'] * 120)),
+            'Summary line.',
+        )
+        long_paragraph = 'First bit here. ' + ' '.join(['detail'] * 120)
+        self.assertEqual(_auto_speech_text(long_paragraph), 'First bit here.')
+
+    def test_speak_text_marks_the_reply_so_it_can_be_stopped(self):
+        def speak_async(text, *args, **kwargs):
+            self.app.speaker.spoken.append(text)
+            self.app.speaker.is_speaking = True
+            self.app._on_speech_state_change(True)
+
+        self.app.speaker.speak_async = speak_async
+
+        res = self.api.speak_text('Hello there, Master.', 'msg-1')
+        self.assertEqual(res, {'ok': True, 'message': 'Speaking.'})
+        self.assertEqual(self.app.speaker.spoken[-1], 'Hello there, Master.')
+        speech = [e for e in self.events if e.get('type') == 'speech']
+        self.assertEqual(speech[-1], {'type': 'speech', 'id': 'msg-1', 'active': True})
+
+        self.api.stop_speech()
+        speech = [e for e in self.events if e.get('type') == 'speech']
+        self.assertEqual(speech[-1], {'type': 'speech', 'id': 'msg-1', 'active': False})
+
+    def test_stop_speech_restores_the_icon_when_the_engine_fails(self):
+        def boom():
+            raise RuntimeError('audio engine stuck')
+
+        self.app._speech_message_id = 'msg-1'
+        self.app.speaker.stop = boom
+
+        self.assertEqual(self.api.stop_speech(), {'ok': True, 'message': 'Speech stopped.'})
+        speech = [e for e in self.events if e.get('type') == 'speech']
+        self.assertEqual(speech[-1], {'type': 'speech', 'id': 'msg-1', 'active': False})
+
+    def test_speak_text_rejects_an_empty_reply(self):
+        self.assertEqual(
+            self.api.speak_text('  ', 'msg-1'),
+            {'ok': False, 'message': 'Nothing to speak.'},
+        )
+        self.assertEqual(self.app.speaker.spoken, [])
+
     def test_thinking_streams_before_the_answer(self):
         done = threading.Event()
         self.app.subscribe(
@@ -277,74 +342,6 @@ class WebviewBridgeTest(unittest.TestCase):
         self.assertTrue(closed)
         self.assertTrue(closed[0]['tokens'])
         self.assertTrue(any(e.get('type') == 'message_delta' for e in self.events))
-
-    def test_regenerate_replaces_the_last_turn(self):
-        done = threading.Event()
-        self.app.subscribe(
-            lambda e: done.set()
-            if e.get('type') == 'generating' and not e.get('active')
-            else None
-        )
-        self.assertTrue(self.api.send_message('first question')['ok'])
-        self.assertTrue(done.wait(timeout=2.0))
-
-        done.clear()
-        res = self.app.regenerate_message()
-        self.assertTrue(res['ok'], res)
-        self.assertTrue(done.wait(timeout=2.0))
-
-        state = self.api.get_initial_state()
-        texts = [m['text'] for m in state['messages']]
-        self.assertEqual(texts.count('first question'), 1)
-        self.assertEqual(len(state['messages']), 3)
-
-    def test_regenerate_mid_conversation_drops_everything_below(self):
-        done = threading.Event()
-        self.app.subscribe(
-            lambda e: done.set()
-            if e.get('type') == 'generating' and not e.get('active')
-            else None
-        )
-        self.assertTrue(self.api.send_message('first question')['ok'])
-        self.assertTrue(done.wait(timeout=2.0))
-
-        done.clear()
-        self.assertTrue(self.api.send_message('second question')['ok'])
-        self.assertTrue(done.wait(timeout=2.0))
-
-        state = self.api.get_initial_state()
-        self.assertEqual(len(state['messages']), 5)
-        first_reply_id = state['messages'][2]['id']
-
-        done.clear()
-        res = self.app.regenerate_message(first_reply_id)
-        self.assertTrue(res['ok'], res)
-        self.assertTrue(done.wait(timeout=2.0))
-
-        state = self.api.get_initial_state()
-        texts = [m['text'] for m in state['messages']]
-        self.assertEqual(len(state['messages']), 3)
-        self.assertIn('first question', texts)
-        self.assertNotIn('second question', texts)
-
-    def test_regenerate_rejects_a_user_message_id(self):
-        done = threading.Event()
-        self.app.subscribe(
-            lambda e: done.set()
-            if e.get('type') == 'generating' and not e.get('active')
-            else None
-        )
-        self.assertTrue(self.api.send_message('only question')['ok'])
-        self.assertTrue(done.wait(timeout=2.0))
-
-        state = self.api.get_initial_state()
-        question_id = next(
-            m['id'] for m in state['messages'] if m['role'] == 'master'
-        )
-        before = len(state['messages'])
-        res = self.app.regenerate_message(question_id)
-        self.assertFalse(res['ok'])
-        self.assertEqual(len(self.api.get_initial_state()['messages']), before)
 
     def test_stop_generation_cancels_running_agent_and_drops_late_result(self):
         entered = threading.Event()
