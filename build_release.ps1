@@ -121,8 +121,8 @@ ships without any credentials.
 
 Everything the app owns lives in one folder next to Jarvis.exe: data\
 (config.json, memory database, logs, app catalogs). Copy the app folder
-anywhere; nothing else on the system stores state. Keep data\ private -
-your API key is saved there in plain text.
+anywhere; nothing else on the system stores state. Your API key is not
+in data\: it lives in the Windows Credential Manager.
 
 Uninstall: Windows Settings > Apps, or the Start-menu shortcut group.
 J.A.R.V.I.S. data\ survives uninstall and upgrades; delete it by hand
