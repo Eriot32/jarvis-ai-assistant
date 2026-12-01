@@ -1,4 +1,4 @@
-﻿# Phase 5 / Task 4 â€” Repeated False-Success Diagnostic
+﻿# Phase 5 / Task 4 " Repeated False-Success Diagnostic
 
 **Date:** 2026-11-30  
 **Branch:** `feat/ui-update`

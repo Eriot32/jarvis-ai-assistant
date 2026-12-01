@@ -5,7 +5,7 @@ Just A Rather Very Intelligent System: a voice-activated personal AI assistant f
 | | |
 |---|---|
 | Platform | Windows 10 / 11, 64-bit (Win32 API, SAPI COM, Windows Registry, PowerShell) |
-| Runtime | Bundled Python 3.14 (PyInstaller one-folder) â€” no Python install needed; requires the Microsoft Edge WebView2 runtime, present on Windows 11 and current Windows 10 |
+| Runtime | Bundled Python 3.14 (PyInstaller one-folder) " no Python install needed; requires the Microsoft Edge WebView2 runtime, present on Windows 11 and current Windows 10 |
 | Distribution | `release\S1LF1_<version>.zip` (portable); `release\Setup_S1LF1_<version>.exe` (per-user installer) when Inno Setup 6 is available at build time |
 | LLM | Any OpenAI-compatible endpoint (function calling) |
 | Credentials | Never shipped; you enter your own in the Settings dialog. API keys live in the Windows Credential Manager, never in plaintext files |
@@ -14,8 +14,8 @@ Just A Rather Very Intelligent System: a voice-activated personal AI assistant f
 
 s1lf1 ships two ways from one release folder:
 
-- **Portable zip** â€” `release\S1LF1_<version>.zip` holds the whole PyInstaller folder. Extract it to any writable location (for example `%LOCALAPPDATA%\Programs\s1lf1`) and run `s1lf1.exe`. No install, no admin rights, no Python. To remove it, delete the folder.
-- **Installer** â€” `release\Setup_S1LF1_<version>.exe` installs per-user into `%LOCALAPPDATA%\Programs\s1lf1`, adds Start-menu and optional desktop shortcuts, and registers a real uninstaller. Still no admin rights. It is built only when Inno Setup 6 is installed on the build machine (see [Releasing](#releasing)).
+- **Portable zip** " `release\S1LF1_<version>.zip` holds the whole PyInstaller folder. Extract it to any writable location (for example `%LOCALAPPDATA%\Programs\s1lf1`) and run `s1lf1.exe`. No install, no admin rights, no Python. To remove it, delete the folder.
+- **Installer** " `release\Setup_S1LF1_<version>.exe` installs per-user into `%LOCALAPPDATA%\Programs\s1lf1`, adds Start-menu and optional desktop shortcuts, and registers a real uninstaller. Still no admin rights. It is built only when Inno Setup 6 is installed on the build machine (see [Releasing](#releasing)).
 
 The exe is unsigned, so SmartScreen may show "Windows protected your PC" on first run: **More info â†’ Run anyway**. Upgrades and uninstall always keep your `data\` folder.
 
@@ -23,15 +23,15 @@ The exe is unsigned, so SmartScreen may show "Windows protected your PC" on firs
 
 The settings dialog opens automatically. Fill in:
 
-1. **Endpoint** â€” any OpenAI-compatible URL, e.g. `https://api.openai.com/v1` or a local server like `http://127.0.0.1:1234/v1`
-2. **API key** â€” yours; stored in the Windows Credential Manager (service `S1LF1`)
-3. **Model** â€” e.g. `openai/gpt-4o-mini` (model names depend on your provider)
+1. **Endpoint** " any OpenAI-compatible URL, e.g. `https://api.openai.com/v1` or a local server like `http://127.0.0.1:1234/v1`
+2. **API key** " yours; stored in the Windows Credential Manager (service `S1LF1`)
+3. **Model** " e.g. `openai/gpt-4o-mini` (model names depend on your provider)
 
-Press **Test connection** to verify, then **Save & Start**. Until this is done s1lf1 stays in a friendly "not connected" state instead of erroring. When you save for the first time it will also offer to index your installed apps â€” press **Scan my apps** so `open <name>` can reach everything on your machine.
+Press **Test connection** to verify, then **Save & Start**. Until this is done s1lf1 stays in a friendly "not connected" state instead of erroring. When you save for the first time it will also offer to index your installed apps " press **Scan my apps** so `open <name>` can reach everything on your machine.
 
 ## The data folder
 
-All mutable state lives in one place next to the executable â€” copy the app folder anywhere and nothing else on the system stores anything:
+All mutable state lives in one place next to the executable " copy the app folder anywhere and nothing else on the system stores anything:
 
 ```
 <app dir>/data/
@@ -44,7 +44,7 @@ All mutable state lives in one place next to the executable â€” copy the ap
 â””â”€â”€ README-CONFIG.txt    Explanation of the above, written on first run
 ```
 
-Keep `data\` private. Your API key is not here â€” it lives in the Windows Credential Manager and is never written to `config.json`.
+Keep `data\` private. Your API key is not here " it lives in the Windows Credential Manager and is never written to `config.json`.
 
 ## Running from source
 
@@ -93,11 +93,11 @@ Voice input / typed command
 â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜   â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
 ```
 
-The controller (`s1lf1/agent_controller.py`) is the single execution path: it sends the request plus history to your OpenAI-compatible endpoint with 55 function definitions, tool-call results feed back into the loop, and the model itself decides whether tools are needed. A greeting or plain question is answered in one LLM call; an action runs as a bounded multi-step task â€” plan â†’ execute â†’ observe â†’ evaluate â†’ continue â€” with up to `agent_max_iterations` LLM rounds (default 10, configurable in `config.json`). When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly â€” and speak the tool's **real** result, never a fabricated success.
+The controller (`s1lf1/agent_controller.py`) is the single execution path: it sends the request plus history to your OpenAI-compatible endpoint with 55 function definitions, tool-call results feed back into the loop, and the model itself decides whether tools are needed. A greeting or plain question is answered in one LLM call; an action runs as a bounded multi-step task " plan â†’ execute â†’ observe â†’ evaluate â†’ continue " with up to `agent_max_iterations` LLM rounds (default 10, configurable in `config.json`). When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly " and speak the tool's **real** result, never a fabricated success.
 
 While a request runs, the status badge shows what is happening (Thinking, Waiting for model, Executing: tool, Task completed/failed/stopped, Iteration limit), a **Stop** button appears in the command bar, and execution stays off the GUI thread. Stop is cooperative: it prevents any new model request or tool execution, but one already-running call (e.g. a 45 s `run_command`) finishes on its own and its late result is discarded. The controller also skips repeated identical tool calls and ends the request with an explanation if the model stops making progress; stopped requests are never reported as completed.
 
-Speech runs through the Google Web Speech endpoint with configurable language preference (`stt_languages`, Indonesian first by default, best confidence wins). Replies speak through **edge-tts** neural voices by default â€” Indonesian `id-ID-GadisNeural`, English `en-US-JennyNeural`, both configurable in `config.json` â€” with the offline Windows SAPI5 voice as automatic fallback. edge-tts is an **unofficial client of Microsoft's online speech service**: it needs internet, the spoken text goes to Microsoft, and it can stop working if that service changes. The mic pauses while s1lf1 talks so she never hears herself.
+Speech runs through the Google Web Speech endpoint with configurable language preference (`stt_languages`, Indonesian first by default, best confidence wins). Replies speak through **edge-tts** neural voices by default " Indonesian `id-ID-GadisNeural`, English `en-US-JennyNeural`, both configurable in `config.json` " with the offline Windows SAPI5 voice as automatic fallback. edge-tts is an **unofficial client of Microsoft's online speech service**: it needs internet, the spoken text goes to Microsoft, and it can stop working if that service changes. The mic pauses while s1lf1 talks so she never hears herself.
 
 STT and connection failures degrade gracefully: the voice loop tells you aloud (max once per 60 s) when the speech service is unreachable, and typed commands keep working.
 
@@ -112,11 +112,11 @@ STT and connection failures degrade gracefully: the voice loop tells you aloud (
 | 3 | Start Menu | Walks Program Data and AppData program folders for `.lnk` |
 | 4 | Registry | `HKCU`/`HKLM` `App Paths` |
 | 5 | `data/system_apps.json` | Built-ins and protocols (`ms-settings:`, `steam:`, ...), editable |
-| 6 | Shell | `os.startfile()` last resort â€” and if a matching window really comes to the front, its exe path is **auto-learned** into Tier 1 |
+| 6 | Shell | `os.startfile()` last resort " and if a matching window really comes to the front, its exe path is **auto-learned** into Tier 1 |
 
 Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corrected ("brick browser" â†’ brave), and a foreground check returns an already-open window instead of launching a duplicate. After any tier succeeds a background thread brings the window forward one second later, because `os.startfile` alone leaves apps in the tray.
 
-**Scanning:** *Scan my apps* (Settings, or the `update_app_catalog` tool) is fast by default â€” Start Menu shortcuts plus the registry plus common install roots, a few seconds. The optional *deep* pass walks Program Files recursively with a hard 90-second/25k-exe budget and can be cancelled. Scans never write outside `data\`, never uninstall anything, and re-runs merge idempotently.
+**Scanning:** *Scan my apps* (Settings, or the `update_app_catalog` tool) is fast by default " Start Menu shortcuts plus the registry plus common install roots, a few seconds. The optional *deep* pass walks Program Files recursively with a hard 90-second/25k-exe budget and can be cancelled. Scans never write outside `data\`, never uninstall anything, and re-runs merge idempotently.
 
 ## Tool catalog
 
@@ -206,7 +206,7 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 }
 ```
 
-`provider`, `model`, and `tools_supported` start empty on purpose: nothing is preselected, and the app shows an explicit setup state until you pick a provider, model, and key in Settings. The API key itself is stored in the **Windows Credential Manager** (service `S1LF1`, one entry per provider) â€” never in `config.json` and never in plaintext. A legacy plaintext `api_key` from an older version is migrated automatically on launch (verified read-back before the plaintext copy is removed); endpoints that don't exactly match a known official provider URL need your confirmation in Settings.
+`provider`, `model`, and `tools_supported` start empty on purpose: nothing is preselected, and the app shows an explicit setup state until you pick a provider, model, and key in Settings. The API key itself is stored in the **Windows Credential Manager** (service `S1LF1`, one entry per provider) " never in `config.json` and never in plaintext. A legacy plaintext `api_key` from an older version is migrated automatically on launch (verified read-back before the plaintext copy is removed); endpoints that don't exactly match a known official provider URL need your confirmation in Settings.
 
 | Key | Purpose |
 |---|---|
@@ -251,7 +251,7 @@ Without Inno Setup 6 the script still succeeds and leaves the portable zip (inst
 python -m PyInstaller --noconfirm s1lf1.spec
 ```
 
-Output: `dist/s1lf1/s1lf1.exe` (one-folder bundle). The whole folder is the app â€” run it in place, and ship the folder, never the exe alone. Spec highlights: hidden imports for pywin32/pyttsx3 drivers, `collect_all` for imageio-ffmpeg and edge-tts plus pywebview/pythonnet platform imports, Pocketsphinx models and non-Windows FLAC binaries stripped. The FLAC `get_flac_data` monkey-patch in `voice.py` is required for packaged builds (`[WinError 50]`) â€” do not remove it. Add `app_index.py` (and any new native-importing module) to both the `datas` list and `hiddenimports` when extending.
+Output: `dist/s1lf1/s1lf1.exe` (one-folder bundle). The whole folder is the app " run it in place, and ship the folder, never the exe alone. Spec highlights: hidden imports for pywin32/pyttsx3 drivers, `collect_all` for imageio-ffmpeg and edge-tts plus pywebview/pythonnet platform imports, Pocketsphinx models and non-Windows FLAC binaries stripped. The FLAC `get_flac_data` monkey-patch in `voice.py` is required for packaged builds (`[WinError 50]`) " do not remove it. Add `app_index.py` (and any new native-importing module) to both the `datas` list and `hiddenimports` when extending.
 
 ## Troubleshooting
 

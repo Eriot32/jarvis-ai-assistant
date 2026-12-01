@@ -1,4 +1,4 @@
-﻿# 02 â€” Transparent Floating Elf Companion & Hidden Interactive Dock
+﻿# 02 " Transparent Floating Elf Companion & Hidden Interactive Dock
 
 **Status:** Selesai & sudah ter-merge di `develop` (baseline `0c1117a`)
 
@@ -21,11 +21,11 @@ Fitur utama:
 
 ## 2. File Utama yang Terlibat
 
-- `vtuber-assets/while-silent.webm` & `vtuber-assets/while-talking-or-answering.webm` â€” Aset video VP9 alpha.
-- `s1lf1/ui/webview_app.py` â€” `_open_floating_window()` dan `_apply_transparent_window_style(win)` yang dijalankan pada `win.events.loaded`.
-- `frontend/floating.html` & `frontend/src/floating.ts` â€” Stage karakter transparan, hidden 3-icon dock, dan compact chat popover.
-- `frontend/src/styles.css` â€” Styling `.companion-stage`, `.companion-video`, `.companion-dock`, `.companion-chat-popover` (tanpa wide `drop-shadow` yang bisa menimbulkan halo).
-- `s1lf1.spec` â€” Memastikan aset `.webm` ikut terpaket di PyInstaller.
+- `vtuber-assets/while-silent.webm` & `vtuber-assets/while-talking-or-answering.webm` " Aset video VP9 alpha.
+- `s1lf1/ui/webview_app.py` " `_open_floating_window()` dan `_apply_transparent_window_style(win)` yang dijalankan pada `win.events.loaded`.
+- `frontend/floating.html` & `frontend/src/floating.ts` " Stage karakter transparan, hidden 3-icon dock, dan compact chat popover.
+- `frontend/src/styles.css` " Styling `.companion-stage`, `.companion-video`, `.companion-dock`, `.companion-chat-popover` (tanpa wide `drop-shadow` yang bisa menimbulkan halo).
+- `s1lf1.spec` " Memastikan aset `.webm` ikut terpaket di PyInstaller.
 
 ---
 
@@ -33,7 +33,7 @@ Fitur utama:
 
 Pada `pywebview 6.2.1` (WinForms + EdgeChromium):
 1. **Masalah awal:** `transparent=True` mengatur `WebView2.DefaultBackgroundColor = Color.Transparent`, tetapi membiarkan `Form.BackColor = SystemColors.Control` (`#F0F0F0`) dan DWM Mica backdrop aktif, sehingga muncul kotak abu-abu.
-2. **Masalah kedua (`TransparencyKey`):** Mengatur `Form.TransparencyKey = #010203` menghilangkan kotak abu-abu, tetapi hit-tester Windows `LWA_COLORKEY` membaca permukaan GDI WinForms (yang seluruhnya `#010203`), bukan permukaan DirectComposition WebView2 â€” akibatnya `WindowFromPoint` mengembalikan `0` dan karakter tidak bisa diklik/digeser.
+2. **Masalah kedua (`TransparencyKey`):** Mengatur `Form.TransparencyKey = #010203` menghilangkan kotak abu-abu, tetapi hit-tester Windows `LWA_COLORKEY` membaca permukaan GDI WinForms (yang seluruhnya `#010203`), bukan permukaan DirectComposition WebView2 " akibatnya `WindowFromPoint` mengembalikan `0` dan karakter tidak bisa diklik/digeser.
 3. **Solusi final (`_apply_transparent_window_style`):**
    - `form.TransparencyKey = Color.Empty` dan `form.BackColor = Color.Black`
    - `wv.DefaultBackgroundColor = Color.Transparent`

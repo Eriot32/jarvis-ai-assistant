@@ -1,4 +1,4 @@
-﻿# Phase 5 / Task 1 â€” Full System Reliability Audit
+﻿# Phase 5 / Task 1 " Full System Reliability Audit
 
 **Date:** 2026-11-29
 **Branch:** `feat/ui-update`
@@ -89,7 +89,7 @@
 
 ---
 
-## 7. Ranked Recommendations (P0â€“P3)
+## 7. Ranked Recommendations (P0"P3)
 
 | Priority | Item | Location | Recommended Fix |
 |---|---|---|---|

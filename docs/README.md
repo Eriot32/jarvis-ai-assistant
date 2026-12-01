@@ -1,4 +1,4 @@
-﻿# S1LF1 â€” Dokumentasi Update UI/UX & Fitur
+﻿# S1LF1 " Dokumentasi Update UI/UX & Fitur
 
 Folder ini menyimpan seluruh laporan perubahan UI/UX dan fitur S1LF1 secara terpisah per fase/prompt, plus satu file konteks utama untuk mempermudah pengembangan lanjutan atau prompting ke AI lain.
 
@@ -6,7 +6,7 @@ Folder ini menyimpan seluruh laporan perubahan UI/UX dan fitur S1LF1 secara terp
 
 | File | Kegunaan |
 |---|---|
-| [`CONTEXT.md`](./CONTEXT.md) | **Master Context Project** â€” ringkasan arsitektur, struktur folder, kontrak JSâ†”Python bridge, storage, aturan kerja, dan perintah build/test. Siap dipakai untuk onboarding cepat atau ditempel ke prompt AI lain. |
+| [`CONTEXT.md`](./CONTEXT.md) | **Master Context Project** " ringkasan arsitektur, struktur folder, kontrak JSâ†”Python bridge, storage, aturan kerja, dan perintah build/test. Siap dipakai untuk onboarding cepat atau ditempel ke prompt AI lain. |
 
 ## Daftar Laporan Fitur (Kronologis)
 

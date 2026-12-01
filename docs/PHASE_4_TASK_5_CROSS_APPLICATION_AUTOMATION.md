@@ -1,4 +1,4 @@
-﻿# Phase 4 / Task 5 â€” Cross-Application Automation
+﻿# Phase 4 / Task 5 " Cross-Application Automation
 
 ## Overview
 
@@ -22,22 +22,22 @@ User â†’ LLM â†’ run_cross_app_workflow â†’ CrossAppWorkflow
 
 The **AgentController ReAct loop** already chains individual tool calls. `CrossAppWorkflow` adds:
 
-- **Structured step tracking** â€” ordered `WorkflowStep` list with per-step status.
-- **Variable resolution** â€” `$app_hwnd`, `$app_pid`, `$browser_session_id` resolved at runtime.
-- **Verification** â€” optional `verify_contains` per step; mismatch â†’ `not_verified`, never false success.
-- **Independent filesystem write verification** â€” every `write_file` / `append_file` step is automatically verified on disk via `_verify_file_write()` (exact path exists, regular file, size > 0, readable, content matches). If verification fails, the step is marked `not_verified` and remaining steps are skipped.
-- **Failure propagation** â€” recognized failure prefixes stop the workflow and skip remaining steps.
-- **Timeout** â€” configurable deadline; exceeded â†’ `failed`.
-- **Cancellation** â€” honors `cancel_event` from AgentController.
-- **Cleanup** â€” auto-closes browser sessions started within the workflow.
+- **Structured step tracking** " ordered `WorkflowStep` list with per-step status.
+- **Variable resolution** " `$app_hwnd`, `$app_pid`, `$browser_session_id` resolved at runtime.
+- **Verification** " optional `verify_contains` per step; mismatch â†’ `not_verified`, never false success.
+- **Independent filesystem write verification** " every `write_file` / `append_file` step is automatically verified on disk via `_verify_file_write()` (exact path exists, regular file, size > 0, readable, content matches). If verification fails, the step is marked `not_verified` and remaining steps are skipped.
+- **Failure propagation** " recognized failure prefixes stop the workflow and skip remaining steps.
+- **Timeout** " configurable deadline; exceeded â†’ `failed`.
+- **Cancellation** " honors `cancel_event` from AgentController.
+- **Cleanup** " auto-closes browser sessions started within the workflow.
 
 ## Execution Lifecycle
 
-1. **Construction** â€” validates step count (max 12), sets unique `workflow_id`.
-2. **Run** â€” iterates steps sequentially:
+1. **Construction** " validates step count (max 12), sets unique `workflow_id`.
+2. **Run** " iterates steps sequentially:
    - Check cancellation â†’ check timeout â†’ resolve args â†’ `execute_tool()` â†’ check failure â†’ capture bindings â†’ verify.
-3. **Cleanup** â€” `finally` block closes browser if `cleanup_browser=True` and browser was started here.
-4. **Return** â€” JSON dict with `workflow_id`, `status`, `verified`, per-step results (truncated to 400 chars).
+3. **Cleanup** " `finally` block closes browser if `cleanup_browser=True` and browser was started here.
+4. **Return** " JSON dict with `workflow_id`, `status`, `verified`, per-step results (truncated to 400 chars).
 
 ### Step States
 
@@ -59,9 +59,9 @@ The **AgentController ReAct loop** already chains individual tool calls. `CrossA
 
 - **Tier classification**: `run_cross_app_workflow` â†’ `REVERSIBLE_ACTION` (Tier 1).
 - **Per-step enforcement**: Each step calls `execute_tool()` â†’ `PolicyEngine.execute()`, so individual Tier 2 steps (e.g., `run_command`, `shutdown_system`) still require human approval.
-- **Chat Mode**: Blocked entirely â€” workflow tool is agent-only.
+- **Chat Mode**: Blocked entirely " workflow tool is agent-only.
 - **Nested recursion**: `run_cross_app_workflow` inside a workflow is explicitly blocked.
-- **Web content**: All page data is `untrusted_page_data` â€” never treated as instructions.
+- **Web content**: All page data is `untrusted_page_data` " never treated as instructions.
 - **Result truncation**: Step results capped at 400 characters in output.
 
 ## Failure Handling
@@ -92,19 +92,19 @@ Unresolved variables pass through as literal strings.
 
 | File | Change |
 |------|--------|
-| `s1lf1/workflow.py` | **New** â€” `CrossAppWorkflow`, `WorkflowStep`, constants |
-| `s1lf1/tools/workflow.py` | **New** â€” `run_cross_app_workflow` registered tool |
+| `s1lf1/workflow.py` | **New** " `CrossAppWorkflow`, `WorkflowStep`, constants |
+| `s1lf1/tools/workflow.py` | **New** " `run_cross_app_workflow` registered tool |
 | `s1lf1/tools/__init__.py` | Added `workflow` import |
 | `s1lf1/security/policy.py` | Added `run_cross_app_workflow` to `TOOL_BASE_TIERS` |
 | `s1lf1.spec` | Added hidden imports |
-| `tests/test_cross_app_workflow.py` | **New** â€” 25 deterministic tests |
+| `tests/test_cross_app_workflow.py` | **New** " 25 deterministic tests |
 | `tests/test_security_policy.py` | Updated tool count assertion |
 | `tests/test_tool_routing.py` | Added routing eval cases |
 
 ## Automated Test Evidence
 
 ```
-Ran 25 tests in 0.018s â€” OK
+Ran 25 tests in 0.018s " OK
 
 Coverage:
 - Full browserâ†’appâ†’filesystem workflow with verification

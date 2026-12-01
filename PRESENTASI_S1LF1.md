@@ -1,4 +1,4 @@
-﻿# S1LF1 â€” Presentasi Deck
+﻿# S1LF1 " Presentasi Deck
 
 **Just A Rather Very Intelligent System**: Asisten AI Pribadi berbasis suara untuk Windows  
 Versi: 1.1.0 | Bahasa: Indonesia (istilah teknis dalam bahasa aslinya)
@@ -33,7 +33,7 @@ Semua dapat dilakukan melalui perintah suara atau antarmuka desktop.
 
 Tujuan utama S1LF1 adalah menjadi asisten desktop pribadi yang memungkinkan pengguna mengontrol komputer Windows melalui perintah bahasa alami (suara atau ketik), tanpa perlu mencari menu atau mengetik perintah kompleks secara manual.
 
-Dengan 55 *tool* terintegrasi, pengguna dapat mengotomatiskan tugas sehari-hari seperti meluncurkan aplikasi, mengelola berkas, mengatur pengingat, mencari web, dan mengontrol sistem â€” sekaligus menjaga keamanan dengan menyimpan *API key* di **Windows Credential Manager**, tidak pernah disimpan sebagai teks biasa (*plaintext*) atau di-*hardcode* dalam kode.
+Dengan 55 *tool* terintegrasi, pengguna dapat mengotomatiskan tugas sehari-hari seperti meluncurkan aplikasi, mengelola berkas, mengatur pengingat, mencari web, dan mengontrol sistem " sekaligus menjaga keamanan dengan menyimpan *API key* di **Windows Credential Manager**, tidak pernah disimpan sebagai teks biasa (*plaintext*) atau di-*hardcode* dalam kode.
 
 ---
 
@@ -59,37 +59,37 @@ Aplikasi ini dilengkapi dengan 55 *tool* yang terkelompok dalam beberapa kategor
 ### Tech Stack
 
 **Backend (Python 3.14):**
-- `pywebview` â€” shell desktop UI (WebView2 / EdgeChromium)
-- `openai`, `google-genai`, `groq`, `openrouter` â€” adapter LLM multi-provider
-- `edge-tts`, `pyttsx3` â€” Text-to-Speech (neural + offline SAPI5 fallback)
-- `SpeechRecognition` â€” Speech-to-Text (menggunakan Google Web Speech endpoint langsung)
-- `pywin32`, `psutil`, `pyperclip` â€” Windows API, proses, dan clipboard
-- `playwright` â€” otomatisasi browser
-- `trafilatura` â€” ekstraksi teks halaman web
-- `Pillow`, `sounddevice`, `numpy`, `imageio-ffmpeg` â€” gambar, audio, dan media
+- `pywebview` " shell desktop UI (WebView2 / EdgeChromium)
+- `openai`, `google-genai`, `groq`, `openrouter` " adapter LLM multi-provider
+- `edge-tts`, `pyttsx3` " Text-to-Speech (neural + offline SAPI5 fallback)
+- `SpeechRecognition` " Speech-to-Text (menggunakan Google Web Speech endpoint langsung)
+- `pywin32`, `psutil`, `pyperclip` " Windows API, proses, dan clipboard
+- `playwright` " otomatisasi browser
+- `trafilatura` " ekstraksi teks halaman web
+- `Pillow`, `sounddevice`, `numpy`, `imageio-ffmpeg` " gambar, audio, dan media
 
 **Frontend (TypeScript + Vite):**
-- `Vite` â€” build tool
-- `TypeScript` â€” bahasa pemrograman
-- `Tailwind CSS` â€” styling
-- `marked`, `highlight.js`, `KaTeX` â€” rendering markdown, kode, dan LaTeX
-- `dompurify` â€” sanitasi HTML
+- `Vite` " build tool
+- `TypeScript` " bahasa pemrograman
+- `Tailwind CSS` " styling
+- `marked`, `highlight.js`, `KaTeX` " rendering markdown, kode, dan LaTeX
+- `dompurify` " sanitasi HTML
 
 **Build & Distribusi:**
-- `PyInstaller` â€” bundling executable
-- `Inno Setup 6` â€” installer Windows
+- `PyInstaller` " bundling executable
+- `Inno Setup 6` " installer Windows
 
 ### Alur dari User Prompt sampai Response
 
-1. **Input** â€” User mengetik atau mengucapkan perintah di antarmuka desktop (WebView2). Suara ditangkap melalui mikrofon dengan deteksi *wake word*, lalu ditranskripsi via *Speech-to-Text* (Google Web Speech, bahasa Indonesia prioritas).
-2. **Bridge** â€” Pesan dikirim dari frontend ke Python melalui *PyWebView JavaScript bridge* (`S1LF1BridgeAPI`).
-3. **AgentController** â€” Menerima task dan menjalankan loop terbatas: **Plan â†’ Execute â†’ Observe â†’ Evaluate â†’ Continue**, dengan batas maksimal 10 iterasi (konfigurable).
-4. **System Prompt** â€” `S1LF1Agent` membangun *system prompt* yang berisi persona, waktu lokal saat ini, bahasa balasan, dan status gate keamanan (live).
-5. **LLM Call** â€” Controller memanggil *LLM provider* (OpenAI-compatible endpoint) dengan 55 definisi fungsi (*tools*). Model memutuskan apakah perlu memanggil *tool* atau menjawab langsung.
-6. **Tool Execution** â€” Jika model memanggil *tool*, eksekusi melewati `execute_tool()` di registry yang menindaklanjuti *Policy Engine*. *Tool* tier-2 mengikuti pengaturan persetujuan (*ask* = dialog konfirmasi, *allow* = jalankan langsung, *deny* = blokir).
-7. **Hasil Tool** â€” Hasil eksekusi dikembalikan ke model sebagai *tool result*, dan loop berlanjut sampai task selesai atau mencapai batas iterasi.
-8. **Respons Akhir** â€” Teks respons dikirim kembali ke frontend via bridge. Jika diaktifkan, dibaca nyaring melalui **TTS** (edge-tts neural voice: `id-ID-GadisNeural` untuk Indonesia, `en-US-JennyNeural` untuk Inggris, dengan fallback SAPI5 offline). Mikrofon dijeda selama bicara agar asisten tidak mendengar dirinya sendiri.
-9. **Penyimpanan** â€” Percakapan dan catatan disimpan di database SQLite (`S1LF1_memory.db`) dalam folder `data/`.
+1. **Input** " User mengetik atau mengucapkan perintah di antarmuka desktop (WebView2). Suara ditangkap melalui mikrofon dengan deteksi *wake word*, lalu ditranskripsi via *Speech-to-Text* (Google Web Speech, bahasa Indonesia prioritas).
+2. **Bridge** " Pesan dikirim dari frontend ke Python melalui *PyWebView JavaScript bridge* (`S1LF1BridgeAPI`).
+3. **AgentController** " Menerima task dan menjalankan loop terbatas: **Plan â†’ Execute â†’ Observe â†’ Evaluate â†’ Continue**, dengan batas maksimal 10 iterasi (konfigurable).
+4. **System Prompt** " `S1LF1Agent` membangun *system prompt* yang berisi persona, waktu lokal saat ini, bahasa balasan, dan status gate keamanan (live).
+5. **LLM Call** " Controller memanggil *LLM provider* (OpenAI-compatible endpoint) dengan 55 definisi fungsi (*tools*). Model memutuskan apakah perlu memanggil *tool* atau menjawab langsung.
+6. **Tool Execution** " Jika model memanggil *tool*, eksekusi melewati `execute_tool()` di registry yang menindaklanjuti *Policy Engine*. *Tool* tier-2 mengikuti pengaturan persetujuan (*ask* = dialog konfirmasi, *allow* = jalankan langsung, *deny* = blokir).
+7. **Hasil Tool** " Hasil eksekusi dikembalikan ke model sebagai *tool result*, dan loop berlanjut sampai task selesai atau mencapai batas iterasi.
+8. **Respons Akhir** " Teks respons dikirim kembali ke frontend via bridge. Jika diaktifkan, dibaca nyaring melalui **TTS** (edge-tts neural voice: `id-ID-GadisNeural` untuk Indonesia, `en-US-JennyNeural` untuk Inggris, dengan fallback SAPI5 offline). Mikrofon dijeda selama bicara agar asisten tidak mendengar dirinya sendiri.
+9. **Penyimpanan** " Percakapan dan catatan disimpan di database SQLite (`S1LF1_memory.db`) dalam folder `data/`.
 
 ---
 
@@ -98,14 +98,14 @@ Aplikasi ini dilengkapi dengan 55 *tool* yang terkelompok dalam beberapa kategor
 - **55 *tool* terintegrasi** untuk otomatisasi desktop Windows yang luas (aplikasi, berkas, sistem, browser, UI automation, reminder, dll.)
 - **6-tier app resolver** untuk meluncurkan aplikasi secara pintar (katalog, disk index, Start Menu, registry, sistem bawaan, shell fallback)
 - **Sistem persetujuan tier-2** (*ask / allow / deny*) melindungi *tool* berbahaya dari eksekusi tidak disengaja
-- **Keamanan kredensial** â€” *API key* disimpan di **Windows Credential Manager**, tidak pernah di-*hardcode* atau disimpan sebagai teks biasa
-- **Dukungan multi-provider LLM** â€” OpenAI, Gemini, Groq, OpenRouter, dan endpoint OpenAI-compatible lainnya
-- **Prioritas bahasa Indonesia** â€” STT mencoba `id-ID` terlebih dahulu, TTS menggunakan suara neural Indonesia (`id-ID-GadisNeural`)
+- **Keamanan kredensial** " *API key* disimpan di **Windows Credential Manager**, tidak pernah di-*hardcode* atau disimpan sebagai teks biasa
+- **Dukungan multi-provider LLM** " OpenAI, Gemini, Groq, OpenRouter, dan endpoint OpenAI-compatible lainnya
+- **Prioritas bahasa Indonesia** " STT mencoba `id-ID` terlebih dahulu, TTS menggunakan suara neural Indonesia (`id-ID-GadisNeural`)
 - **Voice-first** dengan *wake word detection* dan mode push-to-talk
-- **Antarmuka modern** â€” transparent/frosted glass UI, avatar, *radial audio visualizer*, dan *status badge* real-time (Thinking, Waiting for model, Executing, Task completed/failed)
+- **Antarmuka modern** " transparent/frosted glass UI, avatar, *radial audio visualizer*, dan *status badge* real-time (Thinking, Waiting for model, Executing, Task completed/failed)
 - **Tombol Stop** untuk membatalkan eksekusi yang sedang berlangsung
 - **Bekerja offline** untuk *tool* non-jaringan (SAPI5 TTS sebagai fallback ketika edge-tts tidak tersedia)
-- **Portable** â€” distribusi sebagai zip atau installer, tidak perlu Python terinstall, semua state ada di folder `data/`
+- **Portable** " distribusi sebagai zip atau installer, tidak perlu Python terinstall, semua state ada di folder `data/`
 - **Riwayat percakapan persisten** di SQLite, tersimpan antar sesi
 
 ---

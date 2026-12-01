@@ -43,7 +43,7 @@ const nextId = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
 function deriveTitle(text: string): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return 'New conversation';
-  return clean.length <= 48 ? clean : `${clean.slice(0, 47).trimEnd()}â€¦`;
+  return clean.length <= 48 ? clean : `${clean.slice(0, 47).trimEnd()}...`;
 }
 
 /**
@@ -443,7 +443,7 @@ export class MockBackend implements Backend {
     this.status('LISTENING_COMMAND');
     await wait(1000);
     this.status(this.restingStatus());
-    return { ok: true, message: 'Microphone OK â€” peak level 62% (mock).' };
+    return { ok: true, message: 'Microphone OK " peak level 62% (mock).' };
   }
 
   async setSpeaker(name: string): Promise<OpResult> {

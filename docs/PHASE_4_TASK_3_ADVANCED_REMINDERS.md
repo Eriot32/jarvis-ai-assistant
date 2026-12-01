@@ -27,7 +27,7 @@ Stored inside `data/S1LF1_memory.db` (`WAL` journal mode, `busy_timeout=5000`, t
   - Recurring reminders overdue across downtime/sleep advance `next_due_ts` strictly past `now` in one calculation (`compute_next_occurrence`), preventing notification storms on resume.
 
 ## 5. Windows Notifications & Voice Announcements
-- **`WindowsBalloonNotifier`:** Uses pure Win32 `win32gui.Shell_NotifyIcon` (`NIM_ADD` / `NIM_MODIFY` with `NIF_INFO`) on a lightweight hidden Win32 window â€” zero PowerShell/shell execution, non-blocking even when S1LF1 is minimized or hidden, and records truthful `accepted` (`accepted_by_shell_notify_icon`) vs `failed` outcomes in `reminder_deliveries`.
+- **`WindowsBalloonNotifier`:** Uses pure Win32 `win32gui.Shell_NotifyIcon` (`NIM_ADD` / `NIM_MODIFY` with `NIF_INFO`) on a lightweight hidden Win32 window " zero PowerShell/shell execution, non-blocking even when S1LF1 is minimized or hidden, and records truthful `accepted` (`accepted_by_shell_notify_icon`) vs `failed` outcomes in `reminder_deliveries`.
 - **Voice Announcements (`S1LF1WebviewApp._speak_reminder_serialized`):** Serialized via `ReminderScheduler._voice_lock` + speaker busy-wait so simultaneous reminders never overlap active speech, independent of microphone mute/activity, respecting `--no-voice` / `voice_enabled`, and recording `skipped_disabled` or `failed` cleanly if TTS is off or unavailable.
 
 ## 6. Registered Tools & Security Classifications (53 Total Tools)
@@ -43,8 +43,8 @@ Stored inside `data/S1LF1_memory.db` (`WAL` journal mode, `busy_timeout=5000`, t
 - Ambiguous `query` matches return candidate lists (`AMBIGUOUS: ...`) instead of guessing; Chat Mode blocks tool execution while Agent Mode enforces `PolicyEngine` + `AuditLogger`.
 
 ## 7. Modified & Added Files
-- `s1lf1/reminders.py` (new â€” persistent SQLite store, natural-language parser, `ReminderScheduler`, `WindowsBalloonNotifier` with `Shell_NotifyIcon` + non-blocking `MessageBoxTimeoutW` fallback, and reentrant `_SINGLETON_LOCK = threading.RLock()`)
-- `s1lf1/tools/reminders.py` (new â€” 7 persistent reminder tools)
+- `s1lf1/reminders.py` (new " persistent SQLite store, natural-language parser, `ReminderScheduler`, `WindowsBalloonNotifier` with `Shell_NotifyIcon` + non-blocking `MessageBoxTimeoutW` fallback, and reentrant `_SINGLETON_LOCK = threading.RLock()`)
+- `s1lf1/tools/reminders.py` (new " 7 persistent reminder tools)
 - `s1lf1/tools/system.py` (scoped legacy `set_reminder` description to brief ephemeral countdown timers so natural-language reminders route to `create_reminder`)
 - `s1lf1/tools/registry.py` (added safe `Tool dispatch started` / `Tool execution completed` / `Tool execution failed` logging)
 - `s1lf1/agent_controller.py` (downgraded duplicate per-turn system-prompt log from `INFO` to `DEBUG`)
@@ -53,7 +53,7 @@ Stored inside `data/S1LF1_memory.db` (`WAL` journal mode, `busy_timeout=5000`, t
 - `s1lf1/security/policy.py`
 - `s1lf1/ui/webview_app.py`
 - `s1lf1.spec`
-- `tests/test_reminders.py` (new â€” 6 test suites including `SingletonDeadlockRegressionTests`)
+- `tests/test_reminders.py` (new " 6 test suites including `SingletonDeadlockRegressionTests`)
 - `tests/test_streaming.py` (added `test_openai_compat_stream_complete_raises_on_in_body_error_chunk`)
 - `tests/test_security_policy.py`
 - `tests/test_tool_routing.py`

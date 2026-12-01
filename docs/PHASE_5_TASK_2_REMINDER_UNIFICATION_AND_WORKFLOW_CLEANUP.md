@@ -1,4 +1,4 @@
-﻿# Phase 5 / Task 2 â€” Reminder Unification & Workflow Cleanup
+﻿# Phase 5 / Task 2 " Reminder Unification & Workflow Cleanup
 
 **Date:** 2026-11-30  
 **Branch:** `feat/ui-update`

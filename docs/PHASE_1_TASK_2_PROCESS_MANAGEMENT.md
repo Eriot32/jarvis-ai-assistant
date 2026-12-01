@@ -1,4 +1,4 @@
-﻿# Phase 1 / Task 2 â€” Windows Process Management Reliability
+﻿# Phase 1 / Task 2 " Windows Process Management Reliability
 
 ## 1. Root Cause
 - `manage_process(action="list")` did not support filtering by `target`, pagination (`limit`/`offset`), RSS memory in MB, or executable path (`exe`).

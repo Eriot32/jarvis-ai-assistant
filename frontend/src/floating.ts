@@ -68,7 +68,7 @@ async function boot(): Promise<void> {
     {
       class: 'companion-character pywebview-drag-region',
       type: 'button',
-      'aria-label': 'S1LF1 floating companion â€” click to toggle control dock',
+      'aria-label': 'S1LF1 floating companion " click to toggle control dock',
       'aria-expanded': 'false',
     },
     vIdle,
@@ -224,7 +224,7 @@ async function boot(): Promise<void> {
     const text = popInput.value.trim();
     if (!text) return;
     popInput.value = '';
-    popReply.textContent = 'Thinking, Masterâ€¦';
+    popReply.textContent = 'Thinking, Master...';
     popReply.classList.add('is-pending');
     const res = await backend.sendMessage(text).catch(() => null);
     if (!res?.ok) {
@@ -307,7 +307,7 @@ async function boot(): Promise<void> {
     const lastS1LF1 = [...s.messages].reverse().find((m) => m.role === 's1lf1');
     if (lastS1LF1) {
       if (lastS1LF1.pending && !lastS1LF1.text) {
-        popReply.textContent = 'Preparing responseâ€¦';
+        popReply.textContent = 'Preparing response...';
         popReply.classList.add('is-pending');
       } else {
         popReply.innerHTML = renderMarkdown(lastS1LF1.text);

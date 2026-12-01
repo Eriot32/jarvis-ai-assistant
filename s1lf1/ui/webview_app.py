@@ -932,7 +932,9 @@ class S1LF1WebviewApp:
             'type': 'conversation_loaded',
             'conversationId': conv['id'],
             'messages': [dict(m) for m in loaded_msgs],
-            'view': 'chat' if loaded_msgs else 'home',
+            # Opening an existing conversation always lands in the chat view so
+            # the sidebar list stays consistent: every listed entry is openable.
+            'view': 'chat',
         })
         self._emit_conversations_changed()
         return {'ok': True, 'message': 'Conversation loaded.', 'conversation': conv}

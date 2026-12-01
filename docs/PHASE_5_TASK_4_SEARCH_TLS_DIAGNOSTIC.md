@@ -1,4 +1,4 @@
-﻿# Phase 5 / Task 4 â€” Search Web TLS Diagnostic
+﻿# Phase 5 / Task 4 " Search Web TLS Diagnostic
 
 **Date:** 2026-11-30  
 **Branch:** `feat/ui-update`
@@ -39,7 +39,7 @@
 
 ## 5. Manual Verification Checklist (For User)
 Launch `python3 main.py --no-voice`:
-- **TEST A â€” Search:** Ask S1LF1 to search for official Python asyncio documentation. Confirm whether `search_web` succeeds (if DuckDuckGo remains ISP-blocked without Tavily, it must fail truthfully without claiming task completion).
-- **TEST B â€” Direct Official Documentation:** Ask S1LF1 to navigate directly to `https://docs.python.org/3/library/asyncio.html`, inspect the page, summarize it, save to `C:\Users\surya\OneDrive\Documents\S1LF1Workspace\Phase5_Regression_Report.txt`, verify it exists, and read it back.
+- **TEST A " Search:** Ask S1LF1 to search for official Python asyncio documentation. Confirm whether `search_web` succeeds (if DuckDuckGo remains ISP-blocked without Tavily, it must fail truthfully without claiming task completion).
+- **TEST B " Direct Official Documentation:** Ask S1LF1 to navigate directly to `https://docs.python.org/3/library/asyncio.html`, inspect the page, summarize it, save to `C:\Users\surya\OneDrive\Documents\S1LF1Workspace\Phase5_Regression_Report.txt`, verify it exists, and read it back.
 
 

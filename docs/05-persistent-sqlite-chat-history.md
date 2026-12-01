@@ -1,4 +1,4 @@
-﻿# 05 â€” Persistent Local SQLite Chat History & Sidebar History UI
+﻿# 05 " Persistent Local SQLite Chat History & Sidebar History UI
 
 **Status:** Selesai di branch `feat/flip-transition-glass-appearance`
 
@@ -18,7 +18,7 @@ Fitur utama:
   - Berpindah percakapan atau menekan **New Chat** saat generasi sedang berlangsung akan membatalkan generasi lama secara aman sehingga balasan lama tidak pernah mencemari percakapan yang baru dipilih.
 - **Sidebar History UI:**
   - Tombol **`+ New Chat`** (juga via `Ctrl + K`).
-  - Input **Search chatsâ€¦** (mencari judul & isi pesan, menampilkan potongan kecocokan).
+  - Input **Search chats...** (mencari judul & isi pesan, menampilkan potongan kecocokan).
   - Pengelompokan otomatis: **Pinned**, **Today**, **Yesterday**, **Previous 7 days**, **Earlier**.
   - Menu aksi **`...`** per baris: **Rename** (inline input di baris), **Pin / Unpin**, dan **Delete** (konfirmasi 2 langkah di dalam menu, tanpa `window.confirm`).
   - Empty state rapi saat belum ada percakapan tersimpan.
@@ -27,13 +27,13 @@ Fitur utama:
 
 ## 2. File yang Dibuat / Diubah
 
-- `s1lf1/history/__init__.py` & `s1lf1/history/store.py` *(baru)* â€” `ChatHistoryStore`, `derive_title()`, skema `conversations` + `messages` + `schema_meta`, CRUD lengkap, search, dan `recover_stale_streaming()`.
-- `s1lf1/ui/webview_app.py` â€” Integrasi `ChatHistoryStore` ke `S1LF1WebviewApp`, metode bridge (`create_conversation`, `list_conversations`, `get_conversation`, `rename_conversation`, `pin_conversation`, `delete_conversation`, `search_conversations`), `_sync_agent_context()`, `_cancel_inflight_for_switch()`, serta event `conversations` & `conversation_loaded`.
-- `frontend/src/components/sidebar.ts` â€” Menambahkan `+ New Chat`, `Search chatsâ€¦`, daftar History terkelompok per tanggal, inline Rename, Pin/Unpin, Delete 2-step, dan empty state sambil mempertahankan section **Controls** di bagian bawah.
-- `frontend/src/styles.css` â€” Styling `.rail-new-chat`, `.rail-history`, `.history-search`, `.history-row`, `.history-menu`, `.history-rename-input`, serta responsive collapse di `800Ã—600`.
-- `frontend/src/dom.ts`, `types.ts`, `state/store.ts`, `state/bind-backend.ts`, `services/pywebview-backend.ts`, `services/mock-backend.ts`, `main.ts` â€” Icon baru (`plus`, `search`, `pin`, `trash`, `edit`, `moreHorizontal`), tipe & event History, dan persistensi `localStorage` di `MockBackend` untuk QA browser.
-- `tests/test_chat_history.py` *(baru)* â€” 4 unit test SQLite repository (auto-title, reopen persistence, rename/pin/search/delete cascade, streaming crash recovery).
-- `tests/test_webview_bridge.py` â€” Menambahkan `test_chat_history_crud_and_conversation_isolation` dan isolasi DB sementara di `setUp()`.
+- `s1lf1/history/__init__.py` & `s1lf1/history/store.py` *(baru)* " `ChatHistoryStore`, `derive_title()`, skema `conversations` + `messages` + `schema_meta`, CRUD lengkap, search, dan `recover_stale_streaming()`.
+- `s1lf1/ui/webview_app.py` " Integrasi `ChatHistoryStore` ke `S1LF1WebviewApp`, metode bridge (`create_conversation`, `list_conversations`, `get_conversation`, `rename_conversation`, `pin_conversation`, `delete_conversation`, `search_conversations`), `_sync_agent_context()`, `_cancel_inflight_for_switch()`, serta event `conversations` & `conversation_loaded`.
+- `frontend/src/components/sidebar.ts` " Menambahkan `+ New Chat`, `Search chats...`, daftar History terkelompok per tanggal, inline Rename, Pin/Unpin, Delete 2-step, dan empty state sambil mempertahankan section **Controls** di bagian bawah.
+- `frontend/src/styles.css` " Styling `.rail-new-chat`, `.rail-history`, `.history-search`, `.history-row`, `.history-menu`, `.history-rename-input`, serta responsive collapse di `800Ã—600`.
+- `frontend/src/dom.ts`, `types.ts`, `state/store.ts`, `state/bind-backend.ts`, `services/pywebview-backend.ts`, `services/mock-backend.ts`, `main.ts` " Icon baru (`plus`, `search`, `pin`, `trash`, `edit`, `moreHorizontal`), tipe & event History, dan persistensi `localStorage` di `MockBackend` untuk QA browser.
+- `tests/test_chat_history.py` *(baru)* " 4 unit test SQLite repository (auto-title, reopen persistence, rename/pin/search/delete cascade, streaming crash recovery).
+- `tests/test_webview_bridge.py` " Menambahkan `test_chat_history_crud_and_conversation_isolation` dan isolasi DB sementara di `setUp()`.
 
 ---
 

@@ -1,4 +1,4 @@
-﻿# Phase 2 / Task 1 â€” Filesystem Reliability & Intelligent File Management
+﻿# Phase 2 / Task 1 " Filesystem Reliability & Intelligent File Management
 
 ## 1. Original Confirmed Defects
 - `read_file` and `edit_file` hardcoded `encoding='utf-8', errors='replace'`, silently corrupting UTF-16 / Windows-1252 files and treating binary files as text.

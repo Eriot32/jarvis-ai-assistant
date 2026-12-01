@@ -1,4 +1,4 @@
-﻿# Phase 3 / Task 1 â€” End-to-End Chat & Agent Mode Enforcement
+﻿# Phase 3 / Task 1 " End-to-End Chat & Agent Mode Enforcement
 
 ## 1. Original Behavior & Root Cause
 - `frontend/src/components/composer.ts` and `frontend/src/services/pywebview-backend.ts` did not pass `store.get().mode` to `send_message`, and `S1LF1BridgeAPI.send_message` / `S1LF1WebviewApp.send_message` / `Agent.process` did not accept or validate `mode`.

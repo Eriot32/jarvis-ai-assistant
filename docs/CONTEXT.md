@@ -1,4 +1,4 @@
-﻿# S1LF1 â€” Master Project Context
+﻿# S1LF1 " Master Project Context
 
 Dokumen ini adalah ringkasan teknis lengkap proyek **S1LF1** (Windows Desktop AI Assistant). Kamu bisa langsung melampirkan atau menyalin file ini saat melanjutkan coding atau memberi prompt ke AI lain agar konteksnya langsung akurat tanpa perlu scan ulang dari nol.
 
@@ -100,7 +100,7 @@ Frontend berkomunikasi dengan Python melalui `window.pywebview.api.<method>()`, 
 ## 4. Aturan Arsitektur Penting (Jangan Dilanggar Saat Prompt ke AI Lain)
 
 1. **Jangan ganti arsitektur PyWebView** dan jangan kembalikan CustomTkinter (sudah dihapus di `0c1117a`).
-2. **Jangan duplikasi backend AI / pipeline voice** â€” main dashboard dan floating companion berbagi 1 instance `S1LF1WebviewApp` & `S1LF1Agent`.
+2. **Jangan duplikasi backend AI / pipeline voice** " main dashboard dan floating companion berbagi 1 instance `S1LF1WebviewApp` & `S1LF1Agent`.
 3. **Transparansi Windows:**
    - **Floating Companion** memakai `DwmExtendFrameIntoClientArea(-1, -1, -1, -1)` + `Form.BackColor = Color.Black` + `DWMSBT_NONE` + `DWMWCP_DONOTROUND` + `DWMWA_COLOR_NONE` (JANGAN pakai `Form.TransparencyKey` karena membuat WebView2 menjadi click-through / tidak bisa diklik atau di-drag).
    - **Main Window** memakai `DWMWA_SYSTEMBACKDROP_TYPE` (`DWMSBT_NONE` / `DWMSBT_TRANSIENTWINDOW` Acrylic) + CSS translucent layer terpisah dari teks/kontrol foreground.

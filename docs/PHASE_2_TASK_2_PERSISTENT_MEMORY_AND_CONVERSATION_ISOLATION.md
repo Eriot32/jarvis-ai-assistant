@@ -1,4 +1,4 @@
-﻿# Phase 2 / Task 2 â€” Persistent Memory & Conversation Isolation
+﻿# Phase 2 / Task 2 " Persistent Memory & Conversation Isolation
 
 ## 1. Existing Architecture & Verified Problems
 - `s1lf1/memory.py` (`Memory.get_note`) previously used exact, case-sensitive `WHERE key = ?`, failing on `"wifi password"` when stored as `"WiFi Password"`, and had no keyword/partial search.

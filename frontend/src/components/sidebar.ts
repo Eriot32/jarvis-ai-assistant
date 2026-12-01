@@ -100,7 +100,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
   const searchInput = h('input', {
     class: 'history-search-input',
     type: 'search',
-    placeholder: 'Search chatsâ€¦',
+    placeholder: 'Search chats...',
     'aria-label': 'Search chat history',
     autocomplete: 'off',
   });
@@ -333,7 +333,21 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
             closeMenus();
             setHistoryDrawerOpen(false);
             const res = await backend.getConversation(c.id).catch(() => null);
-            if (!res?.ok) toast(res?.message ?? 'Could not open conversation.', 'error');
+            if (!res?.ok) {
+              const msg = res?.message ?? 'Could not open conversation.';
+              toast(msg, 'error');
+              // Drop stale/ghost entries so the sidebar list stays consistent:
+              // every remaining entry is openable.
+              if (c.id) {
+                store.set({
+                  conversations: store
+                    .get()
+                    .conversations.filter((x) => x.id !== c.id),
+                });
+                renderHistory();
+              }
+              return;
+            }
           });
 
           const moreBtn = h(
@@ -492,7 +506,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
       role: 'switch',
       'aria-checked': 'true',
       'aria-label': 'Voice Assistant',
-      title: 'Voice Assistant is ON â€” click to disable microphone listening and spoken TTS replies',
+      title: 'Voice Assistant is ON " click to disable microphone listening and spoken TTS replies',
     },
     h('span', { class: 'rail-icon' }, icon('wave', 'size-4')),
     h('span', { class: 'rail-label' }, 'Voice Assistant'),
@@ -598,8 +612,8 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
     btnVoice.classList.toggle('is-off', !voiceOn);
     btnVoice.setAttribute('aria-checked', String(voiceOn));
     btnVoice.title = voiceOn
-      ? 'Voice Assistant is ON â€” click to disable microphone listening and spoken TTS replies'
-      : 'Voice Assistant is OFF â€” click to enable microphone listening and spoken TTS replies';
+      ? 'Voice Assistant is ON " click to disable microphone listening and spoken TTS replies'
+      : 'Voice Assistant is OFF " click to enable microphone listening and spoken TTS replies';
     voiceStatusPill.textContent = voiceOn ? 'ON' : 'OFF';
 
     const micIcon = btnMic.querySelector('.rail-icon');

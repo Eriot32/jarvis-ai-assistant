@@ -1,12 +1,12 @@
-﻿# S1LF1 â€” Responsive Conversation Layout & Native Window Controls Fix
+﻿# S1LF1 " Responsive Conversation Layout & Native Window Controls Fix
 
 ## 1. Root Cause of the Duplicated Window Control Icons
 
-- **Observed Symptom**: In live Windows 11 desktop screenshots (`1187 Ã— 816` Home view and `2048 Ã— 1099` Conversation view), Minimize (`â€”`), Maximize (`â–¡`), and Close (`Ã—`) each showed two slightly offset overlapping icons.
+- **Observed Symptom**: In live Windows 11 desktop screenshots (`1187 Ã— 816` Home view and `2048 Ã— 1099` Conversation view), Minimize (`"`), Maximize (`â–¡`), and Close (`Ã—`) each showed two slightly offset overlapping icons.
 - **Confirmed Root Cause (Win32 / Windows 11 DWM)**:
   - Frontend DOM inspection confirmed there is only **one** `.win-controls` group with **3** `[data-win-action]` elements and **3** `<svg>` icons (no duplicate DOM mounting, no duplicated SVG paths, and no CSS pseudo-elements).
-  - Live Win32/DWM probing (`DwmGetWindowAttribute(hwnd, DWMWA_CAPTION_BUTTON_BOUNDS)` + top-right `PrintWindow` pixel capture) proved that because `NativeWindowController.attach()` preserved `WS_SYSMENU` (`0x00080000`) alongside `WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX`, Windows 11 DWM still reserved `DWMWA_CAPTION_BUTTON_BOUNDS = (w - 146, 0, w, 30)` and composite-painted the native Windows 11 Minimize, Maximize, and Close glyphs onto the DWM glass layerâ€”even after `WM_NCCALCSIZE` removed the 31px top title bar and even after calling `SetWindowThemeAttribute(WTA_NONCLIENT, WTNCA_NOSYSMENU)`.
-  - Because `WebView2.DefaultBackgroundColor = Color.Transparent` and the dark-glass header are translucent over the DWM Acrylic backdrop, the DWM-rendered native caption glyphs bled straight through behind our custom HTML `.win-btn` SVG icons, offset by ~4â€“6px vertically.
+  - Live Win32/DWM probing (`DwmGetWindowAttribute(hwnd, DWMWA_CAPTION_BUTTON_BOUNDS)` + top-right `PrintWindow` pixel capture) proved that because `NativeWindowController.attach()` preserved `WS_SYSMENU` (`0x00080000`) alongside `WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX`, Windows 11 DWM still reserved `DWMWA_CAPTION_BUTTON_BOUNDS = (w - 146, 0, w, 30)` and composite-painted the native Windows 11 Minimize, Maximize, and Close glyphs onto the DWM glass layer"even after `WM_NCCALCSIZE` removed the 31px top title bar and even after calling `SetWindowThemeAttribute(WTA_NONCLIENT, WTNCA_NOSYSMENU)`.
+  - Because `WebView2.DefaultBackgroundColor = Color.Transparent` and the dark-glass header are translucent over the DWM Acrylic backdrop, the DWM-rendered native caption glyphs bled straight through behind our custom HTML `.win-btn` SVG icons, offset by ~4"6px vertically.
 
 ## 2. Root Cause of the Conversation Layout Problem
 
@@ -18,10 +18,10 @@
 
 ## 3. Modified Files
 
-- `s1lf1/ui/native_window.py` â€” Added `compute_frameless_style()` (preserves `WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX` while clearing `WS_SYSMENU`) and `_suppress_native_caption_drawing()` (`uxtheme.SetWindowThemeAttribute(WTA_NONCLIENT, WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON | WTNCA_NOSYSMENU | WTNCA_NOMIRRORHELP)`).
-- `frontend/src/styles.css` â€” Unified `.workspace[data-view="chat"] .center-stack` into a shared responsive container (`grid-template-columns: minmax(0, 1fr); max-width: clamp(920px, 82vw, 1120px); margin: 0 auto;`), stretched `.chat-col` and `.composer` identically to `100%` of that container, set `.msg` to `width: fit-content; max-width: min(84%, 780px);`, and tightened `.win-btn > svg` stroke sizing and alignment (`14Ã—14px`, `stroke-width: 1.65`).
-- `frontend/src/components/chat-view.ts` â€” Fixed auto-scroll so new/streaming messages only scroll to the bottom when the user is already near the bottom (`stick || pinnedBottom || convSwitched`), preserving scroll position when reading older messages.
-- `tests/test_webview_bridge.py` â€” Added `compute_frameless_style()` assertions verifying `WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX` preservation and `WS_SYSMENU` removal.
+- `s1lf1/ui/native_window.py` " Added `compute_frameless_style()` (preserves `WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX` while clearing `WS_SYSMENU`) and `_suppress_native_caption_drawing()` (`uxtheme.SetWindowThemeAttribute(WTA_NONCLIENT, WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON | WTNCA_NOSYSMENU | WTNCA_NOMIRRORHELP)`).
+- `frontend/src/styles.css` " Unified `.workspace[data-view="chat"] .center-stack` into a shared responsive container (`grid-template-columns: minmax(0, 1fr); max-width: clamp(920px, 82vw, 1120px); margin: 0 auto;`), stretched `.chat-col` and `.composer` identically to `100%` of that container, set `.msg` to `width: fit-content; max-width: min(84%, 780px);`, and tightened `.win-btn > svg` stroke sizing and alignment (`14Ã—14px`, `stroke-width: 1.65`).
+- `frontend/src/components/chat-view.ts` " Fixed auto-scroll so new/streaming messages only scroll to the bottom when the user is already near the bottom (`stick || pinnedBottom || convSwitched`), preserving scroll position when reading older messages.
+- `tests/test_webview_bridge.py` " Added `compute_frameless_style()` assertions verifying `WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX` preservation and `WS_SYSMENU` removal.
 
 ## 4. Responsive Layout Improvements
 
@@ -38,8 +38,8 @@
 ## 6. Python Test Results
 
 - `python -m compileall -q s1lf1 tests`: **PASSED** (`exit code 0`).
-- `python -m unittest tests.test_webview_bridge -v`: **PASSED** (`13 tests in 0.702s â€” OK`).
-- `python -m unittest discover -s tests`: **PASSED** (`503 tests â€” OK`).
+- `python -m unittest tests.test_webview_bridge -v`: **PASSED** (`13 tests in 0.702s " OK`).
+- `python -m unittest discover -s tests`: **PASSED** (`503 tests " OK`).
 
 ## 7. Frontend Build Results
 

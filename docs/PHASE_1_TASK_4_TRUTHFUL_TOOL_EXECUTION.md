@@ -1,10 +1,10 @@
-﻿# Phase 1 / Task 4 â€” Global Tool Execution Reliability & Truthful Results
+﻿# Phase 1 / Task 4 " Global Tool Execution Reliability & Truthful Results
 
 ## 1. Complete 29-Tool Audit Summary
 All 29 registered tools in `s1lf1/tools/registry.py` were audited:
 - **System (`s1lf1/tools/system.py`):** `get_volume`, `set_volume` (Core Audio + read-back), `manage_process` (list/inspect/kill with `create_time()` + `wait_procs`), `shutdown_system` (lock/sleep/shutdown/restart/cancel with `delay_seconds`), `system_info`, `take_screenshot`, `set_reminder`, `clipboard`, `get_datetime`, `run_command`.
 - **Apps (`s1lf1/tools/apps.py`):** `open_application`, `close_application` (repaired to check `wait_procs` `(gone, alive)` for `SUCCESS:` / `PARTIAL:` / `FAILED:`), `update_app_catalog`, `play_youtube`, `open_whatsapp_contact`, `open_discord_channel` (repaired to distinguish link/browser launch from message delivery/channel load).
-- **Files (`s1lf1/tools/files.py`):** `read_file`, `write_file`, `edit_file`, `append_file`, `open_file`, `scan_files`, `list_directory` â€” all enforce `PathPolicy` and report real I/O errors.
+- **Files (`s1lf1/tools/files.py`):** `read_file`, `write_file`, `edit_file`, `append_file`, `open_file`, `scan_files`, `list_directory` " all enforce `PathPolicy` and report real I/O errors.
 - **Web (`s1lf1/tools/web.py`):** `search_web`, `read_url`, `open_url` (repaired to distinguish browser launch requested from page load).
 - **Notes & Input:** `remember`, `recall`, `type_text`.
 

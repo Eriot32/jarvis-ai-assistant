@@ -1,4 +1,4 @@
-﻿# Phase 4 Cleanup â€” Removal of Windows Application Automation (Task 4)
+﻿# Phase 4 Cleanup " Removal of Windows Application Automation (Task 4)
 
 ## Reason for Removal
 
@@ -12,12 +12,12 @@ Phase 4 Task 4 (Intelligent Windows Application Automation) was unreliable durin
 
 ## Files Modified
 
-- `s1lf1/tools/__init__.py` â€” removed `app_automation` import.
-- `s1lf1/security/policy.py` â€” removed `list_open_windows`, `launch_application_session`, `focus_application_window`, and `close_application_window` from `TOOL_BASE_TIERS` and `classify_tool_call`.
-- `s1lf1.spec` â€” removed `s1lf1.tools.app_automation` from `hiddenimports`.
-- `s1lf1/workflow.py` â€” removed `launch_application_session` HWND/PID binding capture and added explicit unsupported-capability failure (`FAILED: Unsupported capability â€” "<tool>" (Windows Application Automation) has been removed.`) if any removed Task 4 tool is invoked in `CrossAppWorkflow`.
-- `tests/test_security_policy.py` â€” updated expected registered tool count from `58` to `54`.
-- `tests/test_tool_routing.py` â€” removed routing eval cases for the 4 removed Task 4 tools.
+- `s1lf1/tools/__init__.py` " removed `app_automation` import.
+- `s1lf1/security/policy.py` " removed `list_open_windows`, `launch_application_session`, `focus_application_window`, and `close_application_window` from `TOOL_BASE_TIERS` and `classify_tool_call`.
+- `s1lf1.spec` " removed `s1lf1.tools.app_automation` from `hiddenimports`.
+- `s1lf1/workflow.py` " removed `launch_application_session` HWND/PID binding capture and added explicit unsupported-capability failure (`FAILED: Unsupported capability " "<tool>" (Windows Application Automation) has been removed.`) if any removed Task 4 tool is invoked in `CrossAppWorkflow`.
+- `tests/test_security_policy.py` " updated expected registered tool count from `58` to `54`.
+- `tests/test_tool_routing.py` " removed routing eval cases for the 4 removed Task 4 tools.
 
 ## Removed Tool Registrations
 

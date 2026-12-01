@@ -21,7 +21,7 @@ function setThinkingOpen(node: ThinkingNode, open: boolean): void {
 }
 
 function createThinking(): ThinkingNode {
-  const label = h('span', { class: 'thinking-label' }, 'Thinkingâ€¦');
+  const label = h('span', { class: 'thinking-label' }, 'Thinking...');
   const pre = h('pre', { class: 'thinking-text' });
   const head = h(
     'button',
@@ -51,7 +51,7 @@ function renderThinking(node: ThinkingNode, m: ChatMessage): void {
   const live = !m.thinkingDone;
   node.el.classList.toggle('is-live', live);
   const label = live
-    ? 'Thinkingâ€¦'
+    ? 'Thinking...'
     : m.thinkingTokens
       ? `Thought for ~${m.thinkingTokens} tokens`
       : 'Thought process';
@@ -64,7 +64,7 @@ function fillBody(body: HTMLElement, m: ChatMessage): void {
   if (m.pending && !m.text && !m.thinking) {
     body.replaceChildren(
       h('span', { class: 'typing', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
-      h('span', { class: 'msg-pending' }, 'S1LF1 is thinkingâ€¦'),
+      h('span', { class: 'msg-pending' }, 'S1LF1 is thinking...'),
     );
     return;
   }
