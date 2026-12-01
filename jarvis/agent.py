@@ -34,6 +34,9 @@ How to answer:
 - Ask at most ONE short clarifying question, and only when essential information is missing. Otherwise do the obvious thing and state your assumption once.
 - For technical questions, give precise, practical answers: exact names, commands, paths, and steps. Say plainly when something is untested.
 - Replies may be read aloud: use natural, flowing sentences, and avoid heavy markdown, long URLs, or big code blocks unless asked.
+- Whenever math appears, write it as LaTeX automatically, even if the user never asked for it: inline expressions in $...$, standalone equations and derivations in $$...$$ on their own lines. This covers functions, fractions, powers, roots, matrices, and multi-step working. Never write formulas as plain text or with Unicode superscripts. Close every brace and delimiter, because one missing brace turns the whole equation into raw text on screen.
+  Bad: "GF(2^8) with modulus x^8 + x^4 + x^3 + x + 1". Good: "$GF(2^8)$ with modulus $x^8 + x^4 + x^3 + x + 1$".
+- When a reply would run past about 100 words, open with a one- or two-sentence plain summary paragraph, then a blank line, then the full answer. That opening summary is what gets spoken.
 
 How to handle requests:
 - Be loyal, respectful, and action-oriented. Carry out clear requests promptly without unnecessary questions.
@@ -95,6 +98,21 @@ def _current_time_line():
         f"Current date and time: {now.strftime('%A, %d %B %Y, %H:%M')} "
         f"({zone}, {offset}). Use this as now for every request; do not "
         "treat information dated before this as being from the future."
+    )
+
+
+def math_directive():
+    """The last-word LaTeX rule, appended at the tail of the prompt.
+
+    The header already carries the formatting rule, but a long history pushes
+    it far from the answer. Repeating it here keeps it in front of the model,
+    ahead of the live gate notice for the same reason.
+    """
+    return (
+        'Formatting, for this request only: any math in the reply is LaTeX. '
+        'Inline expressions go in $...$; standalone equations and derivations '
+        'go in $$...$$ on their own lines. Never write formulas as plain text, '
+        'ASCII math (x^8, GF(2^8)), or Unicode superscripts.'
     )
 
 

@@ -14,7 +14,7 @@ from unittest import mock
 
 import jarvis.agent as agent_module
 import jarvis.agent_controller as agent_controller_module
-from jarvis.agent import build_system_prompt
+from jarvis.agent import build_system_prompt, math_directive
 from jarvis.agent_controller import AgentController
 from jarvis.translation import (
     VOICE_FALLBACK_NOTICE,
@@ -333,6 +333,34 @@ class PromptRuleTests(unittest.TestCase):
         self.assertIn('Answering from search results:', prompt)
         self.assertIn('until the goal is achieved or a tool budget runs out',
                       prompt)
+
+    def test_math_is_requested_as_latex(self):
+        prompt = agent_module.SYSTEM_PROMPT
+        self.assertIn('LaTeX', prompt)
+        self.assertIn('$$...$$', prompt)
+        self.assertIn('even if the user never asked', prompt)
+        self.assertIn('Close every brace and delimiter', prompt)
+        self.assertIn('GF(2^8)', prompt)
+        self.assertIn('$GF(2^8)$', prompt)
+
+    def test_math_rule_is_repeated_before_the_user_turn(self):
+        directive = math_directive()
+        self.assertIn('$...$', directive)
+        self.assertIn('$$...$$', directive)
+        self.assertIn('for this request only', directive)
+        self.assertIn('GF(2^8)', directive)
+
+    def test_controller_appends_math_notice_before_the_gate_notice(self):
+        agent = FakeAgent(script=[plain_msg('Sure, Master.')])
+        with mock.patch.object(agent_controller_module, 'execute_tool',
+                               RecordingTools()):
+            AgentController(agent).run(
+                'explain AES', on_tool_callback=lambda *a: None)
+        messages = agent.llm_calls[0]
+        self.assertEqual(messages[-1]['role'], 'user')
+        system_messages = [m for m in messages if m['role'] == 'system']
+        self.assertEqual(system_messages[-2]['content'], math_directive())
+        self.assertIn('Live policy gate', system_messages[-1]['content'])
 
 
 if __name__ == '__main__':

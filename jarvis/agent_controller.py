@@ -25,7 +25,7 @@ import threading
 from datetime import datetime
 
 from jarvis import search_answer
-from jarvis.agent import build_system_prompt
+from jarvis.agent import build_system_prompt, math_directive
 from jarvis.tools import TOOLS, begin_turn, execute_tool
 from jarvis.translation import resolve_language
 
@@ -196,6 +196,8 @@ class AgentController:
                 {'role': 'system', 'content': build_system_prompt(reply_language)}
             ]
             task_messages += list(agent.conversation_history)
+            task_messages.append(
+                {'role': 'system', 'content': math_directive()})
             gate_notice = gate_status_message()
             task_messages.append({'role': 'system', 'content': gate_notice})
             task_messages.append({'role': 'user', 'content': model_input})
