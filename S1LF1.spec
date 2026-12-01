@@ -116,6 +116,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name='S1LF1',
+    icon='app-icon.ico',
     debug=False,
     bootloader_ignore_signals=False,
     # UPX disabled: antivirus products flag UPX-compressed PyInstaller exes at

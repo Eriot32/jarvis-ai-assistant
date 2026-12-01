@@ -1,4 +1,5 @@
 /** Tiny DOM helpers: no framework, no innerHTML with dynamic text. */
+import logoUrl from './assets/logo-1x1-transparent.png';
 
 type Attrs = Record<string, string | number | boolean | undefined | null>;
 type Child = Node | string | null | undefined | false;
@@ -38,7 +39,6 @@ const ICONS: Record<string, string> = {
   check: '<path d="m5 12 5 5 9-10"/>',
   plug: '<path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v5"/>',
   apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-  spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
   dock: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
   home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2h-4a1 1 0 0 1-1-1v-5h-4v5a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V10Z"/>',
   chat: '<path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-6.5A8 8 0 1 1 21 12Z"/>',
@@ -73,6 +73,18 @@ export function icon(name: keyof typeof ICONS | string, cls = 'size-4'): SVGSVGE
   svg.setAttribute('class', cls);
   svg.innerHTML = ICONS[name] ?? '';
   return svg;
+}
+
+/** App logo mark (replaces the spark SVG). Loaded from assets/ so it can be
+ *  rebranded by swapping logo-1x1-transparent.png without touching code. */
+export function logo(cls = 'size-4'): HTMLImageElement {
+  const img = document.createElement('img');
+  img.setAttribute('src', logoUrl);
+  img.setAttribute('alt', 'S1LF1');
+  img.setAttribute('aria-hidden', 'true');
+  img.setAttribute('class', cls);
+  img.setAttribute('draggable', 'false');
+  return img;
 }
 
 export function prefersReducedMotion(): boolean {

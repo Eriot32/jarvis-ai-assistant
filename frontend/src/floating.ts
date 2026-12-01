@@ -1,5 +1,5 @@
 ﻿import './styles.css';
-import { h, icon } from './dom';
+import { h, icon, logo } from './dom';
 import { bindCopy, renderMarkdown } from './markdown';
 import { statusInfo } from './status';
 import { Store, initialAppState } from './state/store';
@@ -132,7 +132,7 @@ async function boot(): Promise<void> {
   const popHead = h(
     'div',
     { class: 'companion-chat-head' },
-    h('span', { class: 'companion-chat-title' }, icon('spark', 'size-3.5'), 'S1LF1'),
+    h('span', { class: 'companion-chat-title' }, logo('size-3.5'), 'S1LF1'),
     popClose,
   );
   const popInput = h('input', {

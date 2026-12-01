@@ -16,6 +16,7 @@
 #define AppName "S1LF1"
 #define AppPublisher "S1LF1 Project"
 #define AppExeName "S1LF1.exe"
+#define AppIconPath "app-icon.ico"
 
 [Setup]
 AppId={{8F1B4A9E-2C7D-4E22-9C44-6E9A21D3AB77}}
@@ -39,6 +40,7 @@ OutputManifestFile=Setup_Manifest_{#AppVersion}.txt
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile={#AppIconPath}
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallFilesDir={app}

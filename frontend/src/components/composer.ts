@@ -1,4 +1,4 @@
-﻿import { h, icon } from '../dom';
+﻿import { h, icon, logo } from '../dom';
 import type { Backend } from '../types';
 import type { Store } from '../state/store';
 import { toast, withBusy } from './toast';
@@ -108,7 +108,7 @@ export function createComposer(store: Store, backend: Backend): HTMLElement {
   const topRow = h(
     'div',
     { class: 'composer-top' },
-    h('span', { class: 'composer-spark', 'aria-hidden': 'true' }, icon('spark', 'size-4')),
+    h('span', { class: 'composer-spark', 'aria-hidden': 'true' }, logo('size-4')),
     input,
   );
 

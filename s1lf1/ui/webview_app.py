@@ -1430,6 +1430,7 @@ class S1LF1WebviewApp:
                 transparent=True,
                 on_top=True,
                 background_color='#010203',
+                icon='app-icon.ico',
             )
             self._floating_window = win
 
@@ -2025,6 +2026,7 @@ def run_webview_app(start_voice=True):
         frameless=False,
         easy_drag=False,
         background_color='#0b0912',
+        icon='app-icon.ico',
     )
     app._main_window = win
 

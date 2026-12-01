@@ -1,4 +1,4 @@
-﻿import { h, icon } from '../dom';
+﻿import { h, icon, logo } from '../dom';
 import { bindCopy, renderMarkdown } from '../markdown';
 import type { Backend, ChatMessage } from '../types';
 import type { Store } from '../state/store';
@@ -120,7 +120,7 @@ function createBubble(
   const head = h(
     'header',
     { class: 'msg-who' },
-    m.role === 's1lf1' ? icon('spark', 'size-3') : null,
+    m.role === 's1lf1' ? logo('size-3') : null,
     h('span', { class: 'msg-who-name' }, who),
   );
   syncStatusBadge(head, m);
@@ -165,7 +165,7 @@ export function createChatView(store: Store, backend: Backend): HTMLElement {
   const empty = h(
     'div',
     { class: 'chat-empty' },
-    h('div', { class: 'chat-empty-mark', 'aria-hidden': 'true' }, icon('spark', 'size-5')),
+    h('div', { class: 'chat-empty-mark', 'aria-hidden': 'true' }, logo('size-5')),
     h('p', { class: 'chat-empty-title' }, 'Ready when you are, Master.'),
     h('p', { class: 'chat-empty-sub' }, 'Type an instruction below or press Speak.'),
   );

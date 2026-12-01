@@ -1,4 +1,4 @@
-﻿import { h, icon } from '../dom';
+﻿import { h, icon, logo } from '../dom';
 import type { Backend, ConversationSummary, Placement } from '../types';
 import type { Store } from '../state/store';
 import { toast, withBusy } from './toast';
@@ -48,7 +48,7 @@ export function createSidebar(store: Store, backend: Backend, onOpenSettings: ()
   const brand = h(
     'div',
     { class: 'rail-brand' },
-    h('div', { class: 'brand-mark', 'aria-hidden': 'true' }, icon('spark', 'size-4')),
+    h('div', { class: 'brand-mark', 'aria-hidden': 'true' }, logo('size-4')),
     h('span', { class: 'rail-brand-text' }, 'S1LF1'),
   );
 
