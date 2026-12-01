@@ -1,4 +1,4 @@
-﻿# Phase 1 / Task 3 " Reliable Windows Power Management
+﻿# Phase 1 / Task 3 — Reliable Windows Power Management
 
 ## 1. Confirmed Root Cause
 - **Lock/Sleep:** Used `_lock_workstation()` (ctypes `LockWorkStation`) and `_suspend_system()` (ctypes `SetSuspendState`) but returned misleading messages (`"Workstation locked, Master."`) without distinguishing SUCCESS/FAILED prefixes.
@@ -11,14 +11,14 @@
 |---|---|---|
 | Lock | `_lock_workstation()` → `"Workstation locked"` | `_lock_workstation()` → `SUCCESS: Windows accepted the lock request.` / `FAILED:` |
 | Sleep | `_suspend_system()` → `"System entering sleep mode"` | `_suspend_system()` → `SUCCESS: Windows accepted the sleep request.` / `FAILED:` |
-| Shutdown | `shutdown /s /t 5` hardcoded | `shutdown /s /t {delay_seconds}` with validated 0"86400 range |
+| Shutdown | `shutdown /s /t 5` hardcoded | `shutdown /s /t {delay_seconds}` with validated 0–86400 range |
 | Restart | `shutdown /r /t 5` hardcoded | `shutdown /r /t {delay_seconds}` with validated range |
-| Cancel | Œ Not supported | `shutdown /a` → `SUCCESS: Scheduled shutdown/restart cancelled.` / `FAILED:` |
-| Delay | Hardcoded 5s | Configurable `delay_seconds` parameter (default 5, range 0"86400) |
+| Cancel | ❌ Not supported | `shutdown /a` → `SUCCESS: Scheduled shutdown/restart cancelled.` / `FAILED:` |
+| Delay | Hardcoded 5s | Configurable `delay_seconds` parameter (default 5, range 0–86400) |
 
 ## 3. Windows API Approach
-- **Lock:** `ctypes.windll.user32.LockWorkStation()` " returns `BOOL`.
-- **Sleep:** `ctypes.windll.powrprof.SetSuspendState(0, 0, 0)` " `bHibernate=0` to avoid accidental hibernation.
+- **Lock:** `ctypes.windll.user32.LockWorkStation()` — returns `BOOL`.
+- **Sleep:** `ctypes.windll.powrprof.SetSuspendState(0, 0, 0)` — `bHibernate=0` to avoid accidental hibernation.
 - **Shutdown/Restart:** `shutdown.exe /s|/r /t N` via `subprocess.run()` with `CREATE_NO_WINDOW` and exit-code verification.
 - **Cancel:** `shutdown.exe /a` via `subprocess.run()`.
 
@@ -26,9 +26,9 @@
 All five actions (`lock`, `sleep`, `shutdown`, `restart`, `cancel`) remain `PermissionTier.PRIVILEGED_OR_DESTRUCTIVE` (Tier 2), requiring explicit user approval via the Phase 0 `ApprovalManager`.
 
 ## 5. Safe API Availability (Verified on This Machine)
-- `LockWorkStation`: œ… Available
-- `SetSuspendState`: œ… Available
-- `shutdown.exe`: œ… `C:\WINDOWS\system32\shutdown.EXE`
+- `LockWorkStation`: ✅ Available
+- `SetSuspendState`: ✅ Available
+- `shutdown.exe`: ✅ `C:\WINDOWS\system32\shutdown.EXE`
 
 ## 6. Test Results
 - `python3 -m unittest tests.test_system tests.test_tool_routing -v`: **Ran 25 tests in 0.315s OK**
@@ -38,7 +38,7 @@ All five actions (`lock`, `sleep`, `shutdown`, `restart`, `cancel`) remain `Perm
 No actual lock, sleep, shutdown, or restart was executed during this task. These are destructive operations requiring explicit user authorization for live testing.
 
 ## 8. Modified Files
-- `s1lf1/tools/system.py` " Updated `shutdown_system` schema and implementation
-- `tests/test_system.py` " Added `WindowsPowerManagementTests`, fixed old `"locked"` assertion
+- `s1lf1/tools/system.py` — Updated `shutdown_system` schema and implementation
+- `tests/test_system.py` — Added `WindowsPowerManagementTests`, fixed old `"locked"` assertion
 - `docs/PHASE_1_TASK_3_WINDOWS_POWER_MANAGEMENT.md` (new)
 

@@ -1,4 +1,4 @@
-﻿# Phase 1 / Task 1 " Reliable Windows System Master Volume Control
+﻿# Phase 1 / Task 1 — Reliable Windows System Master Volume Control
 
 ## 1. Confirmed Original Root Cause
 - `s1lf1/tools/system.py` (`_set_volume`) spawned a `powershell` subprocess on every call, compiling inline C# via `Add-Type` with an incomplete `IAudioEndpointVolume` COM vtable (`_0()`..`_3()`).

@@ -19,7 +19,7 @@
 - **Conversation binding:** Every session records `owner_conversation_id` from `PolicyEngine._ctx.conversation_id`. Any attempt by another conversation to inspect, navigate, interact with, or close that session fails closed (`FAILED: Browser session belongs to a different conversation.`).
 - **Downloads & Screenshots:** Downloads save exclusively to `data/browser_downloads/` (executable extensions `.exe`, `.bat`, `.ps1`, `.msi`, etc. are neutralized with `.blocked_download` and never auto-opened). Screenshots save exclusively to `data/browser_screenshots/` with filename sanitization against path traversal.
 
-## 4. New Browser Tools (10 Tools " 46 Total Registered)
+## 4. New Browser Tools (10 Tools — 46 Total Registered)
 1. `browser_start(headless=True, profile_mode='temporary', browser='auto')`
 2. `browser_close(session_id='')`
 3. `browser_navigate(url, session_id='', wait_until='domcontentloaded')`
@@ -45,7 +45,7 @@ Semantic Playwright locators (`get_by_role`, `get_by_label`, `get_by_placeholder
 - **Phase 0 Permission Tiers (`s1lf1/security/policy.py`):**
   - `READ_ONLY` (Tier 0): `browser_inspect_page`, `browser_read`, `browser_tabs(action="list")`.
   - `REVERSIBLE_ACTION` (Tier 1): `browser_start`, `browser_close`, `browser_navigate`, `browser_tabs(select/new/close)`, `browser_screenshot`, and non-sensitive `browser_click` / `browser_fill` / `browser_select`.
-  - `PRIVILEGED_OR_DESTRUCTIVE` (Tier 2 " requires explicit human approval via `ApprovalManager`): escalates automatically when `browser_click`, `browser_fill`, or `browser_select` targets controls matching sensitive terms (`send`, `submit`, `delete`, `remove`, `pay`, `purchase`, `checkout`, `buy`, `order`, `transfer`, `confirm`, `password`, `cvv`, `credit`, `card`, `credential`, `security`, `authorize`, `close account`).
+  - `PRIVILEGED_OR_DESTRUCTIVE` (Tier 2 — requires explicit human approval via `ApprovalManager`): escalates automatically when `browser_click`, `browser_fill`, or `browser_select` targets controls matching sensitive terms (`send`, `submit`, `delete`, `remove`, `pay`, `purchase`, `checkout`, `buy`, `order`, `transfer`, `confirm`, `password`, `cvv`, `credit`, `card`, `credential`, `security`, `authorize`, `close account`).
 
 ## 6. Modified & Added Files
 - `s1lf1/tools/browser.py` (new)
@@ -65,7 +65,7 @@ Semantic Playwright locators (`get_by_role`, `get_by_label`, `get_by_placeholder
 - **Deterministic Local-Server Suite (`tests/test_browser_automation.py`):** Covers session startup/shutdown, temporary vs persistent profile isolation, cross-conversation blocking, scheme/SSRF/redirect blocking, dev-host allowlist, semantic click/fill/select/read, ambiguous & disabled controls, password read refusal, popup tab tracking, safe CSV download containment, navigation timeout, simulated crash handling, Tier 2 approval denial/timeout, audit log secret redaction, cancellation, and Chat Mode tool blocking.
 - **Live Visible Browser Verification (`headless=False`):**
   - Startup: ~1.27s (`chromium`, isolated temporary context).
-  - Navigate `https://www.python.org/`: HTTP 200 (~680"750ms), title `"Welcome to Python.org"`.
+  - Navigate `https://www.python.org/`: HTTP 200 (~680–750ms), title `"Welcome to Python.org"`.
   - Page inspection: ~450ms, extracted bounded visible text, links, buttons, and form controls.
   - Filled `Search` input with `"asyncio"` and verified readback via `browser_read(placeholder="Search")`.
   - Detected ambiguous `"Docs"` link (header + footer), disambiguated via `match_index=0`, navigated to `https://docs.python.org/`, opened second tab to `https://example.com/`, captured `data/browser_screenshots/live_verify_example.png`, closed session, and verified post-close cleanup.

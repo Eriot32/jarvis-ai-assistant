@@ -1,4 +1,4 @@
-﻿# Phase 5 / Task 4 " Full Regression & Manual QA
+﻿# Phase 5 / Task 4 — Full Regression & Manual QA
 
 **Date:** 2026-11-30  
 **Branch:** `feat/ui-update`
@@ -17,13 +17,13 @@
 
 ## 2. Critical Area Verification Summary
 
-1. **Security & Tool Execution:** `test_security_policy.py` & `test_mode_enforcement.py` " **Automated PASS** (Chat mode blocks tools/schemas; Agent mode enforces PolicyEngine + ApprovalManager).
-2. **Reminder Unification:** `test_reminders.py` & `test_system.py` " **Automated PASS** (`set_reminder` persists to SQLite `ReminderStore`, no `threading.Timer`).
-3. **Browser Automation:** `test_browser_automation.py` " **Automated PASS** (session lifecycle, SSRF blocking, redaction).
-4. **Windows UI Automation:** `test_ui_automation.py` " **Automated PASS (mocked)**; live Windows UIA **NOT TESTED**.
-5. **Filesystem & Memory:** `test_files.py` & `test_memory_isolation.py` " **Automated PASS**.
-6. **Cross-Application Workflow:** `test_cross_app_workflow.py` " **Automated PASS** (`_verify_file_write` intact; removed `app_automation` tools and `$app_hwnd`/`$app_pid` rejected as `Unsupported capability`).
-7. **Frontend & Performance:** `npm --prefix frontend run build` " **Automated PASS** (`demo-panel` split into `35.44 kB` + vendor chunks).
+1. **Security & Tool Execution:** `test_security_policy.py` & `test_mode_enforcement.py` — **Automated PASS** (Chat mode blocks tools/schemas; Agent mode enforces PolicyEngine + ApprovalManager).
+2. **Reminder Unification:** `test_reminders.py` & `test_system.py` — **Automated PASS** (`set_reminder` persists to SQLite `ReminderStore`, no `threading.Timer`).
+3. **Browser Automation:** `test_browser_automation.py` — **Automated PASS** (session lifecycle, SSRF blocking, redaction).
+4. **Windows UI Automation:** `test_ui_automation.py` — **Automated PASS (mocked)**; live Windows UIA **NOT TESTED**.
+5. **Filesystem & Memory:** `test_files.py` & `test_memory_isolation.py` — **Automated PASS**.
+6. **Cross-Application Workflow:** `test_cross_app_workflow.py` — **Automated PASS** (`_verify_file_write` intact; removed `app_automation` tools and `$app_hwnd`/`$app_pid` rejected as `Unsupported capability`).
+7. **Frontend & Performance:** `npm --prefix frontend run build` — **Automated PASS** (`demo-panel` split into `35.44 kB` + vendor chunks).
 
 ---
 
