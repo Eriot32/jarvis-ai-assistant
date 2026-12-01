@@ -75,6 +75,9 @@ _IMAGE = re.compile(r'!\[[^\]]*\]\([^)]*\)')
 _MARKDOWN_LINK = re.compile(r'\[([^\]]+)\]\(([^)]+)\)')
 _URL = re.compile(r'(?:https?://|www\.)[^\s<>\]\)}"\']+')
 _HTML_TAG = re.compile(r'<[^>]+>')
+_LATEX_BLOCK = re.compile(r'\$\$([\s\S]*?)\$\$')
+_LATEX_MATH = re.compile(r'\$(\S(?:[^$\n]*?\S)?)\$')
+_LATEX_COMMAND = re.compile(r'\\[a-zA-Z]+')
 _TABLE_RULE = re.compile(r'^\s*\|?[\s:|-]{3,}\|?\s*$')
 _URL_HOSTS = {
     'youtube.com': 'YouTube',
@@ -145,6 +148,10 @@ def clean_for_speech(text, language=None):
     cleaned = _URL.sub(_speakable_url, cleaned)
     cleaned = _INLINE_CODE.sub(r'\1', cleaned)
     cleaned = _HTML_TAG.sub(' ', cleaned)
+    cleaned = _LATEX_BLOCK.sub(r' \1 ', cleaned)
+    cleaned = _LATEX_MATH.sub(r' \1 ', cleaned)
+    cleaned = _LATEX_COMMAND.sub(' ', cleaned)
+    cleaned = cleaned.replace('{', ' ').replace('}', ' ')
 
     lines = []
     for line in cleaned.splitlines():

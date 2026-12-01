@@ -68,6 +68,16 @@ class CleanForSpeechTests(unittest.TestCase):
         self.assertIn('CPU, 42', cleaned)
         self.assertNotIn('|', cleaned)
 
+    def test_latex_math_is_spoken_plainly(self):
+        cleaned = clean_for_speech('Solve $f(x+y)=f(x)+f(y)+xy$.\n\n$$\\frac{x}{2} + c$$', 'en')
+        self.assertNotIn('$', cleaned)
+        self.assertNotIn('\\', cleaned)
+        self.assertNotIn('{', cleaned)
+        self.assertIn('f(x+y)=f(x)+f(y)+xy', cleaned)
+
+    def test_currency_is_not_mistaken_for_math(self):
+        self.assertIn('$5', clean_for_speech('It costs $5 today.', 'en'))
+
     def test_numbers_are_left_readable(self):
         cleaned = clean_for_speech('Set it to 3.5 seconds on 2 devices.', 'en')
         self.assertIn('3.5', cleaned)
