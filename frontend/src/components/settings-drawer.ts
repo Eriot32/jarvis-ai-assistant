@@ -81,7 +81,7 @@ export function createSettingsDrawer(
     type: 'url',
     autocomplete: 'off',
     spellcheck: 'false',
-    placeholder: 'Optional - leave blank for the provider default',
+    placeholder: "Leave blank to use the provider's default",
   });
   const language = h('select', { id: 'set-language', class: 'select w-full' });
   const langStatusBadge = h('span', { class: 'settings-badge is-saved', hidden: true, 'data-status': 'language-saved' }, 'Saved');
@@ -558,7 +558,7 @@ export function createSettingsDrawer(
       'p',
       { class: 'field-help', id: `set-${providerId}-help` },
       h('a', { href: linkHref, target: '_blank', rel: 'noreferrer noopener' }, 'Get free key'),
-      ' - stored in Windows Credential Manager, never in config.json.',
+      ' - Your key is saved securely, never as plain text.',
     );
     const payload = (value: string | null) =>
       providerId === 'tavily' ? { tavily: value } : { serper: value };
@@ -568,7 +568,7 @@ export function createSettingsDrawer(
       badge.textContent = isSet ? 'Set' : 'Not set';
       badge.classList.toggle('is-saved', isSet);
       btnRemoveKey.hidden = !isSet;
-      input.placeholder = isSet ? '******** stored " type to replace' : 'Paste your key';
+      input.placeholder = isSet ? '******** (stored, type to replace)' : 'Paste your key';
       refreshSearchHint();
     };
     searchSetters[providerId] = setStatus;
@@ -658,7 +658,7 @@ export function createSettingsDrawer(
     h(
       'p',
       { class: 'card-text' },
-      'Privileged or destructive actions (Tier 2). Ask shows a confirmation first; Allow All runs them without asking; Deny All blocks them.',
+      'Some actions need your OK first. Ask = confirm each time, Allow All = always allow, Deny All = always block.',
     ),
     h(
       'div',
@@ -703,7 +703,7 @@ export function createSettingsDrawer(
 
   const fill = (s: ServiceSettings) => {
     provider.replaceChildren(
-      h('option', { value: NOT_CONFIGURED }, '- not configured -'),
+      h('option', { value: NOT_CONFIGURED }, 'Not configured'),
       ...s.providers.map((p) => h('option', { value: p.id }, p.label)),
     );
     provider.value = s.provider || NOT_CONFIGURED;
@@ -723,12 +723,12 @@ export function createSettingsDrawer(
     const updateKeyHint = () => {
       const sel = s.providers.find((p) => p.id === provider.value);
       const stored = sel ? !!sel.hasKey : s.hasApiKey;
-      key.placeholder = stored ? '******** stored " type to replace' : 'Paste your API key';
+      key.placeholder = stored ? '******** (stored, type to replace)' : 'Paste your API key';
       syncDirtyUi();
     };
     updateKeyHint();
     provider.onchange = updateKeyHint;
-    keyHelp.textContent = 'Stored in Windows Credential Manager - never in config.json.';
+    keyHelp.textContent = 'Your key is saved securely, never as plain text.';
     dataDir.textContent = s.dataDir;
     syncSearchKeys(s.searchKeys);
     syncApprovalUi(s.approvalMode);
