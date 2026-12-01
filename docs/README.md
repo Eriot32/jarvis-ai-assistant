@@ -1,27 +1,36 @@
-﻿# S1LF1 " Dokumentasi Update UI/UX & Fitur
+﻿# S1LF1 — Dokumentasi
 
-Folder ini menyimpan seluruh laporan perubahan UI/UX dan fitur S1LF1 secara terpisah per fase/prompt, plus satu file konteks utama untuk mempermudah pengembangan lanjutan atau prompting ke AI lain.
+Dokumentasi proyek S1LF1. Halaman ini adalah **peta**: mulai dari sini, lalu ikuti tautan ke dokumen yang kamu butuhkan. Satu fakta punya satu pemilik — dokumen lain menautkan, bukan menyalin.
 
-## Dokumen Utama
+## Mulai di sini
 
-| File | Kegunaan |
-|---|---|
-| [`CONTEXT.md`](./CONTEXT.md) | **Master Context Project** " ringkasan arsitektur, struktur folder, kontrak JS†”Python bridge, storage, aturan kerja, dan perintah build/test. Siap dipakai untuk onboarding cepat atau ditempel ke prompt AI lain. |
+| Dokumen | Isi | Bahasa |
+|---|---|---|
+| [`../README.md`](../README.md) | Panduan produk: instalasi, menjalankan dari source, arsitektur singkat, katalog 55 tool, konfigurasi, rilis, troubleshooting. | Inggris |
+| [`CONTEXT.md`](./CONTEXT.md) | **Master project context**: stack, struktur folder, kontrak JS↔Python, storage, aturan arsitektur, perintah build/test. Cocok untuk onboarding atau dilampirkan ke prompt AI lain. | Indonesia |
+| [`archive/README.md`](./archive/README.md) | Indeks laporan QA historis (Phase 0–5 dan diagnostik satu-off). **Bukan** dokumentasi fitur aktif. | Indonesia |
 
-## Daftar Laporan Fitur (Kronologis)
+## Laporan fitur
+
+Laporan produk yang masih relevan dengan kode saat ini. Semua sudah masuk ke branch `develop`.
 
 | No | File | Ringkasan | Status |
 |---|---|---|---|
-| 01 | [`01-floating-island-ui-and-avatar.md`](./01-floating-island-ui-and-avatar.md) | Rework UI macOS-inspired Floating Island Dark Glassmorphism, penggantian avatar elf baru, deduplikasi Controls ke sidebar, dan penghapusan legacy CustomTkinter UI. | Merged di `develop` (`0c1117a`) |
-| 02 | [`02-transparent-floating-companion.md`](./02-transparent-floating-companion.md) | Transparent Floating Elf Companion (VP9 alpha `.webm`, Windows DWM per-pixel transparency yang clickable & draggable, hidden 3-icon dock, compact chat popover). | Merged di `develop` (`0c1117a`) |
-| 03 | [`03-dynamic-glass-appearance.md`](./03-dynamic-glass-appearance.md) | Dynamic Glass Appearance System (3 preset, mode Solid/Frosted/Transparent, slider Opacity/Blur/Gradient, persistensi `data/config.json`, live Windows 11 DWM Acrylic). | Branch `feat/flip-transition-glass-appearance` |
-| 04 | [`04-home-conversation-transition-ux.md`](./04-home-conversation-transition-ux.md) | Composite Home †” Conversation Transition (Shared Element 1:1 avatar, Container Transform composer, Fade-Through 2 arah), code block formatting, in-place streaming, dan shortcut `Ctrl+K` / `Ctrl+,`. | Branch `feat/flip-transition-glass-appearance` |
-| 05 | [`05-persistent-sqlite-chat-history.md`](./05-persistent-sqlite-chat-history.md) | Persistent Local SQLite Chat History (`data/chat_history.sqlite3`, WAL mode, crash recovery, isolasi konteks `agent.conversation_history`, Sidebar History + New Chat + Search/Pin/Rename/Delete). | Branch `feat/flip-transition-glass-appearance` |
+| 01 | [`01-floating-island-ui-and-avatar.md`](./01-floating-island-ui-and-avatar.md) | Rework UI Floating Island dark glassmorphism, avatar elf baru, deduplikasi Controls ke sidebar, dan penghapusan legacy CustomTkinter. | Selesai — `develop` |
+| 02 | [`02-transparent-floating-companion.md`](./02-transparent-floating-companion.md) | Floating Elf Companion transparan (VP9 alpha `.webm`, DWM per-pixel transparency, clickable & draggable, dock 3 ikon, chat popover). | Selesai — `develop` |
+| 03 | [`03-dynamic-glass-appearance.md`](./03-dynamic-glass-appearance.md) | Dynamic Glass Appearance: preset Solid/Frosted/Transparent, slider Opacity/Blur/Gradient, persistensi `data/config.json`, DWM Acrylic. | Selesai — `develop` |
+| 04 | [`04-home-conversation-transition-ux.md`](./04-home-conversation-transition-ux.md) | Transisi Home ↔ Conversation (shared element avatar, container transform composer, fade-through), code block, streaming, shortcut `Ctrl+K` / `Ctrl+,`. | Selesai — `develop` |
+| 05 | [`05-persistent-sqlite-chat-history.md`](./05-persistent-sqlite-chat-history.md) | Riwayat chat lokal `data/chat_history.sqlite3` (WAL, crash recovery), isolasi konteks agent, sidebar History + New Chat + Search/Pin/Rename/Delete. | Selesai — `develop` |
 
-## Konvensi Penambahan Laporan Baru
+## Arsip QA
 
-Setiap kali ada prompt fitur atau perbaikan baru:
-1. Buat file baru dengan nomor urut berikutnya, misalnya `06-<nama-fitur>.md`.
-2. Gunakan struktur standar: **Ringkasan → File yang Diubah → Arsitektur & Alur → Hasil Tes & Verifikasi → Catatan / Limitasi**.
-3. Tambahkan 1 baris di tabel di atas dan perbarui bagian terkait di `CONTEXT.md` jika ada perubahan arsitektur atau bridge.
+[`archive/`](./archive/) menyimpan 19 laporan Phase 0–5 dan 3 laporan diagnostik satu-off dari November 2026. File-file itu adalah bukti pengujian pada masanya, bukan kondisi kode sekarang. Beberapa menyebut fitur yang sudah dihapus (selector Chat/Agent mode, application automation Task 4). Baca sebagai sejarah, dan verifikasi klaim apa pun ke kode serta test saat ini.
 
+## Konvensi laporan baru
+
+1. Laporan fitur produk memakai nomor urut berikutnya: `06-<nama-fitur>.md`, lalu tambahkan satu baris di tabel **Laporan fitur**.
+2. Struktur standar: **Ringkasan → File yang Diubah → Arsitektur & Alur → Hasil Tes & Verifikasi → Catatan / Limitasi**.
+3. Diagnostik satu-off, audit regresi, atau catatan QA sementara **tidak** masuk penomoran fitur. Simpan di `archive/reports/` dengan nama deskriptif dan tanggal di header.
+4. Kalau perubahan menyentuh arsitektur, bridge, storage, atau perintah build, perbarui [`CONTEXT.md`](./CONTEXT.md) pada perubahan yang sama.
+
+Dokumen adalah petunjuk, bukan kebenaran yang dapat dieksekusi. Saat dokumen dan kode berbeda, kode dan test yang menang — catat perbedaannya, jangan diam-diam memilih salah satu.
