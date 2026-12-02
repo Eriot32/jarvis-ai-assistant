@@ -1,6 +1,6 @@
 ﻿# S1LF1
 
-**S1LF1** stands for **Sistem Interaktif, Logis, Fleksibel, dan Inteligent**: a voice-activated personal AI assistant for Windows. s1lf1 opens and closes applications, scans and indexes every app you have installed, manages files, controls system volume, sets reminders, takes screenshots, runs PowerShell commands, and answers questions, through spoken commands or the desktop interface.
+**S1LF1** stands for **Sistem Interaktif, Logis, Fleksibel, dan Inteligent**: a voice-activated personal AI assistant for Windows. s1lf1 opens and closes applications, scans and indexes your installed apps, manages files, controls system volume, sets reminders, takes screenshots, runs PowerShell commands, and answers questions, through spoken commands or the desktop interface.
 
 | | |
 |---|---|
@@ -36,11 +36,11 @@ The settings dialog opens automatically. Fill in:
 2. **API key** — yours; stored in the Windows Credential Manager (service `S1LF1`)
 3. **Model** — e.g. `openai/gpt-4o-mini` (model names depend on your provider)
 
-Press **Test connection** to verify, then **Save & Start**. Until this is done s1lf1 stays in a friendly "not connected" state instead of erroring. When you save for the first time it will also offer to index your installed apps — press **Scan my apps** so `open <name>` can reach everything on your machine.
+Press **Test connection** to verify, then **Save & Start**. Until this is done s1lf1 stays in a friendly "not connected" state instead of erroring. When you save for the first time it will also offer to index your installed apps — press **Scan my apps** so `open <name>` can reach most of your installed apps.
 
 ## The data folder
 
-All mutable state lives in one place next to the executable — copy the app folder anywhere and nothing else on the system stores anything:
+All mutable app state lives in one place next to the executable — copy the app folder anywhere and your settings, history, and memory come with it:
 
 ```
 <app dir>/data/
@@ -133,12 +133,10 @@ Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corr
 | Tool | Description |
 |---|---|
 | `run_command` | Execute a PowerShell command (45 s timeout, no cmd.exe double-shell) |
-| `open_application` | Launch any Windows app via the 6-tier resolver |
+| `open_application` | Launch an installed Windows app via the 6-tier resolver, including communication apps such as WhatsApp or Discord |
 | `close_application` | Terminate processes by name with psutil |
 | `update_app_catalog` | Scan installed apps into the launch catalog (fast, optional deep) |
 | `play_youtube` | Search YouTube and open results; the user selects a result to play |
-| `open_whatsapp_contact` | Open a configured contact's chat via `wa.me` |
-| `open_discord_channel` | Open a configured Discord channel or invite URL |
 | `open_url` | Navigate to a URL in the default browser |
 | `search_web` | Search the web through Tavily or Serper; `recent=true` for news and time-sensitive queries |
 | `read_url` | Read one known page as text |
@@ -169,12 +167,12 @@ Before the tiers run, the name is cleaned ("the ", " app"), mishearings are corr
 | `select_ui_element` | Select a desktop list item, combo option, or radio button |
 | `system_info` | CPU, RAM, disk, battery, OS, and processor details |
 | `manage_process` | List top-CPU processes or find and kill by name or PID |
-| `clipboard` | Get or set Windows clipboard content |
+| `clipboard` | Get or set plain text on the Windows clipboard |
 | `get_volume` | Report current volume, mute state, and active audio output |
 | `set_volume` | Relative steps (`down 3`) or absolute percentage (0-100) |
 | `get_datetime` | Current local date, day of week, and time |
 | `shutdown_system` | Shutdown, restart, sleep, lock, or cancel a scheduled shutdown |
-| `take_screenshot` | Capture the desktop |
+| `take_screenshot` | Capture the primary screen to a PNG file |
 | `create_reminder` | Schedule a relative, absolute, or recurring reminder |
 | `list_reminders` | List upcoming, pending, missed, or past reminders |
 | `inspect_reminder` | Show one reminder's details and delivery history |
@@ -216,8 +214,6 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
   "max_history": 50,
   "agent_max_iterations": 10,
   "tool_router_fallback": false,
-  "whatsapp_contacts": {},
-  "discord_channels": {},
   "approved_workspaces": [],
   "approval_mode": "ask",
   "browser_allowed_dev_hosts": [],
@@ -252,7 +248,6 @@ First run writes `data/config.json` with empty credentials; the Settings UI or a
 | `approved_workspaces` | Extra folders the file tools may read or write outside the default workspace |
 | `browser_allowed_dev_hosts` | Extra local `host:port` entries the automation browser may open |
 | `appearance` | Glass preset/mode plus opacity, blur, and gradient values |
-| `whatsapp_contacts` / `discord_channels` | Name → number / channel-URL maps for the voice shortcuts |
 
 Two runtime conveniences: `localhost` in `base_url` is rewritten to `127.0.0.1` to avoid DNS stalls, and config writes land via a temp file + `os.replace` so a crash never truncates `config.json`.
 
