@@ -1,133 +1,224 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Full release pipeline for the J.A.R.V.I.S. desktop assistant.
+    Builds the S1LF1 release: portable zip, plus the Inno Setup installer when
+    Inno Setup 6 is available.
 
 .DESCRIPTION
-  1. Builds the onedir app with PyInstaller using Jarvis.spec
-     (exe version metadata comes from version.py).
-  2. Stages dist\Jarvis into build_stage, stripping everything the
-     installer must never ship (data/, logs, __pycache__).
-  3. Compiles installer.iss with Inno Setup 6 (ISCC) into
-     release\Setup_Jarvis_<version>.exe, passing /DAppVersion from version.py.
-  4. Writes release\SHA256SUMS.txt and release\README-FIRST.txt.
+    1. PyInstaller rebuilds dist\S1LF1 from S1LF1.spec (version from version.py,
+       UPX off on purpose to avoid antivirus false positives).
+    2. build_stage\ receives the deployable copy, stripped of data\, logs and caches.
+    3. release\S1LF1_<version>.zip is always written; this folder is the whole app.
+    4. If ISCC.exe (Inno Setup 6) is found, installer.iss compiles
+       release\Setup_S1LF1_<version>.exe. A missing Inno is a warning, not a
+       failure: the portable zip is still a complete release.
+    5. release\SHA256SUMS.txt and release\README-FIRST.txt are written.
 
-  Exit codes: 0 = full success, 2 = build OK but Inno Setup compiler not
-  installed (installer skipped), 3 = build/stage failure, 4 = ISCC failure.
+    Exit codes: 0 success, 3 build/staging failed, 4 packaging or ISCC failed.
+
+.PARAMETER SkipBuild
+    Reuse the existing dist\S1LF1 instead of running PyInstaller again.
+
+.PARAMETER SkipInstaller
+    Write only the portable zip, even if Inno Setup 6 is installed.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File build_release.ps1            # full
-  powershell -ExecutionPolicy Bypass -File build_release.ps1 -SkipBuild # recompile installer only
+    powershell -ExecutionPolicy Bypass -File build_release.ps1
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File build_release.ps1 -SkipBuild
 #>
+[CmdletBinding()]
 param(
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$SkipInstaller
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repo = $PSScriptRoot
 Set-Location $repo
 
-# --- 1. Python interpreter (venv preferred) --------------------------------
-$venvPy = Join-Path $repo '.venv\Scripts\python.exe'
-if (Test-Path $venvPy) { $py = $venvPy } else { $py = 'python' }
-Write-Host "==> Python: $py"
-
-# --- 2. Version from the single source of truth ----------------------------
-$versionSrc = Get-Content (Join-Path $repo 'version.py') -Raw
-if ($versionSrc -notmatch "__version__\s*=\s*'([^']+)'") {
-    Write-Error 'version.py does not define a quoted __version__'
-    exit 3
+function Stop-WithError {
+    param([string]$Message, [int]$Code)
+    Write-Host "ERROR: $Message" -ForegroundColor Red
+    exit $Code
 }
-$version = $Matches[1]
-Write-Host "==> Jarvis version $version"
 
-# --- 3. Build ---------------------------------------------------------------
-if (-not $SkipBuild) {
-    & $py -m PyInstaller --version
+# --- 1. Version (version.py is the only source) -----------------------------
+$versionFile = Join-Path $repo 'version.py'
+if (-not (Test-Path $versionFile)) {
+    Stop-WithError 'version.py not found.' 3
+}
+$versionText = Get-Content $versionFile -Raw
+$match = [regex]::Match($versionText, "__version__\s*=\s*'([^']+)'")
+if (-not $match.Success) {
+    Stop-WithError "Could not read __version__ from $versionFile" 3
+}
+$version = $match.Groups[1].Value
+Write-Host "==> S1LF1 $version" -ForegroundColor Cyan
+
+# --- 2. Interpreter ----------------------------------------------------------
+$venvPython = Join-Path $repo '.venv\Scripts\python.exe'
+if (Test-Path $venvPython) {
+    $python = $venvPython
+} else {
+    $python = 'python'
+}
+if (-not (Test-Path $python) -and -not (Get-Command $python -ErrorAction SilentlyContinue)) {
+    Stop-WithError 'Python not found. Create .venv and install requirements.txt first.' 3
+}
+
+# --- 3. Build ----------------------------------------------------------------
+if ($SkipBuild) {
+    Write-Host '==> Skipping PyInstaller (-SkipBuild)'
+} else {
+    $frontendIndex = Join-Path $repo 'frontend\dist\index.html'
+    if (-not (Test-Path $frontendIndex)) {
+        Stop-WithError 'frontend\dist\index.html is missing. Run: cd frontend; npm install; npm run build' 3
+    }
+
+    & $python -m PyInstaller --version *> $null
     if ($LASTEXITCODE -ne 0) {
-        if ((Test-Path $venvPy) -and (Get-Command uv -ErrorAction SilentlyContinue)) {
-            Write-Host '==> Installing PyInstaller into .venv via uv'
-            uv pip install --python $py -r (Join-Path $repo 'requirements-build.txt')
-            if ($LASTEXITCODE -ne 0) { Write-Error 'PyInstaller install failed'; exit 3 }
+        Write-Host '==> PyInstaller missing; installing requirements-build.txt'
+        $uv = Join-Path $repo '.venv\Scripts\uv.exe'
+        if ((Test-Path $venvPython) -and (Test-Path $uv)) {
+            & $uv pip install --python $python -r requirements-build.txt
+            if ($LASTEXITCODE -ne 0) {
+                Stop-WithError 'Could not install requirements-build.txt' 3
+            }
         } else {
-            Write-Error "PyInstaller is not available for $py. Install with: python -m pip install -r requirements-build.txt"
-            exit 3
+            Stop-WithError 'PyInstaller is not installed. Run: pip install -r requirements-build.txt' 3
         }
     }
-    Write-Host '==> PyInstaller build'
-    & $py -m PyInstaller --noconfirm --clean Jarvis.spec
-    if ($LASTEXITCODE -ne 0) { Write-Error 'PyInstaller build failed'; exit 3 }
-} else {
-    Write-Host '==> Skipping PyInstaller build (-SkipBuild)'
+
+    Write-Host '==> Building dist\S1LF1 with PyInstaller'
+    & $python -m PyInstaller --noconfirm --clean S1LF1.spec
+    if ($LASTEXITCODE -ne 0) {
+        Stop-WithError 'PyInstaller build failed' 3
+    }
 }
 
-$distApp = Join-Path $repo 'dist\Jarvis\Jarvis.exe'
-if (-not (Test-Path $distApp)) { Write-Error "Build output missing: $distApp"; exit 3 }
+$distExe = Join-Path $repo 'dist\S1LF1\S1LF1.exe'
+if (-not (Test-Path $distExe)) {
+    Stop-WithError 'dist\S1LF1\S1LF1.exe not found. The build is incomplete.' 3
+}
 
-# --- 4. Stage: dist\Jarvis -> build_stage (files the installer ships) -------
+# --- 4. Stage a clean copy ---------------------------------------------------
 $stage = Join-Path $repo 'build_stage'
-if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-# /XD strips any directory with these names at any depth: the runtime data/
-# folder, logs, and caches must never enter the installer manifest.
-robocopy (Join-Path $repo 'dist\Jarvis') $stage /E /XD data logs __pycache__ /NFL /NDL /NJH /NJS
+if (Test-Path $stage) {
+    Remove-Item $stage -Recurse -Force
+}
+New-Item -ItemType Directory -Path $stage -Force | Out-Null
+
+robocopy (Join-Path $repo 'dist\S1LF1') $stage /E /XD data logs __pycache__ /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -ge 8) {
-    Write-Error "Staging failed (robocopy code $LASTEXITCODE)"
-    exit 3
+    Stop-WithError "Staging failed (robocopy exit $LASTEXITCODE)" 3
 }
-Write-Host "==> Staged $(($stage | Get-ChildItem -Recurse -File | Measure-Object).Count) files into build_stage"
+$fileCount = (Get-ChildItem $stage -Recurse -File | Measure-Object).Count
+Write-Host "==> Staged $fileCount files in build_stage"
 
-# --- 5. Installer (Inno Setup 6) --------------------------------------------
-$isccCandidates = @(
-    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-    "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
-    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-)
-$iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $iscc) {
-    Write-Warning @"
-Inno Setup 6 is not installed -> the installer was NOT compiled.
-The PyInstaller build and staging completed; you can recompile without
-rebuilding later. To finish the release:
-  1. Install Inno Setup 6 (default location) from https://jrsoftware.org/isdl.php
-  2. Run: powershell -ExecutionPolicy Bypass -File build_release.ps1 -SkipBuild
+# --- 5. Portable zip (always) ------------------------------------------------
+$release = Join-Path $repo 'release'
+New-Item -ItemType Directory -Path $release -Force | Out-Null
+$zip = Join-Path $release "S1LF1_$version.zip"
+if (Test-Path $zip) {
+    Remove-Item $zip -Force
+}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory(
+    $stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+if (-not (Test-Path $zip)) {
+    Stop-WithError 'The portable zip was not created.' 4
+}
+Write-Host "==> Portable build: release\S1LF1_$version.zip" -ForegroundColor Green
+$artifacts = @($zip)
+
+# --- 6. Installer (optional) -------------------------------------------------
+if ($SkipInstaller) {
+    Write-Host '==> Installer skipped (-SkipInstaller)'
+} else {
+    $candidates = @()
+    if (${env:ProgramFiles(x86)}) {
+        $candidates += (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe')
+    }
+    if ($env:ProgramFiles) {
+        $candidates += (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+    }
+    if ($env:LOCALAPPDATA) {
+        $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+    }
+    $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+    if (-not $iscc) {
+        Write-Warning 'Inno Setup 6 (ISCC.exe) not found; installer skipped.'
+        Write-Warning 'Install it from https://jrsoftware.org/isdl.php, then rerun with -SkipBuild.'
+        Write-Warning 'The portable zip above is a complete release.'
+    } else {
+        Write-Host '==> Compiling installer with Inno Setup 6'
+        & $iscc (Join-Path $repo 'installer.iss') "/DAppVersion=$version"
+        if ($LASTEXITCODE -ne 0) {
+            Stop-WithError 'ISCC failed to compile installer.iss' 4
+        }
+        $setupExe = Join-Path $release "Setup_S1LF1_$version.exe"
+        if (-not (Test-Path $setupExe)) {
+            Stop-WithError "Expected installer not found: $setupExe" 4
+        }
+        Write-Host "==> Installer: release\Setup_S1LF1_$version.exe" -ForegroundColor Green
+        $artifacts += $setupExe
+    }
+}
+
+# --- 7. Checksums + release notes -------------------------------------------
+$hashLines = foreach ($file in $artifacts) {
+    $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    '{0}  {1}' -f $hash, (Split-Path $file -Leaf)
+}
+$hashLines | Out-File (Join-Path $release 'SHA256SUMS.txt') -Encoding ascii
+
+$readmeFirst = @"
+S1LF1 $version
+=====================
+
+You get one or two files:
+
+  Setup_S1LF1_$version.exe   Installer (per-user, no admin rights)
+  S1LF1_$version.zip         Portable build (the whole app folder)
+
+OPTION 1 - Installer
+  Run Setup_S1LF1_$version.exe. It installs to
+  %LOCALAPPDATA%\Programs\S1LF1 with Start-menu and optional desktop
+  shortcuts, and adds a normal uninstaller (Apps & Features).
+
+OPTION 2 - Portable
+  Extract the zip to any writable folder, for example
+  %LOCALAPPDATA%\Programs\S1LF1, then run S1LF1.exe. No install, no admin.
+  To remove it, delete the folder.
+
+FIRST RUN
+  The settings dialog opens. Enter any OpenAI-compatible endpoint, your API
+  key, and a model, then Test connection and Save & Start. The key is stored
+  in the Windows Credential Manager, never in a file. Press "Scan my apps" so
+  "open <app>" can find your programs.
+
+YOUR DATA
+  Everything mutable lives in data\ next to S1LF1.exe: config.json, the
+  memory database, logs and app catalogs. It survives upgrades and uninstall.
+  Back it up by copying that folder.
+
+REQUIREMENTS
+  Windows 10/11 (64-bit) and the Microsoft Edge WebView2 runtime, which is
+  already present on Windows 11 and current Windows 10. Internet is needed for
+  the AI model, speech recognition and neural voices; local models on your own
+  machine work offline through a localhost endpoint.
+
+NOTE
+  The exe is not code-signed, so SmartScreen may show "Windows protected your
+  PC" on first run: More info -> Run anyway. Verify downloads with
+  SHA256SUMS.txt (PowerShell: Get-FileHash <file> -Algorithm SHA256).
 "@
-    Write-Host '==> build_release.ps1: exiting 2 (build OK, installer skipped)'
-    exit 2
-}
-
-Write-Host "==> ISCC: $iscc"
-& $iscc (Join-Path $repo 'installer.iss') "/DAppVersion=$version"
-if ($LASTEXITCODE -ne 0) { Write-Error 'ISCC compile failed'; exit 4 }
-
-# --- 6. Checksums + first-run notes -----------------------------------------
-$setupExe = Join-Path $repo "release\Setup_Jarvis_$version.exe"
-if (-not (Test-Path $setupExe)) { Write-Error "Installer output missing: $setupExe"; exit 4 }
-
-$hash = (Get-FileHash $setupExe -Algorithm SHA256).Hash.ToLower()
-$sums = Join-Path $repo 'release\SHA256SUMS.txt'
-"{0}  Setup_Jarvis_{1}.exe" -f $hash, $version | Out-File -FilePath $sums -Encoding ascii
-Write-Host "==> SHA-256: $hash (written to release\SHA256SUMS.txt)"
-
-$notes = Join-Path $repo 'release\README-FIRST.txt'
-@"
-J.A.R.V.I.S. $version -- README FIRST
-====================================
-Install: run Setup_Jarvis_$version.exe. No admin rights needed; the app
-installs to %LOCALAPPDATA%\Programs\Jarvis.
-
-First run: enter YOUR AI endpoint, API key and model in the Settings
-dialog (gear button). Nothing is sent anywhere until you do; the app
-ships without any credentials.
-
-Everything the app owns lives in one folder next to Jarvis.exe: data\
-(config.json, memory database, logs, app catalogs). Copy the app folder
-anywhere; nothing else on the system stores state. Keep data\ private -
-your API key is saved there in plain text.
-
-Uninstall: Windows Settings > Apps, or the Start-menu shortcut group.
-J.A.R.V.I.S. data\ survives uninstall and upgrades; delete it by hand
-when you are done with the app.
-"@ | Out-File -FilePath $notes -Encoding utf8
+$readmeFirst | Out-File (Join-Path $release 'README-FIRST.txt') -Encoding utf8
 
 Write-Host ''
-Write-Host "==> RELEASE COMPLETE: release\Setup_Jarvis_$version.exe"
+Write-Host "Release $version ready in release\" -ForegroundColor Cyan
+$artifacts | ForEach-Object { Write-Host "  $(Split-Path $_ -Leaf)" }
+exit 0

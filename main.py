@@ -1,5 +1,5 @@
 """
-J.A.R.V.I.S. Main Entry Point
+S1LF1 Main Entry Point
 ==============================
 Supports:
 1. Full Desktop UI/UX (Default):
@@ -19,7 +19,8 @@ import argparse
 
 from version import __version__
 
-from config import load_config, DATA_DIR
+from s1lf1.config import load_config, DATA_DIR
+from s1lf1.observability import JsonFormatter, log_event
 
 
 def setup_logging():
@@ -27,9 +28,9 @@ def setup_logging():
     try:
         logs_dir = os.path.join(DATA_DIR, 'logs')
         os.makedirs(logs_dir, exist_ok=True)
-        fmt = logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s')
+        fmt = JsonFormatter()
         handler = RotatingFileHandler(
-            os.path.join(logs_dir, 'jarvis.log'),
+            os.path.join(logs_dir, 's1lf1.log'),
             maxBytes=1_000_000, backupCount=3, encoding='utf-8'
         )
         handler.setFormatter(fmt)
@@ -40,7 +41,7 @@ def setup_logging():
             console = logging.StreamHandler(sys.stdout)
             console.setFormatter(fmt)
             root.addHandler(console)
-        logging.getLogger().info('Jarvis starting, version %s', __version__)
+        log_event(logging.getLogger(), 'app.start', version=__version__)
     except Exception:
         # Logging must never prevent the app from starting.
         pass
@@ -65,52 +66,87 @@ if sys.stderr is None:
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from config import load_config
-from agent import JarvisAgent
+from s1lf1.config import load_config
+from s1lf1.agent import S1LF1Agent
+from s1lf1.agent_controller import AgentController
+from s1lf1.llm.manager import is_configured
 
 
 def run_cli_mode():
     """Continuous terminal interactive console without freeze bug."""
+    import json
+    import threading
+    from s1lf1.tools.registry import get_policy_engine
+    from s1lf1.tools.system import cancel_all_reminders
+
     config = load_config()
-    if not (config.get('api_key') and config.get('base_url')):
-        print("\n[JARVIS is not configured yet]")
-        print("Add your own API endpoint and key in data/config.json (create 'api_key'")
-        print("and 'base_url' entries), or run the GUI once and fill in the settings dialog.")
+    if not is_configured(config):
+        print("\n[S1LF1 is not configured yet]")
+        print("Run the GUI once and fill in the Settings dialog: pick a provider,")
+        print("enter your model ID and API key. The key is stored in the Windows")
+        print("Credential Manager; config.json keeps provider/model/endpoint only.")
         return
-    agent = JarvisAgent(
-        api_key=config['api_key'],
-        base_url=config['base_url'],
-        model=config.get('model', 'openrouter/openai/gpt-4o-mini')
+
+    policy_engine = get_policy_engine()
+
+    def _cli_approval_prompt(req):
+        def _ask():
+            print("\n" + "=" * 60)
+            print(f"[SECURITY APPROVAL REQUIRED — TIER 2 ({req.tier})]")
+            print(f"Tool:      {req.tool_name}")
+            print(f"Impact:    {req.impact}")
+            print(f"Arguments: {json.dumps(req.arguments, ensure_ascii=False)}")
+            print(f"Timeout:   {int(req.timeout_seconds)}s (defaults to Deny)")
+            try:
+                ans = input("Approve execution? [y/N]: ").strip().lower()
+            except Exception:
+                ans = "n"
+            policy_engine.approval_manager.resolve(req.request_id, ans in ("y", "yes"))
+
+        threading.Thread(target=_ask, daemon=True).start()
+
+    policy_engine.approval_manager.set_prompt_callback(_cli_approval_prompt)
+
+    agent = S1LF1Agent(
+        provider=config.get('provider'),
+        base_url=config.get('base_url'),
+        model=config.get('model'),
+        tool_router_fallback=config.get('tool_router_fallback', False),
     )
     
     print("\n=======================================================")
-    print("      J.A.R.V.I.S.  |  Autonomous Desktop Console     ")
+    print("      S1LF1  |  Autonomous Desktop Console     ")
     print("=======================================================")
     print("  Type your commands naturally. Type 'exit' to quit.\n")
     
-    while True:
-        try:
-            user_input = input("\nYou > ").strip()
-            if not user_input:
-                continue
-            if user_input.lower() in ('exit', 'quit', 'bye'):
-                print("[Jarvis] Powering down console. Have a pleasant day, sir.")
+    try:
+        while True:
+            try:
+                user_input = input("\nYou > ").strip()
+                if not user_input:
+                    continue
+                if user_input.lower() in ('exit', 'quit', 'bye'):
+                    print("[S1LF1] Powering down console. Have a pleasant day, sir.")
+                    break
+                if user_input.lower() == 'clear':
+                    print(f"[S1LF1] {agent.clear_history()}")
+                    continue
+                
+                response = AgentController(agent).run(user_input)
+                print(f"\n[S1LF1] {response}")
+            except KeyboardInterrupt:
+                print("\n[S1LF1] Terminated by user.")
                 break
-            if user_input.lower() == 'clear':
-                print(f"[Jarvis] {agent.clear_history()}")
-                continue
-            
-            response = agent.process(user_input)
-            print(f"\n[Jarvis] {response}")
-        except KeyboardInterrupt:
-            print("\n[Jarvis] Terminated by user.")
-            break
-        except Exception as e:
-            print(f"\n[Jarvis Error] {e}")
+            except Exception as e:
+                print(f"\n[S1LF1 Error] {e}")
+    finally:
+        policy_engine.approval_manager.cancel_all('application_shutdown')
+        policy_engine.approval_manager.set_prompt_callback(None)
+        cancel_all_reminders()
 
 
 def _ensure_single_instance():
-    """Terminate any lingering older Jarvis.exe instance so two voice daemons never overlap."""
+    """Terminate any lingering older S1LF1.exe instance so two voice daemons never overlap."""
     try:
         import psutil
         my_pid = os.getpid()
@@ -118,7 +154,7 @@ def _ensure_single_instance():
         for proc in psutil.process_iter(['pid', 'name']):
             pid = proc.info.get('pid')
             name = (proc.info.get('name') or '').lower()
-            if pid not in (my_pid, parent_pid) and name == 'jarvis.exe':
+            if pid not in (my_pid, parent_pid) and name == 's1lf1.exe':
                 try:
                     proc.kill()
                 except Exception:
@@ -127,19 +163,40 @@ def _ensure_single_instance():
         pass
 
 
+def _migrate_legacy_credentials():
+    """Move a legacy plaintext API key into Windows Credential Manager (M2.1).
+
+    Runs once per launch, before any mode builds an agent. The plaintext key
+    is deleted only after the secure copy read back identical; any failure
+    keeps the key in place. Custom (non-official) endpoints are never
+    auto-inferred — they need user confirmation in Settings.
+    """
+    try:
+        from s1lf1.llm.credentials import migrate_plaintext_key
+        result = migrate_plaintext_key()
+        if result.status != 'none' and result.reason:
+            logging.getLogger('s1lf1.credentials').info(
+                'Credential migration (%s): %s', result.status, result.reason)
+    except Exception:
+        logging.getLogger('s1lf1.credentials').exception(
+            'Credential migration failed; plaintext key kept')
+
+
 def main():
     setup_logging()
-    parser = argparse.ArgumentParser(description="J.A.R.V.I.S. Desktop Assistant")
+    parser = argparse.ArgumentParser(description="S1LF1 Desktop Assistant")
     parser.add_argument("--cli", action="store_true", help="Run in command line interface mode")
     parser.add_argument("--no-voice", action="store_true", help="Launch UI without microphone voice loop")
     args = parser.parse_args()
+
+    _migrate_legacy_credentials()
 
     if args.cli:
         run_cli_mode()
     else:
         _ensure_single_instance()
-        from jarvis_ui import run_executive_deck
-        run_executive_deck()
+        from s1lf1.ui.webview_app import run_webview_app
+        run_webview_app(start_voice=not args.no_voice)
 
 
 if __name__ == "__main__":
