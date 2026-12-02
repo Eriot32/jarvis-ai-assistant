@@ -49,7 +49,7 @@ class TierClassificationTests(unittest.TestCase):
 
     def test_every_registered_tool_is_explicitly_classified(self):
         registered_names = {schema['function']['name'] for schema in TOOLS}
-        self.assertEqual(len(registered_names), 55)
+        self.assertEqual(len(registered_names), 53)
         self.assertEqual(set(TOOL_BASE_TIERS.keys()), registered_names)
 
     def test_tier_0_read_only_tools(self):
@@ -80,8 +80,6 @@ class TierClassificationTests(unittest.TestCase):
             ('open_application', {'app_name': 'notepad'}),
             ('open_url', {'url': 'https://example.com'}),
             ('play_youtube', {'query': 'lofi'}),
-            ('open_whatsapp_contact', {'contact_name': 'Sarah'}),
-            ('open_discord_channel', {'channel_name': 'general'}),
             ('set_volume', {'level': 40}),
             ('remember', {'key': 'topic', 'value': 'security'}),
             ('update_app_catalog', {'deep': False}),

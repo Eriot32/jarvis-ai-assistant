@@ -88,6 +88,12 @@ class YouTubeSearchTests(unittest.TestCase):
     def test_dedicated_tool_is_registered(self):
         self.assertIsNotNone(get_tool("play_youtube"))
 
+    def test_description_does_not_promise_playback(self):
+        description = get_tool("play_youtube").schema['function']['description']
+
+        self.assertIn('open the search results', description)
+        self.assertNotIn('play a song or video', description)
+
 
 class CloseApplicationSafetyTests(unittest.TestCase):
     def test_close_application_uses_exact_stem_and_protects_system_processes(self):

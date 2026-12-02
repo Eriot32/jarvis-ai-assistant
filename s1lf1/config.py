@@ -118,11 +118,6 @@ DEFAULT_CONFIG = {
     # AgentController makes one small structured routing call; if it names a
     # tool, that same turn is rerun with the tool forced. Never loops.
     'tool_router_fallback': False,
-    # Add entries here (or in data/config.json inside the app folder) to
-    # enable voice commands such as "open WhatsApp Sarah" and
-    # "open Discord gaming".
-    'whatsapp_contacts': {},
-    'discord_channels': {},
     'approved_workspaces': [],
     # Tier-2 approval policy for privileged or destructive tools:
     # 'ask' shows the approval dialog, 'allow' runs without asking,
@@ -135,12 +130,12 @@ DEFAULT_CONFIG = {
 DATA_README_TEXT = '''data/ - everything S1LF1 owns
 =====================================
 
-This folder is the program's entire mutable state. Copy the whole app
-folder anywhere; nothing is stored outside it.
+This folder holds the program's data and settings. Copy the whole app
+folder anywhere; your settings, history, and notes come with it.
 
 config.json            Settings: provider, model, endpoint ("base_url"),
                        voice rate/volume, microphone device index (None =
-                       auto-detect), WhatsApp contacts, Discord channels.
+                       auto-detect).
                        The API key is NOT here: it lives in the Windows
                        Credential Manager (service "S1LF1"), one
                        entry per provider.

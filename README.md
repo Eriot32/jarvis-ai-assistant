@@ -97,13 +97,13 @@ Voice input / typed command
 └──────────┬───────────────────┘      └──────────────────────────────┘
            ▼
 ┌──────────────────────────────┐   ┌───────────────────┐   ┌────────────────────┐
-│ s1lf1/tools/ (55 tools)     │   │ memory.py         │   │ translation.py     │
+│ s1lf1/tools/ (53 tools)     │   │ memory.py         │   │ translation.py     │
 │ app, file, system, web tools │◄──┤ data/s1lf1_      │   │ ID ↔ EN bridge     │
 │ + registry                   │   │ memory.db         │   └────────────────────┘
 └──────────────────────────────┘   └───────────────────┘
 ```
 
-The controller (`s1lf1/agent_controller.py`) is the single execution path: it sends the request plus history to your OpenAI-compatible endpoint with 55 function definitions, tool-call results feed back into the loop, and the model itself decides whether tools are needed. A greeting or plain question is answered in one LLM call; an action runs as a bounded multi-step task — plan → execute → observe → evaluate → continue — with up to `agent_max_iterations` LLM rounds (default 10, configurable in `config.json`). When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly — and speak the tool's **real** result, never a fabricated success.
+The controller (`s1lf1/agent_controller.py`) is the single execution path: it sends the request plus history to your OpenAI-compatible endpoint with 53 function definitions, tool-call results feed back into the loop, and the model itself decides whether tools are needed. A greeting or plain question is answered in one LLM call; an action runs as a bounded multi-step task — plan → execute → observe → evaluate → continue — with up to `agent_max_iterations` LLM rounds (default 10, configurable in `config.json`). When the model returns no tool call for an unambiguous command ("open steam", "volume down 3"), pattern-matched safety nets call the tool directly — and speak the tool's **real** result, never a fabricated success.
 
 While a request runs, the status badge shows what is happening (Thinking, Waiting for model, Executing: tool, Task completed/failed/stopped, Iteration limit), a **Stop** button appears in the command bar, and execution stays off the GUI thread. Stop is cooperative: it prevents any new model request or tool execution, but one already-running call (e.g. a 45 s `run_command`) finishes on its own and its late result is discarded. The controller also skips repeated identical tool calls and ends the request with an explanation if the model stops making progress; stopped requests are never reported as completed.
 
@@ -332,7 +332,7 @@ s1lf1-ai-assistant/
 │   ├── translation.py      Language detection and reply-language policy
 │   ├── tts.py              Neural TTS (edge-tts), speech cleanup, MCI playback
 │   ├── voice.py            Mic capture, STT, speech output, voice daemon
-│   └── tools/              Tool registry + 55 tools (apps, files, notes, system,
+│   └── tools/              Tool registry + 53 tools (apps, files, notes, system,
 │                           web, search, browser, audio, reminders, UI automation,
 │                           workflow)
 └── vtuber-assets/          Idle and speaking character video loops

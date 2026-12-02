@@ -6,7 +6,7 @@ Dokumentasi proyek S1LF1. Halaman ini adalah **peta**: mulai dari sini, lalu iku
 
 | Dokumen | Isi | Bahasa |
 |---|---|---|
-| [`../README.md`](../README.md) | Panduan produk: instalasi, menjalankan dari source, arsitektur singkat, katalog 55 tool, konfigurasi, rilis, troubleshooting. | Inggris |
+| [`../README.md`](../README.md) | Panduan produk: instalasi, menjalankan dari source, arsitektur singkat, katalog 53 tool, konfigurasi, rilis, troubleshooting. | Inggris |
 | [`CONTEXT.md`](./CONTEXT.md) | **Master project context**: stack, struktur folder, kontrak JS↔Python, storage, aturan arsitektur, perintah build/test. Cocok untuk onboarding atau dilampirkan ke prompt AI lain. | Indonesia |
 | [`archive/README.md`](./archive/README.md) | Indeks laporan QA historis (Phase 0–5 dan diagnostik satu-off). **Bukan** dokumentasi fitur aktif. | Indonesia |
 

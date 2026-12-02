@@ -50,8 +50,6 @@ TOOL_BASE_TIERS: dict[str, PermissionTier] = {
     'open_application': PermissionTier.REVERSIBLE_ACTION,
     'open_url': PermissionTier.REVERSIBLE_ACTION,
     'play_youtube': PermissionTier.REVERSIBLE_ACTION,
-    'open_whatsapp_contact': PermissionTier.REVERSIBLE_ACTION,
-    'open_discord_channel': PermissionTier.REVERSIBLE_ACTION,
     'get_volume': PermissionTier.READ_ONLY,
     'set_volume': PermissionTier.REVERSIBLE_ACTION,
     'remember': PermissionTier.REVERSIBLE_ACTION,

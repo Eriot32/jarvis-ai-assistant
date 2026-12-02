@@ -138,7 +138,6 @@ s1lf1-ai-assistant/
 | `approved_workspaces` | `[]` | Workspace tambahan yang diizinkan untuk file tool |
 | `browser_allowed_dev_hosts` | `[]` | Host/port lokal tambahan yang boleh dibuka browser automation |
 | `appearance` | `DEFAULT_APPEARANCE` | Preset/mode/opacity/blur/gradient |
-| `whatsapp_contacts`, `discord_channels` | `{}` | Map nama → nomor/URL kanal |
 
 API key LLM dan kunci pencarian Tavily/Serper **tidak pernah** ditulis ke `config.json`, log, atau SQLite. Semuanya di Windows Credential Manager (service `S1LF1`, satu entri per provider).
 
