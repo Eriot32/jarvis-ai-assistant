@@ -23,6 +23,7 @@ import threading
 import time
 import urllib.parse
 
+from s1lf1.process_utils import hidden_process_kwargs
 from s1lf1.translation import detect_language
 
 logger = logging.getLogger('s1lf1.tts')
@@ -350,7 +351,8 @@ class EdgeTTSEngine:
             '-ar', str(int(sample_rate)), 'pipe:1',
         ]
         completed = subprocess.run(
-            command, capture_output=True, timeout=15, check=False)
+            command, capture_output=True, timeout=15, check=False,
+            **hidden_process_kwargs())
         return completed.stdout or b''
 
     def speak(self, text, language='en'):

@@ -1,9 +1,12 @@
 import os
 import queue
+import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from s1lf1 import tts
 from s1lf1.tts import (
@@ -215,6 +218,18 @@ class EdgeTTSEngineTests(unittest.TestCase):
         self.assertEqual(decoded, [])
         self.assertEqual(os.listdir(directory), [])
         os.rmdir(directory)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows console flags')
+    def test_ffmpeg_decode_hides_console_window(self):
+        completed = mock.Mock(stdout=b'pcm')
+        with mock.patch.object(tts.subprocess, 'run', return_value=completed) as run, \
+                mock.patch('imageio_ffmpeg.get_ffmpeg_exe', return_value='ffmpeg.exe'):
+            self.assertEqual(EdgeTTSEngine._decode_pcm('sentence.mp3'), b'pcm')
+
+        kwargs = run.call_args.kwargs
+        self.assertTrue(kwargs['creationflags'] & subprocess.CREATE_NO_WINDOW)
+        self.assertTrue(kwargs['startupinfo'].dwFlags & subprocess.STARTF_USESHOWWINDOW)
+        self.assertEqual(kwargs['startupinfo'].wShowWindow, subprocess.SW_HIDE)
 
     def test_pcm_tap_failure_does_not_interrupt_speech(self):
         directory = tempfile.mkdtemp(prefix='s1lf1-tts-test-')
