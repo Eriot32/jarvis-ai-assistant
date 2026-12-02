@@ -46,6 +46,120 @@ from s1lf1.voice import ButlerSpeaker, S1LF1VoiceDaemon, MicrophoneManager
 
 logger = logging.getLogger('s1lf1.ui.webview')
 
+# Configure Win32 prototypes once: ctypes otherwise truncates 64-bit HWND values
+# to a 32-bit int and loses the error code from DWM calls.
+try:
+    import ctypes as _ctypes
+    from ctypes import wintypes as _wintypes
+
+    _user32 = _ctypes.windll.user32
+    _dwmapi = _ctypes.windll.dwmapi
+    _user32.FindWindowW.argtypes = [_wintypes.LPCWSTR, _wintypes.LPCWSTR]
+    _user32.FindWindowW.restype = _wintypes.HWND
+    _user32.ShowWindow.argtypes = [_wintypes.HWND, _ctypes.c_int]
+    _user32.ShowWindow.restype = _wintypes.BOOL
+    _user32.SetForegroundWindow.argtypes = [_wintypes.HWND]
+    _user32.SetForegroundWindow.restype = _wintypes.BOOL
+    _dwmapi.DwmSetWindowAttribute.argtypes = [
+        _wintypes.HWND, _wintypes.DWORD, _ctypes.c_void_p, _wintypes.DWORD,
+    ]
+    _dwmapi.DwmSetWindowAttribute.restype = _ctypes.c_long
+    _dwmapi.DwmExtendFrameIntoClientArea.argtypes = [_wintypes.HWND, _ctypes.c_void_p]
+    _dwmapi.DwmExtendFrameIntoClientArea.restype = _ctypes.c_long
+except Exception:
+    _user32 = None
+    _dwmapi = None
+
+# win -> (form, handler) for the floating window's transparency guard.
+_transparency_guards = {}
+_transparency_guards_lock = threading.Lock()
+
+
+def _detach_theme_listener(form) -> None:
+    """Detach PyWebView's static SystemEvents hook from a window form.
+
+    PyWebView 6.x subscribes every ``BrowserForm`` to
+    ``SystemEvents.UserPreferenceChanged`` and never unsubscribes. A closed form
+    would otherwise stay alive through the static event and its handler could
+    touch a disposed Handle from the SystemEvents thread.
+    """
+    if form is None:
+        return
+    try:
+        from Microsoft.Win32 import SystemEvents
+
+        handler = getattr(form, 'on_system_theme_changed', None)
+        if handler is not None:
+            SystemEvents.UserPreferenceChanged -= handler
+    except Exception:
+        pass
+
+
+def _release_transparency_guard(win) -> None:
+    """Remove transparency re-apply handlers installed for a floating window."""
+    with _transparency_guards_lock:
+        entry = _transparency_guards.pop(id(win), None)
+    if entry is None:
+        return
+    form, handler = entry
+    try:
+        form.Shown -= handler
+    except Exception:
+        pass
+    try:
+        from Microsoft.Win32 import SystemEvents
+    except Exception:
+        return
+    for event_name in ('UserPreferenceChanged', 'DisplaySettingsChanged'):
+        try:
+            event = getattr(SystemEvents, event_name)
+            event -= handler
+        except Exception:
+            pass
+
+
+def _install_transparency_guard(win) -> None:
+    """Re-apply the transparent DWM style when Windows or the display changes.
+
+    DWM attributes can be reset by theme changes, RDP sessions, display-mode
+    switches, or WebView2 recovery. The handler hops to the UI thread and skips
+    Refresh() so a re-apply never flickers the companion.
+    """
+    form = getattr(win, 'native', None)
+    if form is None:
+        return
+    with _transparency_guards_lock:
+        if id(win) in _transparency_guards:
+            return
+    try:
+        from System import Action
+        from Microsoft.Win32 import SystemEvents
+    except Exception:
+        return
+
+    def _reapply(*_args):
+        try:
+            if getattr(form, 'IsDisposed', False):
+                return
+            if getattr(form, 'InvokeRequired', False):
+                form.BeginInvoke(
+                    Action(lambda: _apply_transparent_window_style(win, refresh=False))
+                )
+            else:
+                _apply_transparent_window_style(win, refresh=False)
+        except Exception as exc:
+            logger.debug('Could not re-apply transparent window style: %s', exc)
+
+    with _transparency_guards_lock:
+        _transparency_guards[id(win)] = (form, _reapply)
+    try:
+        form.Shown += _reapply
+        SystemEvents.UserPreferenceChanged += _reapply
+        SystemEvents.DisplaySettingsChanged += _reapply
+    except Exception as exc:
+        logger.debug('Could not install transparency guard: %s', exc)
+        _release_transparency_guard(win)
+
 
 def resolve_frontend_dist():
     """Return the absolute path to `frontend/dist` for both source and PyInstaller."""
@@ -195,7 +309,7 @@ class S1LF1BridgeAPI:
         )
 
 
-def _apply_transparent_window_style(win) -> bool:
+def _apply_transparent_window_style(win, *, refresh: bool = True) -> bool:
     """Apply native DWM per-pixel transparency so the floating companion is transparent AND clickable.
 
     PyWebView 6.x sets ``WebView2.DefaultBackgroundColor = Color.Transparent`` when
@@ -206,6 +320,11 @@ def _apply_transparent_window_style(win) -> bool:
     client area (``MARGINS(-1, -1, -1, -1)``) with a black WinForms backing color and
     disabling DWM backdrop/rounding/border gives true per-pixel WebView2 alpha while keeping
     clicks and drag-to-move working on the character, dock, and chat popover.
+
+    PyWebView also subscribes ``SystemEvents.UserPreferenceChanged`` to re-enable the DWM
+    Mica backdrop whenever a system preference changes; that listener is detached here so
+    toggling Windows settings (for example "Show desktop icons") cannot repaint a dark
+    rectangle behind the companion.
     """
     form = getattr(win, 'native', None)
     if form is None:
@@ -232,32 +351,38 @@ def _apply_transparent_window_style(win) -> bool:
             form.ShowInTaskbar = False
         except Exception:
             pass
+        # PyWebView's theme listener re-applies DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_MAINWINDOW
+        # (Mica) on every user-preference change, which paints a dark box behind the
+        # transparent companion. Detach it; this window's DWM attributes are set below.
+        _detach_theme_listener(form)
         try:
             wv = getattr(getattr(form, 'browser', None), 'webview', None)
             if wv is not None:
                 wv.DefaultBackgroundColor = Color.Transparent
         except Exception:
             pass
-        try:
-            hwnd = form.Handle.ToInt32()
-            dwmapi = ctypes.windll.dwmapi
-            val_none = ctypes.c_int(1)
-            # DWMWA_SYSTEMBACKDROP_TYPE (38) = DWMSBT_NONE (1)
-            dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(val_none), 4)
-            # DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_DONOTROUND (1)
-            dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(val_none), 4)
-            # DWMWA_BORDER_COLOR (34) = DWMWA_COLOR_NONE (0xFFFFFFFE)
-            border_none = ctypes.c_uint(0xFFFFFFFE)
-            dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border_none), 4)
-            # Extend DWM glass sheet across entire client area for true per-pixel alpha
-            margins = _Margins(-1, -1, -1, -1)
-            dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
-        except Exception:
-            pass
-        try:
-            form.Refresh()
-        except Exception:
-            pass
+        if _dwmapi is not None:
+            try:
+                hwnd = form.Handle.ToInt32()
+                dwmapi = _dwmapi
+                val_none = ctypes.c_int(1)
+                # DWMWA_SYSTEMBACKDROP_TYPE (38) = DWMSBT_NONE (1)
+                dwmapi.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(val_none), 4)
+                # DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_DONOTROUND (1)
+                dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(val_none), 4)
+                # DWMWA_BORDER_COLOR (34) = DWMWA_COLOR_NONE (0xFFFFFFFE)
+                border_none = ctypes.c_uint(0xFFFFFFFE)
+                dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border_none), 4)
+                # Extend DWM glass sheet across entire client area for true per-pixel alpha
+                margins = _Margins(-1, -1, -1, -1)
+                dwmapi.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(margins))
+            except Exception:
+                pass
+        if refresh:
+            try:
+                form.Refresh()
+            except Exception:
+                pass
 
     try:
         if getattr(form, 'InvokeRequired', False):
@@ -1399,12 +1524,11 @@ class S1LF1WebviewApp:
             except Exception:
                 pass
             try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.FindWindowW(None, 'S1LF1 — Executive Terminal')
-                if hwnd:
-                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-                    user32.SetForegroundWindow(hwnd)
+                if _user32 is not None:
+                    hwnd = _user32.FindWindowW(None, 'S1LF1 — Executive Terminal')
+                    if hwnd:
+                        _user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                        _user32.SetForegroundWindow(hwnd)
             except Exception:
                 pass
         self._emit({'type': 'navigate', 'view': 'home'})
@@ -1437,8 +1561,11 @@ class S1LF1WebviewApp:
 
             def _on_apply_transparency():
                 _apply_transparent_window_style(win)
+                _install_transparency_guard(win)
 
             def _on_closed():
+                _release_transparency_guard(win)
+                _detach_theme_listener(getattr(win, 'native', None))
                 self._floating_window = None
                 if not self._closed and self._placement != 'center':
                     with self._lock:
@@ -1455,6 +1582,8 @@ class S1LF1WebviewApp:
         win = self._floating_window
         self._floating_window = None
         if win is not None:
+            _release_transparency_guard(win)
+            _detach_theme_listener(getattr(win, 'native', None))
             try:
                 win.destroy()
             except Exception:
@@ -1828,6 +1957,7 @@ class S1LF1WebviewApp:
             self._native_win.detach()
         except Exception:
             pass
+        _detach_theme_listener(getattr(self._main_window, 'native', None))
         self._close_floating_window()
         try:
             self.voice_daemon.stop()
