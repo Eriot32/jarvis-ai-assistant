@@ -28,7 +28,10 @@ WS_MAXIMIZEBOX = 0x00010000
 WS_SYSMENU = 0x00080000
 
 # Win32 Window Messages
+WM_CREATE = 0x0001
+WM_DESTROY = 0x0002
 WM_SIZE = 0x0005
+WM_ACTIVATE = 0x0006
 WM_CLOSE = 0x0010
 WM_GETMINMAXINFO = 0x0024
 WM_NCDESTROY = 0x0082
@@ -39,6 +42,7 @@ WM_NCLBUTTONDOWN = 0x00A1
 WM_NCLBUTTONUP = 0x00A2
 WM_NCLBUTTONDBLCLK = 0x00A3
 WM_SYSCOMMAND = 0x0112
+WM_PARENTNOTIFY = 0x0210
 WM_NCMOUSELEAVE = 0x02A2
 WM_DPICHANGED = 0x02E0
 
@@ -147,6 +151,14 @@ try:
         wintypes.LPARAM,
     ]
     _user32.DefWindowProcW.restype = ctypes.c_ssize_t
+    _user32.IsWindow.argtypes = [wintypes.HWND]
+    _user32.IsWindow.restype = wintypes.BOOL
+    _user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    _user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    _user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    _user32.GetClassNameW.restype = ctypes.c_int
+    _user32.EnumChildWindows.argtypes = [wintypes.HWND, WNDENUMPROC, wintypes.LPARAM]
+    _user32.EnumChildWindows.restype = wintypes.BOOL
     _uxtheme.SetWindowThemeAttribute.argtypes = [
         wintypes.HWND,
         ctypes.c_int,
@@ -207,6 +219,7 @@ class NativeWindowController:
         self._max_btn_rect: tuple[int, int, int, int] | None = None
         # Strong references to installed WndProcs: hwnd -> (WNDPROC_callable, old_wndproc_ptr)
         self._subclassed_hwnds: dict[int, tuple[object, int]] = {}
+        self._rescan_pending = False
 
         # Non-blocking background state dispatcher (prevents WinForms UI STA self-deadlock
         # when PyWebView evaluate_js() schedules continuations back onto the UI thread)
@@ -512,10 +525,42 @@ class NativeWindowController:
                         sender.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
                 except Exception:
                     pass
+                if getattr(args, 'IsSuccess', False):
+                    self._schedule_child_rescan()
 
             wv.CoreWebView2InitializationCompleted += _on_ready
         except Exception as exc:
             logger.debug('Could not set IsNonClientRegionSupportEnabled: %s', exc)
+
+    def _schedule_child_rescan(self) -> None:
+        """Coalesce a WebView2 child-HWND rescan onto the UI thread."""
+        form = self._form
+        if form is None or _user32 is None:
+            return
+        with self._lock:
+            if self._rescan_pending:
+                return
+            self._rescan_pending = True
+
+        def _run():
+            with self._lock:
+                self._rescan_pending = False
+                if not self._attached:
+                    return
+            self._subclass_child_drag_regions()
+
+        try:
+            from System import Action
+
+            if getattr(form, 'IsDisposed', False):
+                with self._lock:
+                    self._rescan_pending = False
+                return
+            form.BeginInvoke(Action(_run))
+        except Exception:
+            with self._lock:
+                self._rescan_pending = False
+            self._subclass_child_drag_regions()
 
     def _subclass_hwnd(self, hwnd: int, handler) -> None:
         if _user32 is None or not hwnd or hwnd in self._subclassed_hwnds:
@@ -541,6 +586,16 @@ class NativeWindowController:
             return
         my_pid = os.getpid()
 
+        # Drop entries for child HWNDs WebView2 destroyed; keeping them would make
+        # the idempotency check skip a recreated window that reused the handle.
+        with self._lock:
+            dead = [
+                h for h in self._subclassed_hwnds
+                if h != self._hwnd and not _user32.IsWindow(h)
+            ]
+            for h in dead:
+                self._subclassed_hwnds.pop(h, None)
+
         def _enum_cb(ch, _):
             ch_int = int(ch)
             if ch_int in self._subclassed_hwnds:
@@ -564,6 +619,7 @@ class NativeWindowController:
         """Cancel pending state notifications, restore original WndProcs, and release callbacks."""
         self._stop_state_dispatcher()
         with self._lock:
+            self._rescan_pending = False
             if not self._subclassed_hwnds:
                 self._attached = False
                 return
@@ -633,6 +689,21 @@ class NativeWindowController:
                 self._sync_top_padding(now_max)
                 self._emit_state({'maximized': now_max})
             return int(res)
+
+        if msg == WM_PARENTNOTIFY:
+            event = int(wp) & 0xFFFF
+            if event == WM_DESTROY:
+                with self._lock:
+                    self._subclassed_hwnds.pop(int(lp), None)
+            if event in (WM_CREATE, WM_DESTROY):
+                self._schedule_child_rescan()
+            return self._call_old_proc(old_ptr, hwnd, msg, wp, lp)
+
+        if msg == WM_ACTIVATE:
+            # WebView2 may recreate its Chrome_WidgetWin_0 child while the window
+            # is inactive; refresh the subclass set before the user interacts.
+            self._schedule_child_rescan()
+            return self._call_old_proc(old_ptr, hwnd, msg, wp, lp)
 
         if msg == WM_DPICHANGED:
             new_dpi = int(wp & 0xFFFF)

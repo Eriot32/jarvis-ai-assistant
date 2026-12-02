@@ -334,6 +334,15 @@ class PromptRuleTests(unittest.TestCase):
         self.assertIn('until the goal is achieved or a tool budget runs out',
                       prompt)
 
+    def test_capability_answers_stay_within_the_tools(self):
+        prompt = agent_module.SYSTEM_PROMPT
+
+        self.assertIn('Describing what you can do:', prompt)
+        self.assertIn('Say what you can attempt, never what is guaranteed',
+                      prompt)
+        self.assertIn('no absolutes, no boasting, no apologizing', prompt)
+        self.assertIn('no tool provides', prompt)
+
     def test_math_is_requested_as_latex(self):
         prompt = agent_module.SYSTEM_PROMPT
         self.assertIn('LaTeX', prompt)
@@ -347,8 +356,17 @@ class PromptRuleTests(unittest.TestCase):
         directive = math_directive()
         self.assertIn('$...$', directive)
         self.assertIn('$$...$$', directive)
-        self.assertIn('for this request only', directive)
+        self.assertIn('Formatting rule', directive)
+        self.assertIn('any math in the reply is LaTeX', directive)
         self.assertIn('GF(2^8)', directive)
+
+    def test_prompt_leaves_format_to_the_user(self):
+        prompt = agent_module.SYSTEM_PROMPT
+        self.assertIn('Match the format to the request', prompt)
+        self.assertIn('follow any format the user asks for', prompt)
+        for gone in ('one- or two-sentence plain summary', 'grouped by area',
+                     'avoid heavy markdown'):
+            self.assertNotIn(gone, prompt)
 
     def test_controller_appends_math_notice_before_the_gate_notice(self):
         agent = FakeAgent(script=[plain_msg('Sure, Master.')])

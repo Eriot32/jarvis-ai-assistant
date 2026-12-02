@@ -6,6 +6,7 @@ from unittest.mock import patch
 from tests._platform import ensure_winreg_stub
 ensure_winreg_stub()
 
+from s1lf1 import app_index
 from s1lf1.tools import apps, get_tool
 
 
@@ -55,6 +56,36 @@ class AppCatalogResolverTests(unittest.TestCase):
         self.assertIn("Google Chrome", result)
         startfile.assert_called_once_with("right.exe")
 
+    def test_start_menu_shortcut_does_not_substitute_notepad_plus_plus(self):
+        with patch.object(apps, "_bring_app_to_front", return_value=False), \
+             patch.object(apps, "_claim_app_launch", return_value=True), \
+             patch.object(apps, "_get_app_catalogs", return_value=({}, {})), \
+             patch.object(apps.os.path, "exists", return_value=True), \
+             patch.object(apps.os, "walk", return_value=[(r"C:\Start", [], ["Notepad++.lnk"])]), \
+             patch.object(apps.os, "startfile", create=True) as startfile, \
+             patch.object(apps.threading, "Thread"), \
+             patch.object(apps.winreg, "OpenKey", side_effect=OSError), \
+             patch.object(apps.app_index, "get_system_map", return_value={"notepad": "notepad.exe"}):
+            result = apps._open_application("notepad")
+
+        startfile.assert_called_once_with("notepad.exe")
+        self.assertIn("opened notepad", result.lower())
+
+
+class AppNameMatchingTests(unittest.TestCase):
+    def test_symbol_suffix_is_a_different_app(self):
+        self.assertFalse(app_index.name_matches("notepad", "notepad++"))
+        self.assertFalse(app_index.name_matches("notepad", "Notepad++"))
+
+    def test_whole_name_and_vendor_prefix_still_match(self):
+        self.assertTrue(app_index.name_matches("notepad", "Notepad"))
+        self.assertTrue(app_index.name_matches("chrome", "google chrome"))
+
+    def test_foreground_exe_does_not_look_like_the_shorter_name(self):
+        exe = r"C:\Program Files\Notepad++\notepad++.exe"
+        self.assertFalse(app_index.looks_like(exe, "notepad"))
+        self.assertTrue(app_index.looks_like(exe, "notepad++"))
+
 
 class YouTubeSearchTests(unittest.TestCase):
     def test_search_opens_encoded_results_url(self):
@@ -87,6 +118,12 @@ class YouTubeSearchTests(unittest.TestCase):
 
     def test_dedicated_tool_is_registered(self):
         self.assertIsNotNone(get_tool("play_youtube"))
+
+    def test_description_does_not_promise_playback(self):
+        description = get_tool("play_youtube").schema['function']['description']
+
+        self.assertIn('open the search results', description)
+        self.assertNotIn('play a song or video', description)
 
 
 class CloseApplicationSafetyTests(unittest.TestCase):

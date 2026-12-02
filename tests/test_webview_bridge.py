@@ -322,8 +322,6 @@ class WebviewBridgeTest(unittest.TestCase):
     def test_speak_text_marks_the_reply_so_it_can_be_stopped(self):
         def speak_async(text, *args, **kwargs):
             self.app.speaker.spoken.append(text)
-            self.app.speaker.is_speaking = True
-            self.app._on_speech_state_change(True)
 
         self.app.speaker.speak_async = speak_async
 
@@ -336,6 +334,29 @@ class WebviewBridgeTest(unittest.TestCase):
         self.api.stop_speech()
         speech = [e for e in self.events if e.get('type') == 'speech']
         self.assertEqual(speech[-1], {'type': 'speech', 'id': 'msg-1', 'active': False})
+
+    def test_shutdown_stops_speech_and_marks_unfinished_reply_failed(self):
+        conv = self.history_store.create_conversation('Shutdown check')
+        saved = self.history_store.append_message(
+            conv['id'], 's1lf1', 'Half an answer', status='streaming'
+        )
+        self.app._append_message(
+            's1lf1', 'Half an answer', pending=True, message_id=saved['id'], status='streaming'
+        )
+        self.app._is_busy = True
+
+        self.app.shutdown()
+
+        self.assertEqual(self.app.speaker.stop_calls, 1)
+        self.assertFalse(self.app._is_busy)
+        live = next(m for m in self.app._messages if m['id'] == saved['id'])
+        self.assertEqual(live['status'], 'failed')
+        self.assertNotIn('pending', live)
+        stored = next(
+            m for m in self.history_store.get_conversation(conv['id'])['messages']
+            if m['id'] == saved['id']
+        )
+        self.assertEqual(stored['status'], 'failed')
 
     def test_stop_speech_restores_the_icon_when_the_engine_fails(self):
         def boom():

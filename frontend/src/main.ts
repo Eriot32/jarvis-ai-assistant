@@ -11,7 +11,6 @@ import { createHeader } from './components/header';
 import { createAvatarStage } from './components/avatar-stage';
 import { createChatView } from './components/chat-view';
 import { createComposer } from './components/composer';
-import { createQuickCards } from './components/quick-cards';
 import { createSettingsDrawer } from './components/settings-drawer';
 import { createApprovalModal } from './components/approval-modal';
 import { mountToasts, toast } from './components/toast';
@@ -41,7 +40,6 @@ async function boot(): Promise<void> {
   const stage = createAvatarStage(store, feed, producer);
   const chat = createChatView(store, backend);
   const composer = createComposer(store, backend);
-  const quickCards = createQuickCards(backend);
 
   const heroGreeting = h(
     'div',
@@ -69,7 +67,7 @@ async function boot(): Promise<void> {
 
   const stageCol = h('div', { class: 'stage-col' }, stage, heroGreeting);
   const chatCol = h('div', { class: 'chat-col' }, floatingNote, chat);
-  const centerColumn = h('div', { class: 'center-stack' }, stageCol, chatCol, composer, quickCards);
+  const centerColumn = h('div', { class: 'center-stack' }, stageCol, chatCol, composer);
   const workspace = h('main', { class: 'workspace' }, header, centerColumn);
   const island = h('div', { class: 'app-island' }, srBrand, sidebar, workspace);
   const shell = h('div', { class: 'app-shell' }, island);
@@ -89,7 +87,6 @@ async function boot(): Promise<void> {
     heroGreeting,
     chatCol,
     composer,
-    quickCards,
   });
 
   store.subscribe((s, prev) => {

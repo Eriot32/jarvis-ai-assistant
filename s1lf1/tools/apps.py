@@ -32,7 +32,7 @@ def _bring_app_to_front(term):
             nonlocal matched
             if win32gui.IsWindowVisible(hwnd):
                 txt = win32gui.GetWindowText(hwnd).lower()
-                if term in txt:
+                if app_index.name_matches(term, txt):
                     win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
                     win32gui.SetForegroundWindow(hwnd)
                     matched = True
@@ -303,7 +303,7 @@ def _open_application(app_name):
             pass
 
     for k, v in disk.items():
-        if (clean == k or clean in k) and os.path.exists(v):
+        if app_index.name_matches(clean, k) and os.path.exists(v):
             try:
                 os.startfile(v)
                 threading.Thread(target=lambda: (time.sleep(1.0), _bring_app_to_front(clean)), daemon=True).start()
@@ -320,7 +320,8 @@ def _open_application(app_name):
         if os.path.exists(s_dir):
             for root, _, files in os.walk(s_dir):
                 for f in files:
-                    if f.lower().endswith('.lnk') and clean in f.lower():
+                    stem = os.path.splitext(f)[0]
+                    if f.lower().endswith('.lnk') and app_index.name_matches(clean, stem):
                         lnk_path = os.path.join(root, f)
                         try:
                             os.startfile(lnk_path)
@@ -337,8 +338,8 @@ def _open_application(app_name):
                 num = winreg.QueryInfoKey(k)[0]
                 for i in range(num):
                     sub = winreg.EnumKey(k, i)
-                    sub_low = sub.lower()
-                    if clean in sub_low or sub_low.startswith(clean):
+                    sub_stem = os.path.splitext(sub.lower())[0]
+                    if app_index.name_matches(clean, sub_stem):
                         with winreg.OpenKey(k, sub) as sk:
                             # QueryValue returns the value STRING itself
                             # (unpacking it into two variables iterates the
@@ -402,7 +403,7 @@ def _app_paths_exe(clean):
             with winreg.OpenKey(hive, r'Software\Microsoft\Windows\CurrentVersion\App Paths') as k:
                 for i in range(winreg.QueryInfoKey(k)[0]):
                     sub_low = winreg.EnumKey(k, i).lower()
-                    if clean in sub_low or sub_low.startswith(clean):
+                    if app_index.name_matches(clean, os.path.splitext(sub_low)[0]):
                         with winreg.OpenKey(k, sub_low) as sk:
                             exe = _exe_from_target(winreg.QueryValue(sk, ''))
                         if exe:
@@ -437,7 +438,7 @@ def resolve_app_exe(app_name):
         if exe:
             return exe
     for key in sorted(disk):
-        if clean in key:
+        if app_index.name_matches(clean, key):
             exe = _exe_from_target(disk[key])
             if exe:
                 return exe
@@ -450,7 +451,7 @@ def resolve_app_exe(app_name):
         'type': 'function',
         'function': {
             'name': 'play_youtube',
-            'description': "Use when asked to play a song or video on YouTube. Don't use when asked to open YouTube itself or a web page. EN: 'Play lo-fi jazz.' ID: 'Putar lagu jazz.'",
+            'description': "Use when asked to find a song or video on YouTube and open the search results. Don't use when asked to open YouTube itself or a web page. EN: 'Find lo-fi jazz on YouTube.' ID: 'Cari lagu jazz di YouTube.'",
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -473,76 +474,6 @@ def _play_youtube(query):
         return "I couldn't open the YouTube search in your browser, Master."
     except Exception as exc:
         return f"Error opening YouTube: {exc}"
-
-
-def _configured_target(section, requested_name):
-    """Resolve a user-owned name from the local configuration file."""
-    try:
-        from s1lf1.config import load_config
-        entries = load_config().get(section, {})
-        wanted = requested_name.lower().strip()
-        if wanted in entries:
-            return entries[wanted]
-        for name, value in entries.items():
-            if wanted == name.lower().strip():
-                return value
-    except Exception:
-        pass
-    return None
-
-
-@register(
-    {
-        'type': 'function',
-        'function': {
-            'name': 'open_whatsapp_contact',
-            'description': "Use when asked to open a saved WhatsApp contact chat. Don't use when the contact is not saved or for other messaging apps. EN: 'Message Sarah on WhatsApp.' ID: 'Buka chat Sarah.'",
-            'parameters': {
-                'type': 'object',
-                'properties': {'contact_name': {'type': 'string', 'description': 'Saved WhatsApp contact name'}},
-                'required': ['contact_name']
-            }
-        }
-    },
-)
-def _open_whatsapp_contact(contact_name):
-    target = _configured_target('whatsapp_contacts', contact_name)
-    if not target:
-        return (f"No WhatsApp contact named '{contact_name}' is configured. Add its phone number "
-                "in the whatsapp_contacts section of data/config.json (inside the app folder).")
-    phone = ''.join(char for char in str(target) if char.isdigit())
-    if not phone:
-        return f"The saved WhatsApp number for '{contact_name}' is invalid."
-    if not webbrowser.open(f'https://wa.me/{phone}'):
-        return f"FAILED: Could not open browser for WhatsApp contact '{contact_name}'."
-    return f"Browser launch requested for WhatsApp chat '{contact_name}' (link opened; message delivery is not verified)."
-
-
-@register(
-    {
-        'type': 'function',
-        'function': {
-            'name': 'open_discord_channel',
-            'description': "Use when asked to open a saved Discord channel or invite. Don't use when the channel is not configured or for other apps. EN: 'Open Discord gaming.' ID: 'Buka kanal Discord gaming.'",
-            'parameters': {
-                'type': 'object',
-                'properties': {'channel_name': {'type': 'string', 'description': 'Saved Discord channel or invite name'}},
-                'required': ['channel_name']
-            }
-        }
-    },
-)
-def _open_discord_channel(channel_name):
-    target = _configured_target('discord_channels', channel_name)
-    if not target:
-        return (f"No Discord channel named '{channel_name}' is configured. Add its full Discord channel "
-                "URL or server-invite URL in the discord_channels section of data/config.json.")
-    url = str(target).strip()
-    if not url.startswith(('https://', 'http://', 'discord://')):
-        return f"The saved Discord location for '{channel_name}' must be a full URL."
-    if not webbrowser.open(url):
-        return f"FAILED: Could not open Discord location '{channel_name}'."
-    return f"Launch requested for Discord location '{channel_name}' (link opened; channel load is not verified)."
 
 
 _PROTECTED_APP_STEMS = frozenset({

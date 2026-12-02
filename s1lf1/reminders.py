@@ -631,25 +631,100 @@ class WindowsBalloonNotifier:
         self._lock = threading.Lock()
         self._hwnd = 0
         self._added = False
+        self._hicon = 0
+        self._ready = threading.Event()
+        self._thread = None
+        self._error = ''
+
+    def _run_window_thread(self):
+        """Create the hidden tray window on this thread and run its message pump.
+
+        Win32 windows belong to the thread that created them, so the window is
+        destroyed here as well. The pump also handles TaskbarCreated so the tray
+        icon survives an Explorer restart.
+        """
+        try:
+            import win32con
+            import win32gui
+
+            class_name = f'S1LF1ReminderTray_{os.getpid()}_{id(self)}'
+            wc = win32gui.WNDCLASS()
+            wc.hInstance = win32gui.GetModuleHandle(None)
+            wc.lpszClassName = class_name
+            wc.lpfnWndProc = {
+                win32con.WM_CLOSE: self._on_close,
+                win32con.WM_DESTROY: self._on_destroy,
+                win32gui.RegisterWindowMessage('TaskbarCreated'): self._on_taskbar_created,
+            }
+            try:
+                atom = win32gui.RegisterClass(wc)
+            except Exception:
+                atom = class_name
+            hwnd = win32gui.CreateWindow(
+                atom, 'S1LF1 Reminders', 0, 0, 0, 0, 0,
+                0, 0, wc.hInstance, None,
+            )
+        except Exception as exc:
+            self._error = str(exc)
+            self._ready.set()
+            return
+
+        self._hwnd = hwnd
+        self._ready.set()
+        try:
+            win32gui.PumpMessages()
+        finally:
+            if self._hwnd == hwnd:
+                self._hwnd = 0
+
+    def _on_close(self, hwnd, msg, wp, lp):
+        try:
+            import win32gui
+            if self._added:
+                win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (hwnd, 1))
+            win32gui.DestroyWindow(hwnd)
+        except Exception:
+            pass
+        self._added = False
+        return 0
+
+    def _on_destroy(self, hwnd, msg, wp, lp):
+        try:
+            import win32gui
+            win32gui.PostQuitMessage(0)
+        except Exception:
+            pass
+        return 0
+
+    def _on_taskbar_created(self, hwnd, msg, wp, lp):
+        try:
+            import win32con
+            import win32gui
+            if self._added and self._hicon:
+                win32gui.Shell_NotifyIcon(
+                    win32gui.NIM_ADD,
+                    (hwnd, 1, win32gui.NIF_ICON | win32gui.NIF_TIP,
+                     win32con.WM_USER + 20, self._hicon, 'S1LF1 Reminder'),
+                )
+        except Exception:
+            pass
+        return 0
 
     def _ensure_window_locked(self):
         if self._hwnd:
             return self._hwnd
-        import win32con
-        import win32gui
-
-        wc = win32gui.WNDCLASS()
-        wc.hInstance = win32gui.GetModuleHandle(None)
-        wc.lpszClassName = f'S1LF1ReminderTray_{os.getpid()}_{id(self)}'
-        wc.lpfnWndProc = {win32con.WM_DESTROY: lambda h, m, w, l: 0}
-        try:
-            atom = win32gui.RegisterClass(wc)
-        except Exception:
-            atom = wc.lpszClassName
-        self._hwnd = win32gui.CreateWindow(
-            atom, 'S1LF1 Reminders', 0, 0, 0, 0, 0,
-            0, 0, wc.hInstance, None,
+        self._ready.clear()
+        self._error = ''
+        self._thread = threading.Thread(
+            target=self._run_window_thread,
+            name='S1LF1ReminderTray',
+            daemon=True,
         )
+        self._thread.start()
+        if not self._ready.wait(timeout=2.0):
+            raise RuntimeError('reminder tray window did not start')
+        if not self._hwnd:
+            raise RuntimeError(self._error or 'reminder tray window unavailable')
         return self._hwnd
 
     def notify(self, title: str, body: str, scheduled_str: str = '') -> tuple[bool, str]:
@@ -663,6 +738,7 @@ class WindowsBalloonNotifier:
             with self._lock:
                 hwnd = self._ensure_window_locked()
                 hicon = win32gui.LoadIcon(0, win32con.IDI_INFORMATION)
+                self._hicon = hicon
                 if not self._added:
                     win32gui.Shell_NotifyIcon(
                         win32gui.NIM_ADD,
@@ -716,17 +792,16 @@ class WindowsBalloonNotifier:
 
     def shutdown(self):
         with self._lock:
-            if not self._hwnd:
-                return
-            try:
-                import win32gui
-                if self._added:
-                    win32gui.Shell_NotifyIcon(win32gui.NIM_DELETE, (self._hwnd, 1))
-                win32gui.DestroyWindow(self._hwnd)
-            except Exception:
-                pass
+            hwnd = self._hwnd
             self._hwnd = 0
-            self._added = False
+        if not hwnd:
+            return
+        try:
+            import win32con
+            import win32gui
+            win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+        except Exception:
+            pass
 
 
 class ReminderScheduler:

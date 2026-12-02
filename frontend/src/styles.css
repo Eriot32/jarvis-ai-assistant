@@ -712,9 +712,6 @@
   .workspace[data-view="chat"] .hero-copy {
     display: none;
   }
-  .workspace[data-view="chat"] .quick-cards {
-    display: none;
-  }
   .workspace[data-view="chat"] .chat-col {
     display: flex;
     flex-direction: column;
@@ -1164,59 +1161,6 @@
   .seg-btn:hover { color: var(--color-text); }
   .seg-btn:focus-visible { outline: 2px solid var(--color-purple-bright); outline-offset: 1px; }
   .seg-btn.is-on { background: rgba(167, 139, 250, 0.24); color: var(--color-purple-bright); box-shadow: inset 0 0 0 1px rgba(196, 167, 255, 0.34); }
-
-  /* ---------- Quick Action Cards (References 2, 3 & 4) ---------- */
-  .quick-cards {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    flex: none;
-  }
-  .qcard {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 12px 14px;
-    border-radius: var(--radius-card);
-    background: var(--glass);
-    border: 1px solid var(--glass-border);
-    box-shadow: 0 12px 28px -16px rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(14px);
-    cursor: pointer;
-    transition: transform .16s ease, background-color .16s ease, border-color .16s ease;
-  }
-  .qcard:hover {
-    transform: translateY(-2px);
-    background: var(--glass-hover);
-    border-color: rgba(196, 167, 255, 0.28);
-  }
-  .qcard-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 2px;
-  }
-  .qcard-icon {
-    display: inline-grid; place-items: center;
-    width: 28px; height: 28px; border-radius: 9px;
-    background: rgba(167, 139, 250, 0.16);
-    color: var(--color-purple-bright);
-    box-shadow: inset 0 0 0 1px rgba(196, 167, 255, 0.22);
-  }
-  .qcard-btn {
-    height: 24px; padding: 0 10px; border-radius: 999px;
-    background: rgba(255, 255, 255, 0.06); border: 1px solid var(--glass-border);
-    color: var(--color-text); font: 600 11px/1 var(--font-sans); cursor: pointer;
-    transition: background-color .15s, border-color .15s;
-  }
-  .qcard-btn:hover:not(:disabled) {
-    background: rgba(167, 139, 250, 0.26);
-    border-color: rgba(196, 167, 255, 0.38);
-  }
-  .qcard-btn:disabled { opacity: .5; cursor: progress; }
-  .qcard-title { margin: 0; font: 650 13px/1.25 var(--font-sans); color: var(--color-text); }
-  .qcard-desc { margin: 0; font-size: 11.5px; line-height: 1.38; color: var(--color-dim); }
 
   /* ---------- Buttons & Inputs ---------- */
   .btn {
@@ -1887,8 +1831,6 @@
     .workspace[data-view="home"] .stage-col {
       --stage-size: min(calc(clamp(124px, 22vh, 168px) * var(--dashboard-avatar-scale, 1)), min(48vw, 36vh));
     }
-    .qcard { padding: 10px 12px; }
-    .qcard-desc { display: none; }
   }
 
   @media (max-height: 650px) {
@@ -1903,13 +1845,10 @@
     .hero-title { font-size: 20px; }
     .hero-sub { display: none; }
     .composer-card { padding: 9px 12px 8px; gap: 6px; }
-    .qcard { padding: 9px 12px; }
-    .qcard-desc { display: none; }
   }
 
   @media (max-width: 640px) {
     .hide-sm { display: none; }
-    .quick-cards { grid-template-columns: 1fr; }
   }
 
   /* ---------- Tier 2 Human Approval Modal ---------- */

@@ -22,6 +22,8 @@ MAX_TEXT = 5000
 PASTE_THRESHOLD = 80
 WINDOW_WAIT_SECONDS = 8.0
 CLIPBOARD_SETTLE_SECONDS = 0.2
+NEW_DOCUMENT_APPS = frozenset({'notepad.exe', 'notepad++.exe'})
+NEW_DOCUMENT_SETTLE_SECONDS = 0.3
 
 
 @dataclass(frozen=True)
@@ -71,7 +73,12 @@ def _top_window_for(exe):
             return False
         return True
 
-    win32gui.EnumWindows(callback, None)
+    try:
+        win32gui.EnumWindows(callback, None)
+    except Exception:
+        # Some pywin32 builds raise when the callback stops enumeration early;
+        # a window already found is still valid.
+        pass
     return found[0] if found else 0
 
 
@@ -186,9 +193,19 @@ def _send_enter():
     win32api.keybd_event(win32con.VK_RETURN, 0, win32con.KEYEVENTF_KEYUP, 0)
 
 
-def focus_and_type(process_hint, text, press_enter=False):
+def _send_new_document():
+    """Ctrl+N: start a fresh document instead of typing into the open file."""
+    win32api.keybd_event(win32con.VK_CONTROL, 0, 0, 0)
+    win32api.keybd_event(ord('N'), 0, 0, 0)
+    win32api.keybd_event(ord('N'), 0, win32con.KEYEVENTF_KEYUP, 0)
+    win32api.keybd_event(win32con.VK_CONTROL, 0, win32con.KEYEVENTF_KEYUP, 0)
+    time.sleep(NEW_DOCUMENT_SETTLE_SECONDS)
+
+
+def focus_and_type(process_hint, text, press_enter=False, new_file=True):
     """Focus the app matched by process_hint and type text into it.
 
+    Editors in NEW_DOCUMENT_APPS get Ctrl+N first unless new_file is False.
     Returns TypeResult. Every failure path returns before any keystroke.
     """
     text = '' if text is None else str(text)
@@ -220,6 +237,10 @@ def focus_and_type(process_hint, text, press_enter=False):
 
     if _field_state() == 'blocked':
         return TypeResult(False, 'the focused control is not a text field', exe, title)
+
+    if new_file and exe in NEW_DOCUMENT_APPS:
+        _send_new_document()
+        title = _window_title(hwnd)
 
     saved = _clipboard_text()
     use_paste = '\n' in text or len(text) > PASTE_THRESHOLD
@@ -259,9 +280,10 @@ def focus_and_type(process_hint, text, press_enter=False):
         'function': {
             'name': 'type_text',
             'description': (
-                "Use when typing text or multiline code into a desktop app. "
-                "Don't use when opening apps or controlling a browser page. "
-                "EN: 'Type this in Notepad.' ID: 'Ketik ini di Notepad.'"
+                "Use when typing text or code into a desktop app. Starts a new document so "
+                "open files are not overwritten; opt out with new_file=false. "
+                "Don't use when controlling a browser page. "
+                "EN: 'Type in Notepad.' ID: 'Ketik ini di Notepad.'"
             ),
             'parameters': {
                 'type': 'object',
@@ -274,6 +296,15 @@ def focus_and_type(process_hint, text, press_enter=False):
                         'type': 'string',
                         'description': 'Text to type. May be multiline. Maximum 5000 characters.',
                     },
+                    'new_file': {
+                        'type': 'boolean',
+                        'description': (
+                            'Open a fresh document before typing so an already-open file is not '
+                            'overwritten. Defaults to true. Set false only when the user asks to '
+                            'type into the file that is already open.'
+                        ),
+                        'default': True,
+                    },
                     'press_enter': {
                         'type': 'boolean',
                         'description': 'Press Enter after typing. Defaults to false.',
@@ -285,8 +316,8 @@ def focus_and_type(process_hint, text, press_enter=False):
         },
     },
 )
-def type_text(app_name, text, press_enter=False):
-    result = focus_and_type(app_name, text, press_enter)
+def type_text(app_name, text, press_enter=False, new_file=True):
+    result = focus_and_type(app_name, text, press_enter, new_file)
     logger.info("type_text ok=%s process=%s chars=%d",
                 result.ok, result.process or app_name, len('' if text is None else str(text)))
     if result.ok:

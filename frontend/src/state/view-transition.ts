@@ -7,7 +7,6 @@ const EASE_STANDARD = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const SHARED_DURATION_MS = 480;
 const EXIT_DURATION_MS = 200;
 const ENTER_PANEL_MS = 320;
-const CARD_STAGGER_MS = 42;
 
 export interface TransitionElements {
   workspace: HTMLElement;
@@ -16,7 +15,6 @@ export interface TransitionElements {
   heroGreeting: HTMLElement;
   chatCol: HTMLElement;
   composer: HTMLElement;
-  quickCards: HTMLElement;
 }
 
 /**
@@ -24,7 +22,7 @@ export interface TransitionElements {
  * - Shared Element (DOM FLIP) for `.stage` (exact 1:1 circular avatar + live video + FFT ring)
  *   and pure translation for `.status-pill` (no blurry font stretching).
  * - Container Transform for `.composer` (smooth travel + subtle card elevation morph, no scaleX distortion).
- * - Fade Through exit/entrance for Home-only content (greeting + staggered quick cards)
+ * - Fade Through exit/entrance for Home-only content (greeting)
  *   and Conversation panel (`chatCol`), in both directions.
  * - Keeps left sidebar, top header, and native window completely stationary.
  * - Interrupt-safe: cancels stale animations and cleans up exit layers deterministically.
@@ -102,24 +100,6 @@ export function createViewTransitionController(els: TransitionElements) {
         { duration: 160, easing: EASE_STANDARD, fill: 'forwards' },
       );
     }
-
-    const cards = [...els.quickCards.querySelectorAll<HTMLElement>('.quick-card')];
-    cards.forEach((card, idx) => {
-      const ghost = pinGhost(layer, wsRect, card);
-      track(
-        ghost,
-        [
-          { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-          { opacity: 0, transform: 'translate3d(0, 10px, 0) scale(0.98)' },
-        ],
-        {
-          duration: EXIT_DURATION_MS,
-          delay: idx * CARD_STAGGER_MS,
-          easing: EASE_STANDARD,
-          fill: 'forwards',
-        },
-      );
-    });
 
     els.workspace.append(layer);
     return layer;
@@ -269,22 +249,6 @@ export function createViewTransitionController(els: TransitionElements) {
         ],
         { duration: 280, delay: 100, easing: EASE_STANDARD, fill: 'backwards' },
       );
-      const cards = [...els.quickCards.querySelectorAll<HTMLElement>('.quick-card')];
-      cards.forEach((card, idx) => {
-        track(
-          card,
-          [
-            { opacity: 0, transform: 'translate3d(0, 10px, 0) scale(0.98)' },
-            { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-          ],
-          {
-            duration: 280,
-            delay: 120 + idx * CARD_STAGGER_MS,
-            easing: EASE_STANDARD,
-            fill: 'backwards',
-          },
-        );
-      });
     }
 
     const pending = [...activeAnimations];

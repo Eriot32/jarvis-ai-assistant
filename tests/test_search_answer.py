@@ -111,26 +111,26 @@ class DateTests(unittest.TestCase):
 
 
 class FormatTests(unittest.TestCase):
-    def test_tables_rules_headers_and_pipes_become_prose(self):
-        text = (
-            '| Source | Claim |\n|---|---|\n| Reuters | Record revenue |\n'
-            '---\n# Assessment\nThis is text | with a pipe.'
-        )
-        clean = search_answer.sanitize_format(text)
-        self.assertNotIn('|', clean)
-        self.assertNotIn('---', clean)
-        self.assertNotIn('#', clean)
-        self.assertIn('Source: Reuters; Claim: Record revenue.', clean)
-        self.assertIn('Assessment', clean)
-        self.assertIn('This is text; with a pipe.', clean)
+    def test_composer_prompt_leaves_format_to_the_question(self):
+        sources = search_answer.parse_search_output(SEARCH_TEXT)
+        for strict in (False, True):
+            system = search_answer.build_composer_messages(
+                'q', 'en', sources, NOW, strict=strict)[0]['content']
+            self.assertIn('You are S1LF1', system)
+            self.assertIn('Search answer rules', system)
+            self.assertIn('Use the format the question asks for', system)
+            self.assertIn('clearest structure', system)
+            self.assertNotIn('way you would in a conversation', system)
+            self.assertNotIn('Weave sources', system)
+            self.assertNotIn('No tables', system)
+            self.assertNotIn('flowing prose', system)
 
-    def test_composer_accepts_a_table_output_after_sanitizing(self):
-        agent = FakeComposerAgent([
-            '| Source | Claim |\n|---|---|\n| Reuters | Record revenue |',
-        ])
+    def test_composer_preserves_a_markdown_table(self):
+        table = '| Source | Claim |\n|---|---|\n| Reuters | Record revenue |'
+        agent = FakeComposerAgent([table])
         out = search_answer.compose(
             agent, 'q', 'en', search_answer.parse_search_output(SEARCH_TEXT), NOW)
-        self.assertNotIn('|', out)
+        self.assertEqual(out, table)
         self.assertEqual(len(agent.calls), 1)
         self.assertIsNone(agent.calls[0]['tools'])
 

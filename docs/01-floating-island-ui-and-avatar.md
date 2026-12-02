@@ -12,7 +12,7 @@ Perubahan utama:
 - **Shell Floating Island:** Window desktop dengan sudut membulat (`--radius-shell`), palet dark purple / deep indigo dengan ambient glow halus, dan kartu glassmorphism.
 - **Avatar Elf Baru:** Mengganti aset video idle dan speaking ke model elf baru sambil mempertahankan circular portrait crop dan real-time 32-band radial FFT spectrum (ungu saat listening, hijau saat speaking).
 - **Deduplikasi Controls:** Menghapus tombol kontrol yang duplikat di header, composer, dan menu Conversation lama; seluruh kontrol perangkat/tampilan (`Mic on/off`, pemilihan speaker, `Center panel / Floating window`, `Settings`) dipusatkan secara rapi di bagian bawah sidebar kiri (**Controls**).
-- **Penghapusan Legacy UI:** Menghapus seluruh sisa modul CustomTkinter sehingga `s1lf1/ui/` kini bersih dan hanya berisi `webview_app.py`.
+- **Penghapusan Legacy UI:** Menghapus seluruh sisa modul CustomTkinter sehingga `s1lf1/ui/` kini hanya berisi `webview_app.py` dan `native_window.py`.
 - **Unified Backend & Language Setting:** Menyatukan alur pengiriman pesan (`sendMessage(text)`) dan menambahkan pilihan bahasa balasan (`Language`: Auto / Indonesian / English) di Settings drawer.
 
 ---
