@@ -826,7 +826,8 @@ class SearchPipelineTests(_WebTest):
         release = threading.Event()
         self.addCleanup(release.set)
 
-        def stalled(query, endpoint, deadline):
+        # Tavily is called as (query, key, deadline, news=recent).
+        def stalled(query, endpoint, deadline, **_kwargs):
             release.wait(2.0)
             return []
 

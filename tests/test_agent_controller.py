@@ -690,7 +690,8 @@ class BudgetLoopTests(unittest.TestCase):
         def respond(messages):
             if any(m.get('content') == FINAL_ANSWER_INSTRUCTION
                    for m in messages):
-                raise ProviderError('model down')
+                raise ProviderError(
+                    'model down', provider='fake', kind='server')
             return msg_with_calls(
                 tool_call('c1', 'search_web', '{"query": "one"}'))
 
