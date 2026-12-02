@@ -449,8 +449,17 @@ class AgentController:
             '"tool": "<name>"|null}. Use false for questions, explanations, '
             "or when no tool is required."
         )
+        main_prompt = ''
+        if task_messages and task_messages[0].get('role') == 'system':
+            main_prompt = task_messages[0].get('content') or ''
+        if not main_prompt:
+            main_prompt = build_system_prompt(
+                getattr(agent, 'language', 'en') or 'en')
         messages = [
-            {'role': 'system', 'content': 'You route requests to tools. Return JSON only.'},
+            {'role': 'system',
+             'content': f'{main_prompt}\n\n'
+                        'Tool routing rules:\n'
+                        'You route requests to tools. Return JSON only.'},
             {'role': 'user', 'content': prompt},
         ]
         try:

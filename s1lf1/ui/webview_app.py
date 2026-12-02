@@ -317,9 +317,9 @@ _AUTO_SPEECH_WORDS = 100
 def _auto_speech_text(text) -> str:
     """What the automatic read-aloud says for one reply.
 
-    Short replies are read in full. Long replies are prompted to open with a
-    short summary paragraph, so only that opener is spoken; if there is no
-    summary, the first sentence stands in.
+    Short replies are read in full. For long replies only the opening
+    paragraph is spoken; if there is no paragraph, the first sentence stands
+    in.
     """
     cleaned = clean_for_speech(text)
     if not cleaned:

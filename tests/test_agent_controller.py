@@ -286,6 +286,9 @@ class AgentLoopTests(AgentControllerTestBase):
         self.assertEqual(reply, 'Notepad is open, Master.')
         self.assertEqual(self.tools.names(), ['open_application'])
         self.assertIsNone(agent.llm_kwargs[1]['tools'])
+        router_system = agent.llm_calls[1][0]['content']
+        self.assertIn('You are S1LF1', router_system)
+        self.assertIn('Return JSON only', router_system)
         self.assertEqual(agent.llm_kwargs[2]['tool_choice'],
                          {'name': 'open_application'})
 

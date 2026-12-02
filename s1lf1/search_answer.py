@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
+from s1lf1.agent import build_system_prompt
 from s1lf1.translation import detect_language
 
 
@@ -225,9 +226,10 @@ def build_composer_messages(question, language, sources, now, voice=False,
             'This date overrides any belief about today. Mention a site or '
             'date only where it matters. Never call the results fake, '
             'fabricated, future-dated, suspicious, or unverified. Never add '
-            'a credibility assessment. No tables, pipe characters, horizontal '
-            'rules, or headers. Write flowing prose. If sources disagree, '
-            'report both. If results are thin, say what is missing. Reply in '
+            'a credibility assessment. Use the format the question asks for; '
+            'if it asks for none, choose the clearest structure for the '
+            'content. If sources disagree, report both. If results are thin, '
+            'say what is missing. Reply in '
             f'{_language_name(language)}.'
         )
     else:
@@ -236,25 +238,19 @@ def build_composer_messages(question, language, sources, now, voice=False,
             'rules exactly.\n'
             f'- Today is {label}. This date overrides any belief you have '
             'about today. These results are current.\n'
-            '- Tell the user what you found the way you would in a '
-            'conversation. Weave sources and dates in casually where they '
-            'matter, never as a repeated "According to X (date)" pattern.\n'
+            '- Use the format the question asks for. If it asks for none, '
+            'choose the clearest structure for the content. Put sources and '
+            'dates where they help, never as a repeated "According to X '
+            '(date)" pattern.\n'
             '- Never call the results fake, fabricated, future-dated, '
             'suspicious, or unverified. Never add a credibility or '
             'reliability assessment.\n'
             '- Never contradict the results with training knowledge.\n'
             '- If sources disagree, report each with attribution. If results '
             'are thin, say what was found and what was not.\n'
-            '- Write flowing prose. No tables, no pipe characters, no '
-            'horizontal rules, no headers.\n'
             '- Match the length to the question: a short reply for a small '
             'question, a fuller explanation for a bigger one.\n'
             f'- Reply in {_language_name(language)}.'
-        )
-    if voice:
-        system += (
-            '\n- Voice mode: use natural, flowing sentences and read dates '
-            'the way a person speaks.'
         )
     user = (
         f'Retrieved live from the web on {label}. These results are current.\n\n'
@@ -263,63 +259,11 @@ def build_composer_messages(question, language, sources, now, voice=False,
         f'Sources:\n{build_source_block(sources, now, voice)}'
     )
     return [
-        {'role': 'system', 'content': system},
+        {'role': 'system',
+         'content': f'{build_system_prompt(language)}\n\n'
+                    f'Search answer rules:\n{system}'},
         {'role': 'user', 'content': user},
     ]
-
-
-def _is_table_separator(line):
-    cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
-    return bool(cells) and all(
-        re.match(r'^:?-{2,}:?$', cell) for cell in cells
-    )
-
-
-def _split_row(line):
-    return [cell.strip() for cell in line.strip().strip('|').split('|')]
-
-
-def sanitize_format(text):
-    """Convert markdown tables, headers, rules, and pipes to plain prose."""
-    text = str(text or '').replace('\r\n', '\n').replace('\r', '\n')
-    lines = text.split('\n')
-    out = []
-    index = 0
-    while index < len(lines):
-        line = lines[index].rstrip()
-        stripped = line.strip()
-        if re.match(r'^([-*_]\s*){3,}$', stripped):
-            index += 1
-            continue
-        if stripped and '|' in stripped and index + 1 < len(lines) and \
-                _is_table_separator(lines[index + 1]):
-            header = _split_row(stripped)
-            index += 2
-            while index < len(lines) and '|' in lines[index] and \
-                    lines[index].strip():
-                cells = _split_row(lines[index])
-                pairs = [
-                    f'{head}: {cell}'
-                    for head, cell in zip(header, cells) if head and cell
-                ]
-                out.append('; '.join(pairs) + '.' if pairs else '')
-                index += 1
-            continue
-        if re.match(r'^[\s|:-]+$', stripped) and '|' in stripped:
-            index += 1
-            continue
-        if stripped.startswith('#'):
-            stripped = stripped.lstrip('#').strip()
-        if '|' in stripped:
-            stripped = '; '.join(
-                part.strip() for part in stripped.split('|') if part.strip()
-            )
-        stripped = stripped.replace('**', '').replace('__', '').replace('`', '')
-        out.append(stripped)
-        index += 1
-    text = '\n'.join(out)
-    text = re.sub(r'\n{3,}', '\n\n', text)
-    return text.strip()
 
 
 def _sentences(text):
@@ -428,7 +372,7 @@ def compose(agent, question, language, sources, now, voice=False):
     logger.info('search composer user prompt: %s', messages[1]['content'])
     try:
         response = agent._create_chat_completion(messages, tools=None)
-        text = sanitize_format((response.text or '').strip())
+        text = (response.text or '').strip()
     except Exception:
         logger.exception('search composer call failed')
         return fallback_digest(sources, language, now, voice)
@@ -442,7 +386,7 @@ def compose(agent, question, language, sources, now, voice=False):
     logger.info('search composer retry prompt: %s', strict[0]['content'])
     try:
         response = agent._create_chat_completion(strict, tools=None)
-        text = sanitize_format((response.text or '').strip())
+        text = (response.text or '').strip()
     except Exception:
         logger.exception('search composer retry failed')
         return fallback_digest(sources, language, now, voice)
