@@ -30,6 +30,7 @@ class FocusAndTypeTests(unittest.TestCase):
         self.paste = self._patch('_send_paste')
         self.send = self._patch('_send_text')
         self.enter = self._patch('_send_enter')
+        self.new_doc = self._patch('_send_new_document')
         self.copy = self._patch('copy', target=input_text.pyperclip)
         self.sleep = self._patch('sleep', target=input_text.time)
 
@@ -103,6 +104,29 @@ class FocusAndTypeTests(unittest.TestCase):
 
         self.assertTrue(result.ok)
         open_app.assert_called_once_with('notepad')
+        self.send.assert_called_once_with('hello')
+
+    def test_editor_starts_a_new_document_by_default(self):
+        result = input_text.focus_and_type('notepad', 'hello')
+
+        self.assertTrue(result.ok)
+        self.new_doc.assert_called_once_with()
+        self.send.assert_called_once_with('hello')
+
+    def test_new_document_can_be_skipped_on_request(self):
+        result = input_text.focus_and_type('notepad', 'hello', new_file=False)
+
+        self.assertTrue(result.ok)
+        self.new_doc.assert_not_called()
+        self.send.assert_called_once_with('hello')
+
+    def test_new_document_only_for_known_editors(self):
+        self.resolve.return_value = 'chrome.exe'
+
+        result = input_text.focus_and_type('chrome', 'hello')
+
+        self.assertTrue(result.ok)
+        self.new_doc.assert_not_called()
         self.send.assert_called_once_with('hello')
 
     def test_wrong_foreground_window_types_nothing(self):
@@ -278,6 +302,15 @@ class WindowSelectionTests(unittest.TestCase):
         self.assertEqual(found, 33)
         self.assertEqual(seen, [11, 22, 33])
 
+    def test_top_window_for_keeps_match_when_enumeration_raises(self):
+        def enumerate_windows(callback, _):
+            callback(33, None)
+            raise OSError("EnumWindows failed after a match")
+
+        with patch.object(input_text.win32gui, 'EnumWindows', side_effect=enumerate_windows), \
+                patch.object(input_text, '_is_candidate', return_value=True):
+            self.assertEqual(input_text._top_window_for('notepad.exe'), 33)
+
 
 class ToolWrapperTests(unittest.TestCase):
     def _run(self, result):
@@ -294,6 +327,13 @@ class ToolWrapperTests(unittest.TestCase):
             False, 'no visible notepad.exe window was found', process='notepad.exe'))
         self.assertIn('Nothing was typed', message)
         self.assertIn('no visible notepad.exe window', message)
+
+    def test_new_file_flag_is_forwarded(self):
+        result = input_text.TypeResult(True, process='notepad.exe', typed_len=5)
+        with patch.object(input_text, 'focus_and_type', return_value=result) as focus:
+            get_tool('type_text').fn(app_name='notepad', text='hello', new_file=False)
+
+        focus.assert_called_once_with('notepad', 'hello', False, False)
 
     def test_text_is_never_logged(self):
         result = input_text.TypeResult(True, process='notepad.exe', typed_len=15)
