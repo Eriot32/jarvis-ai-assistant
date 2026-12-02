@@ -96,7 +96,7 @@ s1lf1-ai-assistant/
 │       └── components/                  # sidebar, header, avatar-stage, radial-visualizer,
 │                                        # chat-view, composer, quick-cards, settings-drawer,
 │                                        # approval-modal, demo-panel, toast
-├── tests/                               # unittest suite (38 file); boundary Windows di-mock
+├── tests/                               # unittest suite (40 file); boundary Windows di-mock
 ├── scripts/                             # Helper eval/benchmark
 ├── vtuber-assets/                       # Loop video avatar (webm alpha + mp4 fallback)
 └── docs/                                # Peta dokumentasi, CONTEXT, laporan fitur, arsip QA
@@ -148,9 +148,7 @@ API key LLM dan kunci pencarian Tavily/Serper **tidak pernah** ditulis ke `confi
 
 Frontend memanggil Python lewat `window.pywebview.api.<method>()`.
 
-Python mengirim event lewat `window.__s1lf1Dispatch(event)` dan frame audio lewat `window.__s1lf1Audio(frame)`.
-
-> **Known issue (2026-12-01):** frontend mendaftarkan `window.__S1LF1Dispatch` / `window.__S1LF1Audio` (huruf besar), sedangkan Python memanggil versi huruf kecil. Nama properti JavaScript case-sensitive, jadi event real-time (streaming, status, approval, audio) tidak sampai ke UI sampai casing di kedua sisi disamakan. Dokumen ini mencatat kondisi apa adanya; jangan mengubah satu sisi saja.
+Python mengirim event lewat `window.__S1LF1Dispatch(event)` dan frame audio lewat `window.__S1LF1Audio(frame)`. Nama ini sama dengan yang didaftarkan frontend (`pywebview-backend.ts`, `main.ts`, `floating.ts`); casing harus konsisten karena properti JavaScript case-sensitive.
 
 **Method bridge:**
 
@@ -208,7 +206,7 @@ npx vite preview --host 127.0.0.1 --port 4173   # demo UI dengan ?demo=1
 
 # Python
 python -m compileall -q s1lf1 tests
-python -m unittest discover -s tests            # 38 file test, boundary Windows di-mock
+python -m unittest discover -s tests            # 40 file test, boundary Windows di-mock
 python main.py                                  # GUI
 python main.py --cli                            # console
 python main.py --no-voice                       # GUI tanpa mic loop
