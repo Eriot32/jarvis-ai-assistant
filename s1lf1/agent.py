@@ -205,7 +205,8 @@ class S1LF1Agent:
         """Apply a new provider/key/model pair (settings modal, config edits)."""
         if provider is not None:
             self.provider_id = (provider or '').strip().lower()
-        self.api_key = (api_key or '').strip()
+        if api_key is not None:
+            self.api_key = api_key.strip()
         self.base_url = (base_url or '').strip()
         if model:
             self.model = model
