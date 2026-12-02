@@ -603,7 +603,18 @@ export function createSettingsDrawer(
     return field(
       `set-${providerId}-key`,
       label,
-      h('div', {}, input, h('div', { class: 'btn-row' }, btnSaveKey, btnTestKey, btnRemoveKey), help, line),
+      h(
+        'div',
+        { class: 'key-control' },
+        h(
+          'div',
+          { class: 'key-input-row' },
+          input,
+          h('div', { class: 'key-actions' }, btnSaveKey, btnTestKey, btnRemoveKey),
+        ),
+        help,
+        line,
+      ),
       undefined,
       badge,
     );

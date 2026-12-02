@@ -103,6 +103,12 @@ if (-not (Test-Path $distExe)) {
     Stop-WithError 'dist\S1LF1\S1LF1.exe not found. The build is incomplete.' 3
 }
 
+# The frozen interpreter cannot start without this zip; never ship a build that lost it.
+$baseLibrary = Join-Path $repo 'dist\S1LF1\_internal\base_library.zip'
+if (-not (Test-Path $baseLibrary)) {
+    Stop-WithError 'dist\S1LF1\_internal\base_library.zip is missing. Rebuild without -SkipBuild.' 3
+}
+
 # --- 4. Stage a clean copy ---------------------------------------------------
 $stage = Join-Path $repo 'build_stage'
 if (Test-Path $stage) {
