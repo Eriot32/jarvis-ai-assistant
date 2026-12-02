@@ -158,16 +158,40 @@ def foreground_exe_path():
         return ''
 
 
+def name_matches(query, candidate):
+    """True when query names candidate as a whole phrase, not a symbol fragment.
+
+    '+' continues an app name, so "notepad" matches "Notepad" but not
+    "Notepad++"; "chrome" still matches "Google Chrome".
+    """
+    q = (query or '').lower().strip()
+    c = (candidate or '').lower().strip()
+    if not q or not c:
+        return False
+    if q == c:
+        return True
+    start = 0
+    while True:
+        index = c.find(q, start)
+        if index < 0:
+            return False
+        before = c[index - 1] if index else ''
+        after = c[index + len(q):index + len(q) + 1]
+        if not (before.isalnum() or before == '+') and not (after.isalnum() or after == '+'):
+            return True
+        start = index + 1
+
+
 def looks_like(exe_path, term):
     """Plain heuristic: does a foreground exe belong to the requested app name."""
     try:
         lowered = (exe_path or '').lower()
         term = (term or '').lower().strip()
         base = os.path.splitext(os.path.basename(lowered))[0]
-        if base and term in base:
+        if name_matches(term, base):
             return True
         pieces = lowered.replace('\\', '/').split('/')
-        return any(term in piece for piece in pieces[:-1])
+        return any(name_matches(term, piece) for piece in pieces[:-1])
     except Exception:
         return False
 

@@ -32,7 +32,7 @@ def _bring_app_to_front(term):
             nonlocal matched
             if win32gui.IsWindowVisible(hwnd):
                 txt = win32gui.GetWindowText(hwnd).lower()
-                if term in txt:
+                if app_index.name_matches(term, txt):
                     win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
                     win32gui.SetForegroundWindow(hwnd)
                     matched = True
@@ -303,7 +303,7 @@ def _open_application(app_name):
             pass
 
     for k, v in disk.items():
-        if (clean == k or clean in k) and os.path.exists(v):
+        if app_index.name_matches(clean, k) and os.path.exists(v):
             try:
                 os.startfile(v)
                 threading.Thread(target=lambda: (time.sleep(1.0), _bring_app_to_front(clean)), daemon=True).start()
@@ -320,7 +320,8 @@ def _open_application(app_name):
         if os.path.exists(s_dir):
             for root, _, files in os.walk(s_dir):
                 for f in files:
-                    if f.lower().endswith('.lnk') and clean in f.lower():
+                    stem = os.path.splitext(f)[0]
+                    if f.lower().endswith('.lnk') and app_index.name_matches(clean, stem):
                         lnk_path = os.path.join(root, f)
                         try:
                             os.startfile(lnk_path)
@@ -337,8 +338,8 @@ def _open_application(app_name):
                 num = winreg.QueryInfoKey(k)[0]
                 for i in range(num):
                     sub = winreg.EnumKey(k, i)
-                    sub_low = sub.lower()
-                    if clean in sub_low or sub_low.startswith(clean):
+                    sub_stem = os.path.splitext(sub.lower())[0]
+                    if app_index.name_matches(clean, sub_stem):
                         with winreg.OpenKey(k, sub) as sk:
                             # QueryValue returns the value STRING itself
                             # (unpacking it into two variables iterates the
@@ -402,7 +403,7 @@ def _app_paths_exe(clean):
             with winreg.OpenKey(hive, r'Software\Microsoft\Windows\CurrentVersion\App Paths') as k:
                 for i in range(winreg.QueryInfoKey(k)[0]):
                     sub_low = winreg.EnumKey(k, i).lower()
-                    if clean in sub_low or sub_low.startswith(clean):
+                    if app_index.name_matches(clean, os.path.splitext(sub_low)[0]):
                         with winreg.OpenKey(k, sub_low) as sk:
                             exe = _exe_from_target(winreg.QueryValue(sk, ''))
                         if exe:
@@ -437,7 +438,7 @@ def resolve_app_exe(app_name):
         if exe:
             return exe
     for key in sorted(disk):
-        if clean in key:
+        if app_index.name_matches(clean, key):
             exe = _exe_from_target(disk[key])
             if exe:
                 return exe
