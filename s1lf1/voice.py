@@ -23,6 +23,7 @@ import sounddevice as sd
 import speech_recognition as sr
 import pyttsx3
 
+from s1lf1.process_utils import hidden_process_kwargs
 from s1lf1.translation import VOICE_FALLBACK_NOTICE, detect_language, pick_voice
 from s1lf1.tts import (
     DEFAULT_VOICE_EN,
@@ -54,14 +55,10 @@ def _robust_get_flac_data(self, convert_rate=None, convert_width=None):
             f_in_path = f_in.name
         f_out_path = f_in_path.replace('.wav', '.flac')
 
-        startup_info = subprocess.STARTUPINFO()
-        startup_info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        startup_info.wShowWindow = subprocess.SW_HIDE
-
         res = subprocess.run(
             [flac_converter, '--totally-silent', '--best', '-f', '-o', f_out_path, f_in_path],
             capture_output=True,
-            startupinfo=startup_info
+            **hidden_process_kwargs(),
         )
         if os.path.exists(f_out_path):
             with open(f_out_path, 'rb') as f_out:
@@ -506,15 +503,12 @@ class ButlerSpeaker:
                         f"$s.Speak('{safe_txt}'); "
                         "[Convert]::ToBase64String($ms.ToArray())"
                     )
-                    si = subprocess.STARTUPINFO()
-                    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                    si.wShowWindow = subprocess.SW_HIDE
                     proc = subprocess.run(
                         ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd],
                         capture_output=True,
                         text=True,
-                        startupinfo=si,
                         timeout=20,
+                        **hidden_process_kwargs(),
                     )
                     b64_out = (proc.stdout or "").strip()
                     if b64_out:
