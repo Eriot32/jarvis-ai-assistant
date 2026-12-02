@@ -425,8 +425,11 @@ class ButlerSpeaker:
                         speaker, cleaned_text, language, default_voice, indonesian_voice)
                 finally:
                     time.sleep(0.10)
-                    self.is_speaking = False
-                    self._notify_speech_state(False)
+                    # A newer utterance already owns the state; do not report
+                    # it as stopped just because this older one was cut off.
+                    if generation == self._generation:
+                        self.is_speaking = False
+                        self._notify_speech_state(False)
             if on_complete_cb:
                 try:
                     on_complete_cb()
@@ -641,9 +644,10 @@ class ButlerSpeaker:
         if not cleaned:
             if on_complete_cb:
                 on_complete_cb()
-            return
+            return False
         self.is_speaking = True
         self._queue.put((cleaned, None, on_complete_cb, language, self._generation))
+        return True
 
 
 # ============================================================

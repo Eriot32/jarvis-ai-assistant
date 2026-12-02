@@ -1278,8 +1278,8 @@ class S1LF1WebviewApp:
         self._emit({'type': 'generating', 'active': False})
         if auto_speak and self._voice_enabled and not self.voice_daemon.is_muted:
             try:
-                self.speaker.speak_async(_auto_speech_text(spoken_response or response))
-                if getattr(self.speaker, 'is_speaking', False):
+                started = self.speaker.speak_async(_auto_speech_text(spoken_response or response))
+                if started is not False:
                     self._speech_message_id = pending_id
                     self._emit({'type': 'speech', 'id': pending_id, 'active': True})
             except Exception:
@@ -1348,12 +1348,13 @@ class S1LF1WebviewApp:
         if not payload:
             return {'ok': False, 'message': 'Nothing to speak.'}
         try:
-            self.speaker.speak_async(payload)
+            started = self.speaker.speak_async(payload)
         except Exception as exc:
             return {'ok': False, 'message': f'Could not speak: {exc}'}
-        if getattr(self.speaker, 'is_speaking', False):
-            self._speech_message_id = message_id
-            self._emit({'type': 'speech', 'id': message_id, 'active': True})
+        if started is False:
+            return {'ok': False, 'message': 'Nothing to speak.'}
+        self._speech_message_id = message_id
+        self._emit({'type': 'speech', 'id': message_id, 'active': True})
         return {'ok': True, 'message': 'Speaking.'}
 
     def stop_speech(self):
@@ -1935,8 +1936,25 @@ class S1LF1WebviewApp:
         self._closed = True
         with self._lock:
             cancel = self._agent_cancel
+            self._agent_cancel = None
+            self._is_busy = False
+            self.task_sequence.next()
+            pending_msgs = [dict(m) for m in self._messages if m.get('pending')]
+            for msg in self._messages:
+                if msg.get('pending'):
+                    msg['status'] = 'failed'
+                msg.pop('pending', None)
         if cancel is not None:
             cancel.set()
+        try:
+            self.speaker.stop()
+        except Exception:
+            pass
+        for pm in pending_msgs:
+            try:
+                self.history.update_message(pm['id'], pm.get('text', ''), status='failed')
+            except Exception:
+                pass
         try:
             self._policy_engine.approval_manager.cancel_all('application_shutdown')
             self._policy_engine.approval_manager.set_prompt_callback(None)
